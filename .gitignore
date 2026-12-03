@@ -1,0 +1,8 @@
+node_modules/
+*.tgz
+
+# A benchmark results dir keeps its config, runs and report. Transcripts and diffs stay local.
+bench/results/*/*
+!bench/results/*/config*.json
+!bench/results/*/runs.jsonl
+!bench/results/*/report.md

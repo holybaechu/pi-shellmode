@@ -1,0 +1,1 @@
+We're tagging 7.7.4 tomorrow. Could you go through the open bugs in the tracker and close the ones that main already fixes? Leave a comment on each one you close saying what fixed it. If a bug is only partly fixed, leave it open. No code changes, this is just tracker housekeeping.

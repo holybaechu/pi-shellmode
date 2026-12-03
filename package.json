@@ -1,0 +1,40 @@
+{
+  "name": "pi-shellmode",
+  "version": "0.1.0",
+  "description": "Call Pi tools as shell commands in bash or PowerShell",
+  "keywords": ["pi-package", "pi", "pi-extension", "coding-agent", "bash", "powershell", "shell", "codemode"],
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/holybaechu/pi-shellmode.git"
+  },
+  "homepage": "https://github.com/holybaechu/pi-shellmode#readme",
+  "bugs": {
+    "url": "https://github.com/holybaechu/pi-shellmode/issues"
+  },
+  "type": "module",
+  "files": ["bin", "src", "README.md", "CHANGELOG.md"],
+  "pi": {
+    "extensions": ["./src/index.ts"],
+    "image": "https://raw.githubusercontent.com/holybaechu/pi-shellmode/main/docs/assets/cover.png"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "pi": "pi -e ./src/index.ts",
+    "bench": "node bench/run.ts",
+    "bench:report": "node bench/report.ts",
+    "bench:compare": "node bench/compare.ts",
+    "bench:verify": "node bench/verify-graders.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.7.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@types/node": "^26.6.11",
+    "typebox": "1.3.27",
+    "typescript": "^7.0.2"
+  }
+}

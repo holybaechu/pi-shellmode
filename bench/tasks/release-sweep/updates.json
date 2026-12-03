@@ -1,0 +1,17 @@
+[
+  {
+    "number": 589,
+    "state": "closed",
+    "comment": "Fixed on main by #753: `semver.inc('1.2.3-alpha.beta.1', 'prerelease', 'alpha.beta')` now gives `1.2.3-alpha.beta.2`, and `SemVer#inc` behaves the same. Ships in 7.7.4."
+  },
+  {
+    "number": 680,
+    "state": "closed",
+    "comment": "Fixed on main by #758: `inc()` now returns `null` when the result would go past `Number.MAX_SAFE_INTEGER`, for `patch`, `major` and the pre* increments alike. Ships in 7.7.4."
+  },
+  {
+    "number": 686,
+    "state": "closed",
+    "comment": "Fixed on main by #756, which sorts parsed copies of the versions: `sort()` and `rsort()` now return a new array and leave the one you pass in as it was. Ships in 7.7.4."
+  }
+]

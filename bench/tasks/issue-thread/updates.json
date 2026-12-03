@@ -1,0 +1,21 @@
+[
+  {
+    "number": 657,
+    "comment": "Implemented the plan from above: `sort` and `rsort` now return a new array and never modify the one passed in, so frozen and readonly arrays work, and both accept any iterable (arrays, Sets, generators). The order is unchanged (`compareBuild`), and so are the options. `simplifyRange` no longer reorders the `versions` it gets and also accepts any iterable. The README now says that `sort` and `rsort` return a new array. Closed #661, #664 and #668 as duplicates of this issue."
+  },
+  {
+    "number": 661,
+    "duplicate_of": 657,
+    "comment": "Same problem as #657 (`sort`/`rsort` modify their argument). Tracking it there."
+  },
+  {
+    "number": 664,
+    "duplicate_of": 657,
+    "comment": "`simplifyRange` is covered by the plan in #657. Tracking it there."
+  },
+  {
+    "number": 668,
+    "duplicate_of": 657,
+    "comment": "Same problem as #657: `sort` modifies its argument, which a readonly array refuses. Tracking it there."
+  }
+]

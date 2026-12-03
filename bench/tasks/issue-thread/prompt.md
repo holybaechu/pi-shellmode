@@ -1,0 +1,1 @@
+Could you take #657 off our plate? The thread has gotten huge, but the maintainers settled on a plan in there somewhere. Please implement it, then close the issues people linked in the thread that report the same problem, as duplicates of #657, and leave a comment on #657 saying what changed. Keep #657 open; it'll close when the release goes out.

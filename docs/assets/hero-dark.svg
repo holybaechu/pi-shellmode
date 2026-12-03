@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="778" height="397" viewBox="0 0 778 397" role="img" aria-labelledby="t">
+<title id="t">Two Shellmode calls in bash</title>
+<g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14">
+<text x="0" y="17" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">$ </tspan><tspan fill="#e6edf3">for o in 0 1000 2000; do</tspan></text>
+<text x="0" y="40" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">    </tspan><tspan fill="#ff7b72">tool</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#d2a8ff">ci_get_log</tspan><tspan fill="#e6edf3"> --run_id 4826 --job </tspan><tspan fill="#a5d6ff">"test (20.x)"</tspan><tspan fill="#e6edf3"> --offset $o --limit 1000</tspan></text>
+<text x="0" y="63" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">  done &gt; /tmp/log.txt</tspan></text>
+<text x="0" y="86" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">  grep -n -iE </tspan><tspan fill="#a5d6ff">"not ok|error|fail|expected|actual|found|wanted"</tspan><tspan fill="#e6edf3"> /tmp/log.txt | head -60</tspan></text>
+<text x="0" y="109" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">313:…</tspan><tspan fill="#e6edf3">         </tspan><tspan fill="#ff7b72">not ok</tspan><tspan fill="#9198a1"> 74 - ^1.0.0 not satisfied by 1.0.0-rc1 {"includePrerelease":true}</tspan></text>
+<text x="0" y="132" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">315:…</tspan><tspan fill="#e6edf3">           </tspan><tspan fill="#9198a1">found: true</tspan></text>
+<text x="0" y="155" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">316:…</tspan><tspan fill="#e6edf3">           </tspan><tspan fill="#9198a1">wanted: false</tspan></text>
+<text x="0" y="178" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">2712:…</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#ff7b72">not ok</tspan><tspan fill="#9198a1"> 15 - test/functions/satisfies.js # time=841.190ms</tspan></text>
+<text x="0" y="201" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">2889:…</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#ff7b72">##[error]</tspan><tspan fill="#9198a1">Process completed with exit code 1.</tspan></text>
+<text x="0" y="247" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">$ </tspan><tspan fill="#ff7b72">tool</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#d2a8ff">issues_update</tspan><tspan fill="#e6edf3"> --number 661 --duplicate_of 657 --comment </tspan><tspan fill="#a5d6ff">"Closing as a duplicate …"</tspan><tspan fill="#e6edf3"> &amp;</tspan></text>
+<text x="0" y="270" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">  </tspan><tspan fill="#ff7b72">tool</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#d2a8ff">issues_update</tspan><tspan fill="#e6edf3"> --number 664 --duplicate_of 657 --comment </tspan><tspan fill="#a5d6ff">"Closing as a duplicate …"</tspan><tspan fill="#e6edf3"> &amp;</tspan></text>
+<text x="0" y="293" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">  </tspan><tspan fill="#ff7b72">tool</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#d2a8ff">issues_update</tspan><tspan fill="#e6edf3"> --number 668 --duplicate_of 657 --comment </tspan><tspan fill="#a5d6ff">"Closing as a duplicate …"</tspan><tspan fill="#e6edf3"> &amp;</tspan></text>
+<text x="0" y="316" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">  wait</tspan></text>
+<text x="0" y="339" xml:space="preserve" style="white-space:pre"><tspan fill="#7ee787">Updated</tspan><tspan fill="#9198a1"> #661: closed as a duplicate of #657; commented. …</tspan></text>
+<text x="0" y="362" xml:space="preserve" style="white-space:pre"><tspan fill="#7ee787">Updated</tspan><tspan fill="#9198a1"> #664: closed as a duplicate of #657; commented. …</tspan></text>
+<text x="0" y="385" xml:space="preserve" style="white-space:pre"><tspan fill="#7ee787">Updated</tspan><tspan fill="#9198a1"> #668: closed as a duplicate of #657; commented. …</tspan></text>
+</g>
+</svg>

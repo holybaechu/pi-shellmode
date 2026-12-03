@@ -1,0 +1,11 @@
+* text=auto
+
+# The sh shim runs only with LF line endings.
+bin/tool text eol=lf
+
+# The model gets these files byte for byte, as upstream ships them.
+bench/snapshot/** -text
+bench/tasks/** -text
+
+# The tests compare these byte for byte.
+test/fixtures/** text eol=lf

@@ -1,0 +1,73 @@
+// How each shell override hands its command to the shell. Pi hands bash its command as a `-c` argument. On Windows,
+// Git Bash halves every run of backslashes in that argument and silently cuts it near 8K characters, which corrupts
+// heredocs and `tool <name> -` JSON. So on Windows the command goes to a script file and bash sources it.
+import { randomBytes } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	type BashSpawnContext,
+	createBashToolDefinition,
+	createPowerShellToolDefinition,
+	type ExtensionAPI,
+	getShellConfig,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+
+export type ShellExecute = ReturnType<typeof createBashToolDefinition>["execute"];
+
+/** Builds a shell tool override's `execute` that runs each call after `adjust` has changed its spawn. */
+export type ShellTransport = (pi: ExtensionAPI, adjust?: (spawn: BashSpawnContext) => BashSpawnContext) => ShellExecute;
+
+/**
+ * An `execute` for a bash tool override: runs the call like Pi's own bash tool, with the settings' shell and
+ * command prefix, after `adjust` has changed the spawn (Shellmode adds its env there).
+ */
+export const bashExecute: ShellTransport = (pi, adjust = (spawn) => spawn) => {
+	return async (toolCallId, params, signal, onUpdate, ctx) => {
+		const script = process.platform === "win32" ? join(tmpdir(), `pi-bash-${randomBytes(8).toString("hex")}.sh`) : undefined;
+		try {
+			const settings = pi.getSettings();
+			// Pi's own bash reads the setting through SettingsManager, which expands `~` and Git Bash's `/c/...` form.
+			const shellPath = SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath();
+			const bash = createBashToolDefinition(ctx.cwd, {
+				shellPath,
+				commandPrefix: settings.shellCommandPrefix,
+				spawnHook: (spawn) => {
+					const adjusted = adjust(spawn);
+					// WSL's bash.exe reads the command from stdin, intact, and could not open a Windows path.
+					if (!script || getShellConfig(shellPath).commandTransport === "stdin") return adjusted;
+					writeFileSync(script, `${adjusted.command}\n`);
+					return { ...adjusted, command: `. ${shellQuote(script.replaceAll("\\", "/"))}` };
+				},
+			});
+			return await bash.execute(toolCallId, params, signal, onUpdate, ctx);
+		} finally {
+			if (script) rmSync(script, { force: true });
+		}
+	};
+};
+
+/**
+ * Runs on its own line before each powershell command. PowerShell 7 writes plain text, where it would put ANSI escapes
+ * in Pi's pipes around Select-String matches, table headers and errors. Windows PowerShell 5.1 has no `$PSStyle` and
+ * writes no escapes. Like Pi's UTF-8 line, a failure here stays silent.
+ */
+const POWERSHELL_PRELUDE = "try { if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' } } catch {}\n";
+
+/**
+ * An `execute` for a powershell tool override: Pi's own PowerShell exec, after `adjust` and the prelude. Its `-Command`
+ * argument keeps backslashes, both kinds of quotes, non-ASCII text and 20,000-character commands intact in
+ * PowerShell 7 and Windows PowerShell 5.1 alike (test/powershell.test.ts), so it needs no script file.
+ */
+export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn) => (toolCallId, params, signal, onUpdate, ctx) =>
+	createPowerShellToolDefinition(ctx.cwd, {
+		spawnHook: (spawn) => {
+			const adjusted = adjust(spawn);
+			return { ...adjusted, command: `${POWERSHELL_PRELUDE}${adjusted.command}` };
+		},
+	}).execute(toolCallId, params, signal, onUpdate, ctx);
+
+function shellQuote(text: string): string {
+	return `'${text.replaceAll("'", `'\\''`)}'`;
+}

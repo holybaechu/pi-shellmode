@@ -1,0 +1,81 @@
+// Caps the text a shell call returns to the model, the way Codex CLI does: over the line or byte limit, the model gets
+// the first and the last half of both budgets with one line between them that says how many lines it does not see and
+// where the full output is. The halves are cut by Pi's own head and tail truncation, so lines count as Pi counts them.
+import { randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
+import type { ShellExecute } from "./transport.ts";
+
+export interface OutputCap {
+	readonly maxLines: number;
+	readonly maxBytes: number;
+}
+
+/** 10 KiB and 256 lines, the limits that cut cost 13% in bench/results/2026-12-02T-levers. */
+export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 10_240, maxLines: 256 };
+
+type ShellResult = Awaited<ReturnType<ShellExecute>>;
+type Content = ShellResult["content"];
+
+/**
+ * Runs a shell call and caps each text it returns to the model, a thrown error's message included. When Pi truncated
+ * the output itself, the marker points at the file Pi saved. Everything else in the result stays as it was.
+ */
+export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap, tool: string): Promise<ShellResult> {
+	let result: ShellResult;
+	try {
+		result = await run();
+	} catch (error) {
+		if (!(error instanceof Error)) throw error;
+		const message = await capText(error.message, cap, tool, undefined);
+		throw message === error.message ? error : new Error(message, { cause: error });
+	}
+	return { ...result, content: await capContent(result.content, cap, tool, result.details?.fullOutputPath) };
+}
+
+/**
+ * Caps each text of a tool result's `content`. `saved` is the file that already holds the full output, if the tool saved
+ * one. Otherwise an over-long text is saved to `pi-<tool>-<random hex>.log` in the temp dir.
+ */
+export function capContent(content: Content, cap: OutputCap, tool: string, saved: string | undefined): Promise<Content> {
+	return Promise.all(content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, saved) } : part)));
+}
+
+async function capText(text: string, cap: OutputCap, tool: string, saved: string | undefined): Promise<string> {
+	const cut = cutMiddle(text, cap);
+	if (!cut) return text;
+	const path = saved ?? (await saveOutput(text, tool));
+	// With no file to point at, the model sees the whole text rather than lose its middle.
+	if (path === undefined) return text;
+	const marker = `[... ${cut.omitted} ${cut.omitted === 1 ? "line" : "lines"} omitted. Full output: ${path.replaceAll("\\", "/")}]`;
+	return [...cut.head, marker, cut.tail].join("\n");
+}
+
+/** Writes `text` where Pi writes its own output files: `pi-<tool>-<random hex>.log` in the temp dir, for the user alone. */
+async function saveOutput(text: string, tool: string): Promise<string | undefined> {
+	const path = join(tmpdir(), `pi-${tool}-${randomBytes(8).toString("hex")}.log`);
+	try {
+		await writeFile(path, text, { mode: 0o600, flag: "wx" });
+		return path;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The head and tail of `text` within half of each budget, and how many lines they do not show in full, or undefined
+ * when the text is within both limits or the halves would show all of it.
+ */
+function cutMiddle(text: string, { maxLines, maxBytes }: OutputCap): { head: string[]; tail: string; omitted: number } | undefined {
+	const half = { maxLines: Math.floor(maxLines / 2), maxBytes: Math.floor(maxBytes / 2) };
+	const head = truncateHead(text, half);
+	if (head.totalLines <= maxLines && head.totalBytes <= maxBytes) return undefined;
+	const tail = truncateTail(text, { maxLines: maxLines - half.maxLines, maxBytes: maxBytes - half.maxBytes });
+	// Pi's tail keeps the end of a line too long for its budget when only blank lines follow it. That line is cut.
+	const omitted = head.totalLines - head.outputLines - tail.outputLines + (tail.lastLinePartial ? 1 : 0);
+	// Just over the byte limit, the halves can share a line and together show every line.
+	if (omitted <= 0) return undefined;
+	return { head: head.outputLines > 0 ? [head.content] : [], tail: tail.content, omitted };
+}

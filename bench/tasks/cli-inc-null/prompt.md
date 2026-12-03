@@ -1,0 +1,1 @@
+Could you fix #690? People keep reporting it again in their own words, so please also close the open reports of the same problem as duplicates of #690, and leave a note on #690 saying what changed. Keep #690 itself open until the release.

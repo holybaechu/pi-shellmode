@@ -1,0 +1,35 @@
+{
+  "startedAt": "2026-12-03T15:01:48.692Z",
+  "model": "anthropic/claude-opus-5-5",
+  "thinking": "default",
+  "dryRun": false,
+  "arms": [
+    "shellmode",
+    "shellmode-edit-declared"
+  ],
+  "tasks": [
+    "inc-dotted-preid",
+    "truncate",
+    "require-extensions",
+    "xrange-segments",
+    "ci-red",
+    "issue-triage",
+    "failing-tests",
+    "options-param",
+    "issue-thread",
+    "calver-coerce",
+    "empty-alternative",
+    "release-sweep",
+    "cli-inc-null"
+  ],
+  "catalog": "full",
+  "reps": 5,
+  "concurrency": 3,
+  "limits": {
+    "timeoutMs": 900000,
+    "maxTurns": 80
+  },
+  "pi": "1.7.0",
+  "node": "v24.23.0",
+  "snapshot": "npm/node-semver v7.7.3 (a25789b09b1192fa8414c35f2cd679ae2e1d5192)"
+}
