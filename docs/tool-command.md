@@ -9,8 +9,10 @@ tool edit <path> <<'EOF'     search/replace blocks on stdin
 tool write <path> <<'EOF'    the file's content on stdin
 tool --json <name> ...       the tool's structured output, as JSON
 tool <name> --help           the tool's flags
-tool --list                  every tool `tool` can call
+tool --list                  every tool `tool` can call, with its flags
 ```
+
+`tool --list` prints one line per tool, as the shell's description does, so `tool --list | grep issue` shows the issue tools and their flags. For a flag that takes JSON, `tool <name> --help` also shows its schema.
 
 ## Flags
 

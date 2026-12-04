@@ -71,6 +71,13 @@ export function rebaseFilePath(
 	return { ...args, path: inside === "" ? "." : REREAD.test(inside) ? `.${sep}${inside}` : inside };
 }
 
+/** Deferred tools of one namespace, which the section shows as one line. */
+export interface ToolGroup {
+	readonly name: string;
+	readonly description?: string;
+	readonly count: number;
+}
+
 /** The shell tools Shellmode overrides. */
 export type Shell = "bash" | "powershell";
 
@@ -87,6 +94,8 @@ export interface ShellSyntax {
 	readonly jobs: string;
 	/** How to run independent calls in parallel. */
 	readonly parallel: string;
+	/** The command that keeps the lines of its input that match a word. */
+	readonly search: string;
 	/** `command` with text on its stdin, in a line of prose: an inline code span, or prose around one. */
 	stdin(command: string): string;
 	/** `command` with `lines` on its stdin, ready to copy. */
@@ -100,6 +109,7 @@ export const BASH_SYNTAX: ShellSyntax = {
 	exitCode: "Exit codes:",
 	jobs: "background jobs",
 	parallel: "`&` and `wait`, or `xargs -P`",
+	search: "grep",
 	stdin: (command) => `\`${command} <<'EOF'\``,
 	block: (command, lines) => [`${command} <<'EOF'`, ...lines, "EOF"],
 };
@@ -112,6 +122,7 @@ export const PWSH_SYNTAX: ShellSyntax = {
 	exitCode: "`$LASTEXITCODE` holds the exit code:",
 	jobs: "jobs",
 	parallel: "`ForEach-Object -Parallel`",
+	search: "Select-String",
 	stdin: (command) => `a here-string piped to \`${command}\``,
 	block: (command, lines) => ["@'", ...lines, `'@ | ${command}`],
 };
@@ -163,13 +174,14 @@ const USAGE = `Usage:
   tool [--json] <name> -        all arguments as one JSON object on stdin
   tool [--json] <name> <path>   text on stdin, for ${[...TEXT_FORMS.keys()].join(" and ")}: see tool <name> --help
   tool <name> --help            the tool's flags
-  tool --list                   callable tools`;
+  tool --list                   callable tools, with their flags`;
 
 /**
  * The shell's description followed by its Shellmode section, or `base` alone when `tool` has nothing to call.
  * `declared` names the tools whose declarations the model also sees, so the section can point at them directly.
  * `guidelines` holds the tools' `promptGuidelines`, by name. The system prompt leaves them out for undeclared tools, so the
- * section shows those under the tool's line, except for the file tools, whose use the edit line covers.
+ * section shows those under the tool's line, except for the file tools, whose use the edit line covers. Each of `groups`
+ * gets one line after the tools, and `tool --list` lists its tools.
  */
 export function describeShell(
 	syntax: ShellSyntax,
@@ -177,9 +189,10 @@ export function describeShell(
 	tools: readonly ToolSpec[],
 	declared: readonly string[],
 	guidelines: ReadonlyMap<string, readonly string[]>,
+	groups: readonly ToolGroup[] = [],
 ): string {
 	const listed = shellmodeTools(tools);
-	if (listed.length === 0) return base;
+	if (listed.length === 0 && groups.length === 0) return base;
 	const lines = [
 		`This shell has a \`tool\` command that runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
 		"- `tool <name> --key value` or `--key=value`, with the flags each tool lists below. `<json>` takes JSON, and a bare boolean flag means true.",
@@ -188,14 +201,36 @@ export function describeShell(
 		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`tool\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
 		...editGuidance(syntax, listed, declared),
-		"Tools:",
+		...(listed.length > 0 ? ["Tools:"] : []),
 		...listed.flatMap((tool) => [
-			`- ${synopsis(tool)}: ${firstLine(tool.description)}`,
+			`- ${toolLine(tool)}`,
 			...(declared.includes(tool.name) || FILE_TOOLS.has(tool.name) ? [] : (guidelines.get(tool.name) ?? []))
 				.flatMap((guideline) => (guideline.trim() ? [`  - ${guideline.trim()}`] : [])),
 		]),
+		...(groups.length > 0 ? [`More tools, by namespace. \`tool --list | ${syntax.search} <word>\` lists them with their flags:`] : []),
+		...groups.map(({ name, description, count }) => `- ${name} (${count} tool${count === 1 ? "" : "s"})${description ? `: ${firstLine(description)}` : ""}`),
 	];
 	return `${base}\n\n${lines.join("\n")}`;
+}
+
+/** The sentences of the first line of Pi's `mcp_servers` section that say how `codemode` and `tool_search` reach servers. */
+const PI_REACH = /(?: Call the tools of `codemode` servers from codemode scripts\.| Load the tools of `tool_search` servers with `tool_search`\.)+/;
+
+/**
+ * Pi's `mcp_servers` section, with its servers reached through `tool`: what it says of `codemode` and `tool_search`
+ * points at `tool --list` instead. Text it does not know stays as it is. The result names no shell, so it stays the same
+ * whichever Shellmode shell is active.
+ */
+export function rewriteServersSection(section: string): string {
+	return section
+		.replace(PI_REACH, " Their tools run through the shell's `tool` command, and `tool --list` finds them.")
+		.replace(/^(- \S+) \((?:codemode|tool_search)\)/gm, "$1")
+		.replace(/^(- … \d+ more servers?; find their tools with) searchTools\(\)$/m, "$1 `tool --list`");
+}
+
+/** A tool as the section and `tool --list` show it: its flags, then the first line of its description. */
+function toolLine(tool: ToolSpec): string {
+	return `${synopsis(tool)}: ${firstLine(tool.description)}`;
 }
 
 /**
@@ -425,18 +460,20 @@ function parseValue(kind: FlagKind, raw: string): { value: unknown } | { error: 
 }
 
 function formatList(tools: readonly ToolSpec[]): string {
-	const width = Math.max(0, ...tools.map((tool) => tool.name.length));
-	return tools.map((tool) => `${tool.name.padEnd(width)}  ${firstLine(tool.description)}`).join("\n");
+	return tools.map(toolLine).join("\n");
 }
 
 function formatHelp(tool: ToolSpec, syntax: ShellSyntax): string {
 	const schema = tool.parameters as ObjectSchema;
 	const required = new Set(schema.required ?? []);
-	const flags = Object.entries(schema.properties ?? {}).map(([key, property]) => {
+	const flags = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
 		const kind = flagKind(property);
 		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;
 		const note = required.has(key) ? " (required)" : "";
-		return `  --${key} <${type}>${note}${property.description ? `  ${property.description}` : ""}`;
+		// A JSON flag's own schema is the only place a hidden tool's nested arguments show.
+		const { description, type: _type, ...shape } = property as Record<string, unknown>;
+		const nested = kind === "json" && Object.keys(shape).length > 0 ? [`      ${JSON.stringify({ type: property.type, ...shape })}`] : [];
+		return [`  --${key} <${type}>${note}${description ? `  ${description}` : ""}`, ...nested];
 	});
 	const textForm = TEXT_FORMS.get(tool.name);
 	return [

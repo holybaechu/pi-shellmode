@@ -13,6 +13,7 @@ import {
 import { createShellmodeExtension } from "../src/index.ts";
 import { capContent, DEFAULT_OUTPUT_CAP } from "../src/output-cap.ts";
 import { bashExecute } from "../src/transport.ts";
+import { releasedShellmode } from "./released.ts";
 import { spillLongResults } from "./spill.ts";
 
 /**
@@ -38,6 +39,33 @@ function capCodemodeOutput(pi: ExtensionAPI) {
 	});
 }
 
+/** How Pi 1.7.0's MCP extension says a server's tools are reached: `tool_search` at `deferred` exposure, codemode at its default. */
+const REACH_SENTENCES = {
+	tool_search: "Load the tools of `tool_search` servers with `tool_search`.",
+	codemode: "Call the tools of `codemode` servers from codemode scripts.",
+} as const;
+
+/**
+ * The `mcp_servers` section Pi 1.7.0's MCP extension writes when each namespace of deferred tools is a server reached
+ * through `reach`. Like that extension, it loads after the arm's other extensions, so it writes the section last.
+ */
+function mcpServersSection(reach: keyof typeof REACH_SENTENCES): ExtensionFactory {
+	return (pi) => {
+		pi.on("before_agent_start", (event) => {
+			const servers = new Map(pi.getAllTools().flatMap((tool) => (tool.exposure === "deferred" && tool.namespace ? [[tool.namespace.name, tool.namespace.description]] : [])));
+			// The bench's tools are named `ci_*`, not `mcp__ci__*`, so the section names their namespaces as they are.
+			const lines = [...servers]
+				.sort(([a], [b]) => a.localeCompare(b))
+				.map(([name, description]) => `- ${name} (${reach})${description ? `: ${description}` : ""}`);
+			const intro = `MCP servers whose tools are not declared to you. ${REACH_SENTENCES[reach]}`;
+			event.systemPromptOptions.sections.mcp_servers = [intro, ...lines].join("\n");
+		});
+	};
+}
+
+/** Shellmode 0.1.0, the first release. */
+const SHELLMODE_0_1_0 = "2a18d4d";
+
 export const ARM_NAMES = [
 	"default",
 	"bash-edit",
@@ -52,6 +80,9 @@ export const ARM_NAMES = [
 	"shellmode",
 	"shellmode-edit-declared",
 	"shellmode-powershell",
+	"shellmode-deferred",
+	"shellmode-0.1.0-deferred",
+	"shellmode-0.1.0-codemode",
 ] as const;
 export type ArmName = (typeof ARM_NAMES)[number];
 
@@ -147,6 +178,25 @@ export const ARMS: Record<ArmName, Arm> = {
 		shellmode: true,
 		unavailable: process.platform === "win32" ? undefined : "Pi's powershell tool runs on Windows only",
 	}),
+	"shellmode-deferred": arm(
+		"shellmode-deferred",
+		[...FILES, "tool_search"],
+		[createShellmodeExtension(), createToolSearchExtension(), mcpServersSection("tool_search")],
+		{ services: "deferred", declared: ["bash"], shellmode: true },
+	),
+	"shellmode-0.1.0-deferred": arm(
+		"shellmode-0.1.0-deferred",
+		[...FILES, "tool_search"],
+		[releasedShellmode(SHELLMODE_0_1_0), createToolSearchExtension(), mcpServersSection("tool_search")],
+		{ services: "deferred", declared: ["bash", "tool_search"], shellmode: true },
+	),
+	// Pi's default MCP exposure: the tools are deferred too, and Pi activates codemode instead of tool_search.
+	"shellmode-0.1.0-codemode": arm(
+		"shellmode-0.1.0-codemode",
+		[...FILES, "codemode"],
+		[releasedShellmode(SHELLMODE_0_1_0), createCodemodeExtension(), mcpServersSection("codemode")],
+		{ services: "deferred", declared: ["bash", "codemode"], shellmode: true },
+	),
 };
 
 /** The named arms, or by default every arm this platform can run. */

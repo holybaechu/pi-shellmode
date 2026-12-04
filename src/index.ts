@@ -10,6 +10,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionFactory,
 	getPowerShellConfig,
+	type ToolNamespace,
 } from "@earendil-works/pi-coding-agent";
 import { openBridge, type Bridge } from "./bridge.ts";
 import {
@@ -18,9 +19,13 @@ import {
 	parseCommand,
 	PWSH_SYNTAX,
 	rebaseFilePath,
+	rewriteServersSection,
 	runCommand,
 	type Shell,
+	shellmodeTools,
 	type ShellSyntax,
+	type ToolGroup,
+	type ToolSpec,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
@@ -51,9 +56,13 @@ const SHELLS: Record<Shell, ShellEntry> = {
 	},
 };
 
+/** Tools that `tool` replaces: `tool --list` finds what `tool_search` loads, and `tool` calls what codemode scripts call. */
+const REPLACED = new Set(["tool_search", "codemode"]);
+
 /**
- * Requests declare the active shell tools and the tools named in `declare`, and leave out the rest. Every tool stays
- * active, so `tool` reaches hidden and declared tools alike. A name that matches no active tool does nothing.
+ * Requests declare the active shell tools and the tools named in `declare`, and leave out the ones `tool` calls or
+ * replaces. Every tool stays active, so `tool` reaches hidden and declared tools alike. A name that matches no active
+ * tool does nothing.
  * `outputCap` caps the text each shell call returns to the model (src/output-cap.ts): {@link DEFAULT_OUTPUT_CAP} when
  * left out, other limits, or `false` for none.
  */
@@ -67,11 +76,27 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 	const hides = (name: string) => !(options.declare ?? []).includes(name);
 	const cap = options.outputCap ?? DEFAULT_OUTPUT_CAP;
 	return (pi: ExtensionAPI) => {
-		for (const shell of Object.keys(SHELLS) as Shell[]) {
-			const { available, definition, transport, resolveSyntax } = SHELLS[shell];
-			if (!available) continue;
+		const shells = (Object.keys(SHELLS) as Shell[]).filter((shell) => SHELLS[shell].available);
+		const syntaxes: Partial<Record<Shell, ShellSyntax>> = {};
+		const syntaxOf = (shell: Shell) => (syntaxes[shell] ??= SHELLS[shell].resolveSyntax());
+
+		// Pi's MCP extension loads after every other extension and writes its `mcp_servers` section last, so each request
+		// rewrites it instead. The transcript keeps Pi's text.
+		pi.on("context_with_system", (event) => {
+			const active = pi.getActiveTools();
+			if (!shells.some((name) => active.includes(name))) return undefined;
+			return {
+				messages: event.messages.map((message) =>
+					message.role === "system" && typeof message.sections?.mcp_servers === "string"
+						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers) } }
+						: message,
+				),
+			};
+		});
+
+		for (const shell of shells) {
+			const { definition, transport } = SHELLS[shell];
 			const base = definition(process.cwd());
-			let syntax: ShellSyntax | undefined;
 
 			pi.registerTool({
 				...base,
@@ -80,15 +105,22 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// only when the selection (`--tools`, `defaultTools`, `setActiveTools()`) names them.
 				defaultActive: false,
 				prepareLoadout: (loadout) => {
-					// Like codemode's "only": hide the direct tools. The shells are model-only, so they stay declared.
-					const hidden = loadout.declared.filter((tool) => loadout.getExposure(tool.name) === "direct" && hides(tool.name)).map((tool) => tool.name);
-					const declared = loadout.declared.map((tool) => tool.name).filter((name) => !hidden.includes(name));
-					// Like codemode, the section leaves out deferred tools, which tool search finds. `tool` still calls them.
-					const listed = loadout.callable.filter((tool) => loadout.getExposure(tool.name) !== "deferred");
+					// Like codemode's "only": hide the direct tools, whose work `tool` or the shell does, the other tools `tool`
+					// calls, such as deferred ones tool_search loaded, and the ones `tool` replaces. Other model-only tools, the
+					// shells among them, stay declared.
+					const reached = new Set(shellmodeTools(loadout.callable).map((tool) => tool.name));
+					const names = loadout.declared.map((tool) => tool.name);
+					const hidden = names.filter(
+						(name) => hides(name) && (loadout.getExposure(name) === "direct" || reached.has(name) || REPLACED.has(name)),
+					);
+					const declared = names.filter((name) => !hidden.includes(name));
+					// A namespace's deferred tools get one line together, so a large MCP server stays short.
+					const grouped = loadout.callable.filter((tool) => loadout.getExposure(tool.name) === "deferred" && loadout.getNamespace(tool.name));
+					const listed = loadout.callable.filter((tool) => !grouped.includes(tool));
 					const guidelines = new Map(listed.map((tool) => [tool.name, loadout.getPromptGuidelines(tool.name)]));
-					syntax ??= resolveSyntax();
+					const groups = namespaceGroups(shellmodeTools(grouped), loadout.getNamespace);
 					return {
-						descriptions: { [shell]: describeShell(syntax, base.description, listed, declared, guidelines) },
+						descriptions: { [shell]: describeShell(syntaxOf(shell), base.description, listed, declared, guidelines, groups) },
 						hiddenDeclarations: hidden,
 					};
 				},
@@ -108,7 +140,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						const movedTo = cwd !== undefined && relative(piDir, realDir(cwd)) !== "" ? cwd : undefined;
 						const call = (name: string, args: Record<string, unknown>) =>
 							ctx.executeTool(name, rebaseFilePath(name, args, movedTo, [ctx.cwd, piDir]), { signal: nestedSignal });
-						return runCommand(parseCommand(argv, stdin, ctx.tools), ctx.tools, call, syntax ?? resolveSyntax());
+						return runCommand(parseCommand(argv, stdin, ctx.tools), ctx.tools, call, syntaxOf(shell));
 					});
 					try {
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge) }));
@@ -124,6 +156,18 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 }
 
 export default createShellmodeExtension();
+
+/** One group per namespace of `tools`, in the order the namespaces first appear. */
+function namespaceGroups(tools: readonly ToolSpec[], namespaceOf: (name: string) => ToolNamespace | undefined): ToolGroup[] {
+	const groups = new Map<string, ToolGroup>();
+	for (const tool of tools) {
+		const namespace = namespaceOf(tool.name);
+		if (!namespace) continue;
+		const count = (groups.get(namespace.name)?.count ?? 0) + 1;
+		groups.set(namespace.name, { name: namespace.name, description: namespace.description, count });
+	}
+	return [...groups.values()];
+}
 
 /** Whether Pi's powershell tool starts Windows PowerShell 5.1 rather than PowerShell 7. */
 function windowsPowerShell(): boolean {
