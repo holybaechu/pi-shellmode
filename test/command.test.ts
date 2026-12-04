@@ -11,6 +11,7 @@ import {
 	parseCommand,
 	PWSH_SYNTAX,
 	rebaseFilePath,
+	rewriteServersSection,
 	runCommand,
 	type ShellSyntax,
 	type ToolSpec,
@@ -19,6 +20,8 @@ import {
 import { readsStdin } from "../src/protocol.mjs";
 // Pi does not export its path resolver, so the test reaches it by file. It is the reference for where a path lands.
 import { resolveToCwd } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/path-utils.js";
+// Likewise the renderer of the MCP extension's `mcp_servers` section, the text Shellmode rewrites.
+import { renderServersSection } from "../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/index.js";
 
 const probe: ToolSpec = {
 	name: "probe",
@@ -306,9 +309,16 @@ describe("runCommand", () => {
 		assert.equal(called, false);
 	});
 
-	test("--list prints name and first description line, without excluded tools", async () => {
+	test("--list prints each tool's flags and first description line, without excluded tools", async () => {
 		const reply = await runInBash(parse(["--list"]), tools, async () => outcome({ content: [] }));
-		assert.equal(reply.stdout, "probe  Exercise every flag type.\nwrite  Write a file.\n");
+		assert.equal(
+			reply.stdout,
+			[
+				"probe --text <str> [--count <num>] [--limit <int>] [--force] [--options <json>] [--items <json>] [--either <json>]: Exercise every flag type.",
+				"write --path <str> --content <str>: Write a file.",
+				"",
+			].join("\n"),
+		);
 	});
 
 	test("<name> --help lists flags from the schema", async () => {
@@ -319,6 +329,22 @@ describe("runCommand", () => {
 		assert.match(reply.stdout, /--either <value as JSON>/);
 		assert.match(reply.stdout, /tool probe - <<'EOF'/);
 		assert.doesNotMatch(reply.stdout, /<path>/);
+	});
+
+	test("<name> --help shows a JSON flag's nested schema, the only place a hidden tool's nested arguments show", async () => {
+		const query = {
+			type: "object",
+			description: "What to find",
+			properties: { recordId: { type: "number" }, direction: { const: "asc" } },
+			required: ["recordId", "direction"],
+		};
+		const lookup: ToolSpec = { name: "lookup", description: "Look a record up.", parameters: { type: "object", properties: { query } } };
+		const reply = await runInBash(parseCommand(["lookup", "--help"], undefined, [lookup]), [lookup], async () => outcome({ content: [] }));
+		const { description: _description, ...shape } = query;
+		assert.match(reply.stdout, /\n {2}--query <object as JSON> {2}What to find\n {6}(.*)\n/);
+		assert.deepEqual(JSON.parse(/\n {6}(.*)\n/.exec(reply.stdout)?.[1] ?? ""), shape);
+		const plain = await runInBash(parse(["probe", "--help"]), tools, async () => outcome({ content: [] }));
+		assert.match(plain.stdout, /--options <object as JSON>\n {2}--items/);
 	});
 
 	test("edit and write --help describe their text forms", async () => {
@@ -434,15 +460,69 @@ describe("describeShell with bash syntax", () => {
 	test("leaves the description alone when tool has nothing to call", () => {
 		assert.equal(describeShell(BASH_SYNTAX, "Run a command.", excluded, ["bash"], NO_GUIDELINES), "Run a command.");
 	});
+
+	test("gives each namespace one line after the tools, with its count and description", () => {
+		const groups = [{ name: "ci", description: "CI for this repository\nGitHub Actions", count: 5 }, { name: "wiki", count: 1 }];
+		const lines = describeShell(BASH_SYNTAX, "Run a command.", [write], ["bash"], NO_GUIDELINES, groups).split("\n");
+		assert.deepEqual(lines.slice(-5), [
+			"Tools:",
+			"- write --path <str> --content <str>: Write a file.",
+			"More tools, by namespace. `tool --list | grep <word>` lists them with their flags:",
+			"- ci (5 tools): CI for this repository",
+			"- wiki (1 tool)",
+		]);
+	});
+
+	test("writes the section when only namespaces have tools", () => {
+		const description = describeShell(BASH_SYNTAX, "Run a command.", excluded, ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		assert.match(description, /^Run a command\.\n\nThis shell has a `tool` command/);
+		assert.doesNotMatch(description, /Tools:/);
+		assert.match(description, /\nMore tools, by namespace\. .*:\n- ci \(2 tools\)$/);
+	});
+});
+
+describe("rewriteServersSection", () => {
+	const server = (name: string, exposure: "codemode" | "deferred", description?: string) => ({
+		entry: { name, source: "test", config: { command: "server", exposure, ...(description && { description }) } },
+	});
+
+	test("points Pi's section for codemode and tool_search servers at tool --list, and keeps the descriptions", () => {
+		const section = renderServersSection([server("docs", "codemode", "Product docs"), server("ci", "deferred", "CI runs")]) ?? "";
+		assert.match(section, /`codemode`.*`tool_search`/);
+		assert.equal(
+			rewriteServersSection(section),
+			[
+				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command, and `tool --list` finds them.",
+				"- mcp__ci: CI runs",
+				"- mcp__docs: Product docs",
+			].join("\n"),
+		);
+	});
+
+	test("finds the servers past the section's limit with tool --list", () => {
+		const servers = Array.from({ length: 200 }, (_, index) => server(`server_${index}`, "deferred"));
+		const lines = rewriteServersSection(renderServersSection(servers) ?? "").split("\n");
+		assert.match(lines[0]!, /`tool --list` finds them\.$/);
+		assert.match(lines.at(-1)!, /^- … \d+ more servers; find their tools with `tool --list`$/);
+		assert.ok(lines.slice(1, -1).every((line) => /^- mcp__server_\d+$/.test(line)), lines.join("\n"));
+	});
+
+	test("leaves text it does not know alone, such as a server description that quotes the section", () => {
+		const text = "Servers you can reach.\n- mcp__ci (remote): CI runs";
+		assert.equal(rewriteServersSection(text), text);
+		const quoting = renderServersSection([server("docs", "deferred", "Docs; find their tools with searchTools()")]) ?? "";
+		assert.match(rewriteServersSection(quoting), /\n- mcp__docs: Docs; find their tools with searchTools\(\)$/);
+	});
 });
 
 describe("describeShell with PowerShell syntax", () => {
-	test("writes the section in PowerShell: here-strings, $LASTEXITCODE, and no bash syntax", () => {
-		const description = describeShell(PWSH_SYNTAX, "Run a command.", [edit, write], ["powershell"], NO_GUIDELINES);
+	test("writes the section in PowerShell: here-strings, $LASTEXITCODE, Select-String, and no bash syntax", () => {
+		const description = describeShell(PWSH_SYNTAX, "Run a command.", [edit, write], ["powershell"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
 		assert.match(description, /^- A here-string piped to `tool <name> -`, holding one JSON object of all arguments: /m);
 		assert.match(description, /`\$LASTEXITCODE` holds the exit code: 0 ok, .* while this powershell call runs/);
 		assert.match(description, /create files with a here-string piped to `tool write <path>`\./);
-		assert.doesNotMatch(description, /<<'EOF'|^EOF$|this bash call|xargs|`&` and `wait`/m);
+		assert.match(description, /^More tools, by namespace\. `tool --list \| Select-String <word>` lists them/m);
+		assert.doesNotMatch(description, /<<'EOF'|^EOF$|this bash call|xargs|`&` and `wait`|grep/m);
 	});
 
 	test("the edit example is a here-string whose text tool edit reads as one block", () => {

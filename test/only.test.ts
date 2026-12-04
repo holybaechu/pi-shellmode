@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
 import { openSession, type TestSession } from "./session.ts";
@@ -95,37 +95,76 @@ describe("declare", () => {
 	});
 });
 
+/**
+ * Deferred tools, which tool search finds and codemode does not list: two in the `tickets` namespace, and `lookup_user`
+ * in none.
+ */
+function deferredTools(api: ExtensionAPI) {
+	const tickets = { name: "tickets", description: "The ticket tracker\nOne project's tickets." };
+	const deferred = (name: string, description: string, namespace?: typeof tickets) =>
+		api.registerTool({
+			name,
+			label: name,
+			description,
+			exposure: "deferred",
+			...(namespace && { namespace }),
+			parameters: Type.Object({ id: Type.Integer() }),
+			execute: async (_toolCallId, params) => ({ content: [{ type: "text", text: `${name} ${params.id}` }], details: undefined }),
+		});
+	deferred("tickets_get", "Look up a ticket.", tickets);
+	deferred("tickets_close", "Close a ticket.", tickets);
+	deferred("lookup_user", "Look up a user.");
+}
+
+// Pi's default minus edit and write leaves read and bash active, and the rest adds the tools tool replaces. An allowlist
+// would unregister the deferred tools.
+const SEARCH_TOOLS = ["-edit", "-write", "+tool_search", "+codemode"];
+
 describe("tools other extensions register for tool search or late", () => {
 	let testSession: TestSession;
 	let pi: ExtensionAPI;
 
-	/** A deferred tool, which tool search finds and codemode does not list. */
-	function deferredTool(api: ExtensionAPI) {
-		pi = api;
-		api.registerTool({
-			name: "lookup_ticket",
-			label: "lookup_ticket",
-			description: "Look up a ticket.",
-			exposure: "deferred",
-			parameters: Type.Object({ id: Type.Integer() }),
-			execute: async (_toolCallId, params) => ({ content: [{ type: "text", text: `ticket ${params.id}` }], details: undefined }),
-		});
-	}
-
 	before(async () => {
-		// Pi's default minus edit and write leaves read and bash active. An allowlist would unregister the deferred tool.
-		testSession = await openSession({ extensionFactories: [createShellmodeExtension(), deferredTool], tools: ["-edit", "-write"] });
+		testSession = await openSession({
+			extensionFactories: [
+				createShellmodeExtension(),
+				createCodemodeExtension(),
+				createToolSearchExtension(),
+				deferredTools,
+				(api) => {
+					pi = api;
+				},
+			],
+			tools: SEARCH_TOOLS,
+		});
 	});
 
 	after(async () => {
 		await testSession?.dispose();
 	});
 
-	test("a deferred tool stays out of the description, which then has no section, and tool still calls it", async () => {
-		const { declared, output, isError } = await testSession.bash("tool lookup_ticket --id 7");
+	test("requests declare bash alone, because tool replaces tool_search and codemode", async () => {
+		const { declared } = await testSession.bash("true");
+		assert.deepEqual([...declared.keys()], ["bash"]);
+		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "codemode", "read", "tool_search"]);
+	});
+
+	test("a namespace's deferred tools get one line, and a deferred tool without one is listed with its flags", async () => {
+		const { declared } = await testSession.bash("true");
+		assert.match(
+			declared.get("bash")?.description ?? "",
+			/\nTools:\n- lookup_user --id <int>: Look up a user\.\nMore tools, by namespace\. `tool --list \| grep <word>` lists them with their flags:\n- tickets \(2 tools\): The ticket tracker$/,
+		);
+	});
+
+	test("a tool --list line found with grep is enough to call the tool", async () => {
+		const { output, isError } = await testSession.bash("tool --list | grep tickets_get");
 		assert.equal(isError, false, output);
-		assert.equal(output.trim(), "ticket 7");
-		assert.doesNotMatch(declared.get("bash")?.description ?? "", /lookup_ticket|This shell has a `tool` command/);
+		assert.equal(output, "tickets_get --id <int>: Look up a ticket.\n");
+		const synopsis = output.slice(0, output.indexOf(":"));
+		const called = await testSession.bash(`tool ${synopsis.replace("<int>", "7")}`);
+		assert.equal(called.isError, false, called.output);
+		assert.equal(called.output.trim(), "tickets_get 7");
 	});
 
 	test("a bash call reaches every tool for tool --list, and else the tools its words name", () => {
@@ -136,6 +175,61 @@ describe("tools other extensions register for tool search or late", () => {
 		assert.deepEqual(reach({}), []);
 		// A command that never mentions tool waits for no server, even when it names one.
 		assert.deepEqual(reach({ command: "rg mcp__docs src/" }), []);
+	});
+
+	// Last, because it activates tickets_get for the rest of the session.
+	test("a tool that tool_search loads stays out of the next request, and tool still calls it", async () => {
+		const search = await testSession.call("tool_search", { query: "tickets_get", limit: 1 });
+		assert.equal(search.isError, false, search.output);
+		assert.ok(testSession.session.getActiveToolNames().includes("tickets_get"), search.output);
+		const { declared, output, isError } = await testSession.bash("tool tickets_get --id 3");
+		assert.equal(isError, false, output);
+		assert.equal(output.trim(), "tickets_get 3");
+		assert.deepEqual([...declared.keys()], ["bash"]);
+	});
+});
+
+describe("declare with the tools that tool replaces", () => {
+	let testSession: TestSession;
+
+	before(async () => {
+		testSession = await openSession({
+			extensionFactories: [
+				createShellmodeExtension({ declare: ["tool_search"] }),
+				createCodemodeExtension(),
+				createToolSearchExtension(),
+				deferredTools,
+				// A deferred tool with the name of one `tool` leaves to the shell.
+				(api) =>
+					api.registerTool({
+						name: "ls",
+						label: "ls",
+						description: "List a directory.",
+						exposure: "deferred",
+						parameters: Type.Object({ id: Type.Integer() }),
+						execute: async () => ({ content: [{ type: "text", text: "listed" }], details: undefined }),
+					}),
+			],
+			tools: SEARCH_TOOLS,
+		});
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+	});
+
+	test("a declared tool_search stays declared, and codemode stays hidden", async () => {
+		const { declared } = await testSession.bash("true");
+		assert.deepEqual([...declared.keys()].sort(), ["bash", "tool_search"]);
+	});
+
+	// Last, because it activates ls for the rest of the session.
+	test("a deferred tool that tool refuses stays declared once tool_search loads it", async () => {
+		const search = await testSession.call("tool_search", { query: "ls", limit: 1 });
+		assert.match(search.output, /^Loaded 1 tool\b[^]*\n- ls: /);
+		const { declared } = await testSession.bash("tool ls --id 1");
+		assert.deepEqual([...declared.keys()].sort(), ["bash", "ls", "tool_search"]);
+		assert.match((await testSession.bash("tool ls --id 1")).output, /unknown tool "ls"/);
 	});
 });
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Message, type Tool, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { type JsonObject, type Message, type Tool, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	createAgentSession,
@@ -21,11 +21,15 @@ export interface ShellResult {
 	readonly isError: boolean;
 	/** The tool declarations the request for this call carried, as the provider received them. */
 	readonly declared: ReadonlyMap<string, Tool>;
+	/** The text of the request's system messages, as the provider received them. */
+	readonly system: string;
 }
 
 export interface TestSession {
 	readonly cwd: string;
 	readonly session: AgentSession;
+	/** Has the faux model issue one call of a tool, and returns that call's result. */
+	call(name: string, args: JsonObject): Promise<ShellResult>;
 	/** Has the faux model issue one call of the shell tool, and returns that call's result. */
 	run(shell: Shell, command: string): Promise<ShellResult>;
 	bash(command: string): Promise<ShellResult>;
@@ -92,13 +96,15 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 	});
 
 	let calls = 0;
-	const run = async (shell: Shell, command: string): Promise<ShellResult> => {
-		const id = `${shell}-${++calls}`;
+	const call = async (name: string, args: JsonObject): Promise<ShellResult> => {
+		const id = `${name}-${++calls}`;
 		let declared: ReadonlyMap<string, Tool> = new Map();
+		let system = "";
 		faux.setResponses([
 			(context) => {
 				declared = declaredTools(context.messages);
-				return fauxAssistantMessage(fauxToolCall(shell, { command }, { id }), { stopReason: "toolUse" });
+				system = context.messages.flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : [])).join("\n\n");
+				return fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
 			},
 			fauxAssistantMessage("done"),
 		]);
@@ -106,11 +112,13 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 		const result = session.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
 		assert.ok(result && result.role === "toolResult", `no tool result for ${id}`);
 		const output = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-		return { id, output, isError: result.isError, declared };
+		return { id, output, isError: result.isError, declared, system };
 	};
+	const run = (shell: Shell, command: string) => call(shell, { command });
 	return {
 		cwd,
 		session,
+		call,
 		run,
 		bash: (command) => run("bash", command),
 		async declarations() {
@@ -125,6 +133,8 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 			return declared;
 		},
 		async dispose() {
+			// As Pi's runtime does on exit, so extensions stop what they started, such as MCP servers.
+			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 			session.dispose();
 			await rm(root, { recursive: true, force: true, maxRetries: 5 });
 		},

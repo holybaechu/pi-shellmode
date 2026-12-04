@@ -1,6 +1,6 @@
 # Benchmark
 
-The benchmark runs the same coding tasks under different tool setups, called arms, and records each run's tokens, cost and success. The latest results are in [results/2026-12-03-report.md](results/2026-12-03-report.md), and a test of the `declare` option is in [results/2026-12-04-declare-report.md](results/2026-12-04-declare-report.md).
+The benchmark runs the same coding tasks under different tool setups, called arms, and records each run's tokens, cost and success. The latest results are in [results/2026-12-03-report.md](results/2026-12-03-report.md), a test of the `declare` option is in [results/2026-12-04-declare-report.md](results/2026-12-04-declare-report.md), and a test of deferred tools is in [results/2026-12-04-deferred-report.md](results/2026-12-04-deferred-report.md).
 
 ## Run it
 
@@ -43,7 +43,7 @@ Runs go in task, rep, arm order, and the arm order rotates.
 | `codemode-only` | Pi's codemode alone. Its scripts call the other tools. |
 | `default` | Pi's default tools (read, bash, edit, write) and the services |
 
-`arms.ts` has more arms, for Shellmode's other options, PowerShell, Pi's `tool_search`, and long results spilled to files. On Windows, every arm runs bash from a script file, as Shellmode does, because Git Bash mangles long `-c` arguments.
+`arms.ts` has more arms, for Shellmode's other options, PowerShell, Pi's `tool_search` alone or with Shellmode 0.1.0 and the current one, and long results spilled to files. On Windows, every arm runs bash from a script file, as Shellmode does, because Git Bash mangles long `-c` arguments.
 
 ## Tasks
 

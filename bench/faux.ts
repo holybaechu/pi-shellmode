@@ -1,8 +1,8 @@
 // Dry-run model: a faux script per run that checks the arm's loadout and then solves the task with its reference
-// solution, through the arm's own tools: it loads deferred tools with tool_search, reads the failing CI log (from the
-// spilled files when the arm spills), runs the project's tests and keeps their failures, reads the tracker (the triage
-// queue, or a long thread), updates it, reads a file and applies the file changes. A dry run thereby exercises the
-// wiring, the services, the grader and the stats.
+// solution, through the arm's own tools: it loads the deferred tools it calls directly with tool_search, reads the
+// failing CI log (from the spilled files when the arm spills), runs the project's tests and keeps their failures, reads
+// the tracker (the triage queue, or a long thread), updates it, reads a file and applies the file changes. A dry run
+// thereby exercises the wiring, the services, the grader and the stats.
 import assert from "node:assert/strict";
 import { posix } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
 	type Tool,
 	type ToolCall,
 	type TranscriptContext,
+	getSystemMessageText,
 } from "@earendil-works/pi-ai";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@earendil-works/pi-coding-agent";
 import { shellmodeTools } from "../src/command.ts";
@@ -142,7 +143,13 @@ const ROUTES: Record<ArmName, Route> = {
 		files: (call) => ({ ...stockFiles(call), read: (path) => call("bash", { command: `cat ${shellPath(path)}` }) }),
 	},
 	"shellmode-powershell": { services: "shellmode-powershell", files: powershellFiles },
+	"shellmode-deferred": { services: "shellmode", files: (call) => catAndToolWrite(call, blockEdit) },
+	"shellmode-0.1.0-deferred": { services: "shellmode", files: (call) => catAndToolWrite(call, blockEdit) },
+	"shellmode-0.1.0-codemode": { services: "shellmode", files: (call) => catAndToolWrite(call, blockEdit) },
 };
+
+/** Arms whose Shellmode leaves deferred tools out of its section and Pi's `mcp_servers` section as Pi wrote it. */
+const SHELLMODE_0_1_0: readonly ArmName[] = ["shellmode-0.1.0-deferred", "shellmode-0.1.0-codemode"];
 
 /** read to read, write for new files, edit for changed ones. */
 function stockFiles(call: Call): FileStrategy {
@@ -229,7 +236,9 @@ export function dryRunScript(arm: Arm, plan: DryRunPlan): FauxResponseStep[] {
 	let ids = 0;
 	const call: Call = (name, args) => fauxToolCall(name, args, { id: `call-${++ids}` });
 	const route = ROUTES[arm.name];
-	const load = (names: readonly string[]) => (arm.services === "deferred" ? [searchStep(call, names)] : []);
+	// `tool` calls deferred tools as they are. The routes that call them directly load them first.
+	const loads = arm.services === "deferred" && (route.services === "native" || route.services === "spilled");
+	const load = (names: readonly string[]) => (loads ? [searchStep(call, names)] : []);
 	const steps = [
 		...(plan.failingJob ? [...load(CI_TOOLS), ...ciSteps(route.services, call, plan.failingJob)] : []),
 		...(plan.testCommand ? [testStep(route.services, call, plan.testCommand)] : []),
@@ -516,24 +525,51 @@ function spilledFile(notice: string): string {
 
 /**
  * The model must see exactly the arm's tools, Shellmode's `tool` must list exactly the callable ones in each declared
- * shell, and its edit guidance must name the edit tool the way the model reaches it.
+ * shell, and its edit guidance must name the edit tool the way the model reaches it. Shellmode after 0.1.0 also lists
+ * deferred services by namespace and points Pi's `mcp_servers` section at `tool`.
  */
 function checkLoadout(arm: Arm, services: readonly string[], messages: readonly Message[]): void {
 	const expected = loadout(arm, services);
 	const tools = declaredTools(messages);
 	assert.deepEqual([...tools.keys()].sort(), [...expected.declared].sort(), `${arm.name}: declared tools`);
+	const grouping = arm.shellmode && !SHELLMODE_0_1_0.includes(arm.name);
+	const system = messages.flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : [])).join("\n\n");
+	// Shellmode's deferred arms carry an emulated mcp_servers section, as Pi's MCP extension would write it.
+	const servers = /<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(system)?.[1];
+	const emulatesMcp = arm.shellmode && arm.services === "deferred";
+	assert.equal(servers !== undefined, emulatesMcp, `${arm.name}: an mcp_servers section`);
+	if (servers !== undefined) {
+		assert.equal(/ \((?:tool_search|codemode)\)/.test(servers), !grouping, `${arm.name}: reach labels in the mcp_servers section:\n${servers}`);
+		assert.equal(servers.includes("`tool --list` finds them"), grouping, `${arm.name}: the mcp_servers section points at tool:\n${servers}`);
+	}
 	for (const shell of ["bash", "powershell"]) {
 		const description = tools.get(shell)?.description;
 		if (description === undefined) continue;
 		assert.equal(description.includes("\n\nThis shell has a `tool` command"), arm.shellmode, `${arm.name}: Shellmode section in the ${shell} description`);
 		if (!arm.shellmode) continue;
-		const listed = [...description.slice(description.lastIndexOf("\nTools:\n")).matchAll(/^- ([\w-]+)[ :]/gm)].map((match) => match[1]);
-		const callable = shellmodeTools(expected.active.map((name) => ({ name, description: "", parameters: {} }))).map((tool) => tool.name);
+		const [toolLines = "", groupLines = ""] = description.split(/\nMore tools, by namespace\. .*\n/);
+		const listed = [...toolLines.slice(toolLines.lastIndexOf("\nTools:\n")).matchAll(/^- ([\w-]+)[ :]/gm)].map((match) => match[1]);
+		// tool_search is model-only, so `tool` cannot call it.
+		const active = expected.active.filter((name) => name !== "tool_search");
+		const callable = shellmodeTools(active.map((name) => ({ name, description: "", parameters: {} }))).map((tool) => tool.name);
 		assert.deepEqual(listed.sort(), callable.sort(), `${arm.name}: tools listed for the tool command in ${shell}`);
+		const groups = [...groupLines.matchAll(/^- (\w+) \((\d+) tools?\)/gm)].map(([, name, count]) => `${name} ${count}`);
+		const expectedGroups = grouping && arm.services === "deferred" ? namespaceCounts(services) : [];
+		assert.deepEqual(groups.sort(), expectedGroups.sort(), `${arm.name}: namespaces listed for the tool command in ${shell}`);
 		const editNamed = /^- Make code changes with (`tool edit`|the `edit` tool)/m.exec(description)?.[1];
 		const editExpected = !expected.active.includes("edit") ? undefined : expected.declared.includes("edit") ? "the `edit` tool" : "`tool edit`";
 		assert.equal(editNamed, editExpected, `${arm.name}: edit guidance in ${shell}`);
 	}
+}
+
+/** `<namespace> <tools>` for each namespace of the tools. Each bench tool's name begins with its namespace and `_`. */
+function namespaceCounts(names: readonly string[]): string[] {
+	const counts = new Map<string, number>();
+	for (const name of names) {
+		const namespace = name.slice(0, name.indexOf("_"));
+		counts.set(namespace, (counts.get(namespace) ?? 0) + 1);
+	}
+	return [...counts].map(([namespace, count]) => `${namespace} ${count}`);
 }
 
 /** Replays the transcript's tool declarations, as the provider receives them. */

@@ -6,3 +6,6 @@ bench/results/*/*
 !bench/results/*/config*.json
 !bench/results/*/runs.jsonl
 !bench/results/*/report.md
+
+# Earlier commits' Shellmode, which bench/released.ts writes from git.
+/.released/

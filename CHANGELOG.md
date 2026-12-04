@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- Deferred tools, such as MCP servers' tools, get one line per namespace in the shell's description.
+- `tool --list` shows each tool's flags, as the shell's description does.
+- `tool <name> --help` shows the schema of each flag that takes JSON.
+- Requests leave out `tool_search`, `codemode` and the tools `tool_search` loaded, because `tool` reaches them. `declare` keeps them.
+- Pi's `mcp_servers` system prompt section points at `tool --list` instead of `tool_search` and codemode.
+
 ## [0.1.0]
 
 First release.
