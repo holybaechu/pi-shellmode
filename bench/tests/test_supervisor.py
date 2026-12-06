@@ -1,5 +1,6 @@
 import functools
 import json
+import os
 import threading
 from dataclasses import asdict
 from pathlib import Path
@@ -109,6 +110,28 @@ def test_the_watchdog_ends_a_run_past_its_wall_cap_as_errored(sup, monkeypatch):
     assert attempts[-1].status is Status.ERRORED
     assert "wall cap" in attempts[-1].reason
     assert KEY not in sup.children
+
+
+def test_a_run_whose_files_sit_unchanged_for_45_min_keeps_running_inside_its_wall_cap(tmp_path, monkeypatch, clock):
+    # Harbor copies the agent's logs to the host only when the agent ends, so a working agent
+    # changes nothing in its attempt dir until then.
+    key = RunKey("terminal-bench:layout-config-recreation2", "baseline", 1, "claude-sonnet-5-5")
+    plan = {"model": "claude-sonnet-5-5",
+            "runs": [{"key": asdict(key), "source": "terminal-bench", "name": "layout-config-recreation2"}]}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    monkeypatch.setattr(supervisor, "job_config", lambda plan, run, jobs_dir: ({}, {}))
+    monkeypatch.setattr(supervisor.subprocess, "Popen", lambda *args, **kwargs: SimpleNamespace(pid=1, poll=lambda: None))
+    monkeypatch.setattr(supervisor, "kill_tree", lambda pid: None)
+    monkeypatch.setattr(supervisor, "remove_containers", lambda job_dir: None)
+    sup = supervisor.Supervisor(tmp_path)
+    sup.launch(key, 1)
+    for path in (tmp_path / "attempts").rglob("*"):
+        os.utime(path, (clock.at, clock.at))
+    clock.at += 45 * 60
+    sup.watch()
+    assert key in sup.children
+    assert runs.read_ledger(tmp_path / "ledger.jsonl")[key][-1].status is None
+    sup.children[key]["output"].close()
 
 
 def test_a_stopped_attempt_reruns_without_using_a_retry(sup):
