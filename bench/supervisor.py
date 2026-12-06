@@ -264,7 +264,8 @@ class Supervisor:
         self.append(runs.end_line(key, child["n"], now(), verdict, trials[0] if trials else None))
         log(f"end {key.slug} attempt {child['n']}: {verdict.status} ({verdict.reason[:160]})")
         if verdict.status is Status.LIMITED:
-            if now() >= self.state.get("paused_until", 0):
+            new_limit = now() >= self.state.get("paused_until", 0)
+            if new_limit:
                 self.state["limits_in_a_row"] = self.state.get("limits_in_a_row", 0) + 1
             until = (verdict.reset_at + 60) if verdict.reset_at else now() + runs.backoff(self.state["limits_in_a_row"])
             if until > self.state.get("paused_until", 0):
