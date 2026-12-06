@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 import harbor_io
@@ -121,15 +122,26 @@ def judge_lines(recs: list[dict]) -> list[str]:
     return out
 
 
+@dataclass
+class Tally:
+    solved: int = 0
+    graded: int = 0
+
+    @property
+    def solve_rate(self) -> float:
+        return self.solved / self.graded
+
+
 def freeze(recs: list[dict], priors: dict[str, float | None], selections: dict[str, Selection],
            seed: int = FREEZE_SEED) -> tuple[list[dict], list[str]]:
-    tally: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
+    tally: dict[tuple[str, str], Tally] = defaultdict(Tally)
     eligible: dict[str, set[str]] = defaultdict(set)
     for r in recs:
         if r["status"] not in GRADED or r["source"] not in selections:
             continue
-        tally[(r["source"], r["task"])][0] += r["status"] == "solved"
-        tally[(r["source"], r["task"])][1] += 1
+        counts = tally[(r["source"], r["task"])]
+        counts.solved += r["status"] == "solved"
+        counts.graded += 1
         if r["status"] == "solved" and selections[r["source"]].within_caps(r):
             eligible[r["source"]].add(r["task"])
     problems = [f"{source}: {len(eligible[source])} eligible, need {selection.total}"
@@ -143,16 +155,15 @@ def freeze(recs: list[dict], priors: dict[str, float | None], selections: dict[s
         draw = {name: rng.random() for name in names}
 
         def rank(name: str) -> tuple:
-            solved, graded = tally[(source, name)]
             prior = priors.get(name)
-            return -solved / graded, prior is None, -(prior or 0.0), draw[name]
+            return -tally[(source, name)].solve_rate, prior is None, -(prior or 0.0), draw[name]
 
         picked = sorted(names, key=rank)[: selection.total]
         shuffled = rng.sample(sorted(picked), len(picked))
         for split in sorted(selection.splits):
             count = selection.splits[split]
             chosen += [{"task": name, "source": source, "prior": priors.get(name), "split": split,
-                        "solve_rate": tally[(source, name)][0] / tally[(source, name)][1]}
+                        "solve_rate": tally[(source, name)].solve_rate}
                        for name in shuffled[:count]]
             shuffled = shuffled[count:]
     return chosen, []
