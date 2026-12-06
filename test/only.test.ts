@@ -1,6 +1,6 @@
 // The model sees bash alone, and `tool` reaches the tools whose declarations Shellmode hides.
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -8,14 +8,11 @@ import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
 import { openSession, type TestSession } from "./session.ts";
 
-describe("the defaults", () => {
+describe("Pi's default tools, and no extension tools", () => {
 	let testSession: TestSession;
 
 	before(async () => {
-		testSession = await openSession({
-			extensionFactories: [createShellmodeExtension()],
-			tools: ["read", "bash", "edit", "write"],
-		});
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension()] });
 	});
 
 	after(async () => {
@@ -28,34 +25,32 @@ describe("the defaults", () => {
 		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "read", "write"]);
 	});
 
-	test("the bash description lists the hidden tools that tool can call, with their flags", async () => {
-		const { declared } = await testSession.bash("true");
-		const description = declared.get("bash")?.description ?? "";
-		assert.match(description, /This shell has a `tool` command/);
-		assert.match(description, /\n- edit --path <str> --edits <json>: /);
-		assert.match(description, /\n- write --path <str> --content <str>: /);
-		assert.doesNotMatch(description, /\n- read\b/);
+	test("the bash description is Pi's own, because tool has nothing to call", async () => {
+		const plain = await openSession({});
+		try {
+			const pis = (await plain.declarations()).get("bash")?.description;
+			assert.ok(pis, "Pi declared no bash");
+			assert.equal((await testSession.declarations()).get("bash")?.description, pis);
+		} finally {
+			await plain.dispose();
+		}
 	});
 
-	test("tool edit edits a file although edit is not declared", async () => {
-		await writeFile(join(testSession.cwd, "notes.txt"), "alpha\nbeta\n");
-		const { output, isError } = await testSession.bash(
-			`tool edit --path notes.txt --edits '[{"oldText":"beta","newText":"gamma"}]' && cat notes.txt`,
-		);
-		assert.equal(isError, false, output);
-		assert.match(output, /gamma/);
-		assert.equal(await readFile(join(testSession.cwd, "notes.txt"), "utf8"), "alpha\ngamma\n");
-	});
-
-	test("the description's tool edit example runs as written and keeps the file's line endings", async () => {
-		const { declared } = await testSession.bash("true");
-		const example = /^tool edit \S+ <<'EOF'\n[^]*?\nEOF$/m.exec(declared.get("bash")?.description ?? "")?.[0];
-		assert.ok(example, "no tool edit example in the bash description");
-		await mkdir(join(testSession.cwd, "src"), { recursive: true });
-		await writeFile(join(testSession.cwd, "src", "app.js"), "// app\r\nconst retries = 3;\r\n");
-		const { output, isError } = await testSession.bash(example);
-		assert.equal(isError, false, output);
-		assert.equal(await readFile(join(testSession.cwd, "src", "app.js"), "utf8"), "// app\r\nconst retries = 5;\r\n");
+	test("tool refuses Pi's edit and write with exit 2, in every form, and leaves the file alone", async () => {
+		const notes = join(testSession.cwd, "notes.txt");
+		await writeFile(notes, "alpha\n");
+		const edits = JSON.stringify([{ oldText: "alpha", newText: "omega" }]);
+		const calls: [string, string][] = [
+			["edit", `--path notes.txt --edits '${edits}'`],
+			["edit", `- <<'EOF'\n${JSON.stringify({ path: "notes.txt", edits: JSON.parse(edits) })}\nEOF`],
+			["write", "--path notes.txt --content omega"],
+			["write", "notes.txt <<'EOF'\nomega\nEOF"],
+		];
+		for (const [name, args] of calls) {
+			const { output } = await testSession.bash(`tool ${name} ${args}\necho "exit=$?"`);
+			assert.equal(output, `unknown tool "${name}". Run tool --list\nexit=2\n`);
+		}
+		assert.equal(await readFile(notes, "utf8"), "alpha\n");
 	});
 });
 
@@ -80,16 +75,9 @@ describe("declare", () => {
 		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "read", "write"]);
 	});
 
-	test("the guidance names the declared edit tool and tool write, with no example", async () => {
-		const { declared } = await testSession.bash("true");
-		const description = declared.get("bash")?.description ?? "";
-		assert.match(description, /^- Make code changes with the `edit` tool, .*create files with `tool write <path> <<'EOF'`\./m);
-		assert.doesNotMatch(description, /tool edit |<<<<<<< SEARCH/);
-	});
-
-	test("a declared tool stays callable through tool", async () => {
+	test("the model calls the declared edit itself", async () => {
 		await writeFile(join(testSession.cwd, "notes.txt"), "alpha\n");
-		const { output, isError } = await testSession.bash(`tool edit --path notes.txt --edits '[{"oldText":"alpha","newText":"omega"}]'`);
+		const { output, isError } = await testSession.call("edit", { path: "notes.txt", edits: [{ oldText: "alpha", newText: "omega" }] });
 		assert.equal(isError, false, output);
 		assert.equal(await readFile(join(testSession.cwd, "notes.txt"), "utf8"), "omega\n");
 	});
@@ -252,7 +240,7 @@ describe("guidelines of the tools the section lists", () => {
 	}
 
 	before(async () => {
-		// Pi's default tools, so its own edit is active and hidden too. An allowlist would unregister the extension's tools.
+		// Pi's default tools, so its own edit and write are active too. An allowlist would unregister the extension's tools.
 		testSession = await openSession({ extensionFactories: [createShellmodeExtension({ declare: ["lookup_user"] }), guidedTools] });
 	});
 
@@ -267,11 +255,11 @@ describe("guidelines of the tools the section lists", () => {
 		assert.match(description, /\n- lookup_ticket --id <int>: Look up a ticket\.\n {2}- Ticket ids are integers without a leading #\.\n- /);
 	});
 
-	test("Pi's own edit guidelines stay out, because the section replaces its JSON form", async () => {
+	test("the section lists the extension's tools and says nothing of Pi's edit and write", async () => {
 		const description = (await testSession.declarations()).get("bash")?.description ?? "";
-		assert.match(description, /\n- edit --path <str> --edits <json>: /);
-		// Pi's edit guidelines, from dist/core/tools/edit.js.
-		assert.doesNotMatch(description, /Use edit for targeted changes|Each edits\[\]\.oldText must exactly and uniquely match/);
+		assert.match(description, /\nTools:\n- lookup_ticket --id <int>: .*\n {2}- .*\n- lookup_user --id <int>: Look up a user\.$/);
+		// No edit guidance, no search/replace markers, and none of Pi's edit guidelines.
+		assert.doesNotMatch(description, /\b(edit|write)\b|<{7}|>{7}/);
 	});
 
 	test("a declared tool's guidelines stay in the system prompt and are not repeated in the section", async () => {

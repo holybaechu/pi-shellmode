@@ -1,7 +1,6 @@
 // Shellmode: Pi's shell tools gain a `tool` command that runs other Pi tools through `ctx.executeTool()`.
 // Each shell call owns its bridge. The overrides are `model-only`, so `tool` can never reach a shell itself.
-import { realpathSync } from "node:fs";
-import { delimiter, relative, win32 } from "node:path";
+import { delimiter, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type BashSpawnContext,
@@ -18,7 +17,6 @@ import {
 	describeShell,
 	parseCommand,
 	PWSH_SYNTAX,
-	rebaseFilePath,
 	rewriteServersSection,
 	runCommand,
 	type Shell,
@@ -60,9 +58,9 @@ const SHELLS: Record<Shell, ShellEntry> = {
 const REPLACED = new Set(["tool_search", "codemode"]);
 
 /**
- * Requests declare the active shell tools and the tools named in `declare`, and leave out the ones `tool` calls or
- * replaces. Every tool stays active, so `tool` reaches hidden and declared tools alike. A name that matches no active
- * tool does nothing.
+ * Requests declare the active shell tools and the tools named in `declare`, and leave out Pi's file tools, whose work the
+ * shell does, and the tools `tool` calls or replaces. Every tool stays active, so `tool` reaches the tools it calls
+ * whether hidden or declared. A name that matches no active tool does nothing.
  * `outputCap` caps the text each shell call returns to the model (src/output-cap.ts): {@link DEFAULT_OUTPUT_CAP} when
  * left out, other limits, or `false` for none.
  */
@@ -132,14 +130,9 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					return /\btool\s+--list\b/.test(command) ? "all" : (command.match(/\w+/g) ?? []);
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
-					const piDir = realDir(ctx.cwd);
-					const bridge = await openBridge(({ argv, stdin, cwd }, bridgeSignal) => {
+					const bridge = await openBridge(({ argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
-						// Real paths decide whether the shell moved. Its own spelling stays the base, because PowerShell
-						// resolves `..` from a junction's or symlink's path, not from its target.
-						const movedTo = cwd !== undefined && relative(piDir, realDir(cwd)) !== "" ? cwd : undefined;
-						const call = (name: string, args: Record<string, unknown>) =>
-							ctx.executeTool(name, rebaseFilePath(name, args, movedTo, [ctx.cwd, piDir]), { signal: nestedSignal });
+						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
 						return runCommand(parseCommand(argv, stdin, ctx.tools), ctx.tools, call, syntaxOf(shell));
 					});
 					try {
@@ -176,19 +169,6 @@ function windowsPowerShell(): boolean {
 	} catch {
 		// No PowerShell at all: the tool fails on its own, and the section's syntax does not matter.
 		return false;
-	}
-}
-
-/**
- * A directory's real path, so the shell's directory compares equal to Pi's when they differ only in spelling: PowerShell
- * hands its children the long form of an 8.3 name such as `C:\PROGRA~1`, and on Linux and macOS a child's
- * `process.cwd()` has its symlinks resolved.
- */
-function realDir(dir: string): string {
-	try {
-		return realpathSync.native(dir);
-	} catch {
-		return dir;
 	}
 }
 

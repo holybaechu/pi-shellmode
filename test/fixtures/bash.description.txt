@@ -6,14 +6,5 @@ This shell has a `tool` command that runs Pi tools, so tool calls mix with pipes
 - `tool --json <name> ...` prints the tool's structured output as JSON when it has one. `tool <name> --help` describes a tool and its flags.
 - Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `tool` only works while this bash call runs, so background jobs that outlive the call get 3.
 - Run independent calls in parallel with `&` and `wait`, or `xargs -P`.
-- Make code changes with `tool edit`, which keeps the file's line endings and fails loudly when the old text is not found, and create files with `tool write <path> <<'EOF'`. Shell commands remain the right tool for mechanical rewrites across many files. One `tool edit` call takes one or more blocks like this:
-tool edit src/app.js <<'EOF'
-<<<<<<< SEARCH
-const retries = 3;
-=======
-const retries = 5;
->>>>>>> REPLACE
-EOF
 Tools:
-- edit --path <str> --edits <json>: Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.
-- write --path <str> --content <str>: Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.
+- probe --n <int> [--s <str>] [--x <num>]: Echo the arguments as JSON.

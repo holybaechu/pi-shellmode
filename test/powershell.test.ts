@@ -2,14 +2,13 @@
 // and 5.1 otherwise, so the 5.1 suite hides pwsh from PATH and ProgramFiles while it runs.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type ExtensionAPI, getPowerShellConfig } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
-import { openSession, type TestSession } from "./session.ts";
+import { openSession, probeTool, type TestSession } from "./session.ts";
 
 const WINDOWS = process.platform === "win32";
 
@@ -31,7 +30,7 @@ const EDITIONS: readonly Edition[] = [
 		skip: !WINDOWS ? "the powershell tool is Windows only" : piPowerShell() !== "pwsh.exe" && "PowerShell 7 is not installed",
 		executable: "pwsh.exe",
 		hidePwsh: false,
-		parallel: { cmdlet: "`ForEach-Object -Parallel`", command: `'x','y','z' | ForEach-Object -Parallel { tool write --path "p-$_.txt" --content $_ }` },
+		parallel: { cmdlet: "`ForEach-Object -Parallel`", command: "'x','y','z' | ForEach-Object -Parallel { tool probe --n 1 --s $_ }" },
 	},
 	{
 		name: "Windows PowerShell 5.1",
@@ -41,28 +40,18 @@ const EDITIONS: readonly Edition[] = [
 		parallel: {
 			cmdlet: "`Start-Job` and `Receive-Job -Wait`. A job starts in Documents, so begin its script block with `Set-Location -LiteralPath $using:PWD`",
 			command: [
-				`$jobs = 'x','y','z' | ForEach-Object { Start-Job -ScriptBlock { param($n) Set-Location -LiteralPath $using:PWD; tool write --path "p-$n.txt" --content $n } -ArgumentList $_ }`,
+				"$jobs = 'x','y','z' | ForEach-Object { Start-Job -ScriptBlock { param($s) Set-Location -LiteralPath $using:PWD; tool probe --n 1 --s $s } -ArgumentList $_ }",
 				"$jobs | Receive-Job -Wait -AutoRemoveJob",
 			].join("\n"),
 		},
 	},
 ];
 
-/** Echoes its arguments as JSON, so a test sees exactly what reached the tool. */
-function probeTool(pi: ExtensionAPI) {
-	pi.registerTool({
-		name: "probe",
-		label: "probe",
-		description: "Echo the arguments as JSON.",
-		parameters: Type.Object({ n: Type.Integer(), s: Type.Optional(Type.String()), x: Type.Optional(Type.Number()) }),
-		execute: async (_toolCallId, params) => ({ content: [{ type: "text", text: JSON.stringify(params) }], details: undefined }),
-	});
-}
-
 interface ToolCallRecord {
 	readonly toolName: string;
 	readonly toolCallId: string;
 	readonly parentToolCallId: string | undefined;
+	readonly input: unknown;
 }
 
 /** The PowerShell Pi starts now. */
@@ -107,7 +96,7 @@ for (const edition of EDITIONS) {
 		const toolCalls: ToolCallRecord[] = [];
 		const record = (pi: ExtensionAPI) => {
 			pi.on("tool_call", (event) => {
-				toolCalls.push({ toolName: event.toolName, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId });
+				toolCalls.push({ toolName: event.toolName, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId, input: event.input });
 			});
 		};
 		const powershell = (command: string) => testSession.run("powershell", command);
@@ -133,7 +122,7 @@ for (const edition of EDITIONS) {
 			assert.deepEqual([...declared.keys()], ["powershell"]);
 			assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["edit", "powershell", "probe", "read", "write"]);
 			const names = output.trim().split(/\r?\n/).map((line) => line.split(/\s+/, 1)[0]);
-			assert.deepEqual(names.sort(), ["edit", "probe", "write"]);
+			assert.deepEqual(names, ["probe"]);
 		});
 
 		test("the powershell description carries the Shellmode section in PowerShell syntax", async () => {
@@ -188,12 +177,6 @@ for (const edition of EDITIONS) {
 			assert.deepEqual(JSON.parse(output), { n: 1, s: value });
 		});
 
-		test("a backslash path reaches the tool as a path", async () => {
-			const { output, isError } = await powershell(String.raw`tool write --path 'dir\sub dir\é.txt' --content 'C:\x\y'`);
-			assert.equal(isError, false, output);
-			assert.equal(await readFile(join(cwd, "dir", "sub dir", "é.txt"), "utf8"), String.raw`C:\x\y`);
-		});
-
 		test("an integer flag parses, and numbers PowerShell would convert reach string flags as typed", async () => {
 			const { output, isError } = await powershell("tool probe --n 42 --s 1.50 --x 0.25; tool probe --n 7 --s 0x10; tool probe --n 1 --s=007");
 			assert.equal(isError, false, output);
@@ -208,92 +191,48 @@ for (const edition of EDITIONS) {
 			const { output } = await powershell(
 				[
 					`tool probe --n 1 > $null; "ok=$LASTEXITCODE"`,
-					`tool edit --path missing.txt --edits '[{"oldText":"a","newText":"b"}]' 2> $null; "failed=$LASTEXITCODE"`,
+					`tool probe --n 1 --s fail 2> $null; "failed=$LASTEXITCODE"`,
 					`tool probe --nope 1 2> $null; "usage=$LASTEXITCODE"`,
 				].join("\n"),
 			);
 			assert.match(output, /ok=0\r?\nfailed=1\r?\nusage=2/);
 			// A process that outlives the call finds the bridge closed.
-			const late = `Start-Sleep 1; tool write --path late.txt --content x; "late=$LASTEXITCODE" | Set-Content late.log`;
+			const late = `Start-Sleep 1; tool probe --n 1; "late=$LASTEXITCODE" | Set-Content late.log`;
 			const encoded = Buffer.from(late, "utf16le").toString("base64");
 			const started = await powershell(
 				`Start-Process -WindowStyle Hidden -WorkingDirectory $PWD -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile','-EncodedCommand','${encoded}'`,
 			);
 			assert.equal(started.isError, false, started.output);
 			assert.equal((await waitForFile(join(cwd, "late.log"), 20_000)).trim(), "late=3");
-			assert.equal(existsSync(join(cwd, "late.txt")), false);
 		});
 
-		test("tool edit <path> applies two blocks from a here-string to a CRLF file and keeps its line endings", async () => {
-			await writeFile(join(cwd, "crlf.txt"), "one\r\ntwo\r\nthree\r\nfour\r\n");
-			const { output, isError } = await powershell(
-				["@'", "<<<<<<< SEARCH", "one", "two", "=======", "uno", "dos", ">>>>>>> REPLACE", "", "<<<<<<< SEARCH", "four", "=======", "cuatro", ">>>>>>> REPLACE", "'@ | tool edit crlf.txt"].join("\n"),
-			);
+		test("a here-string piped to tool <name> - reaches the tool as JSON, with non-ASCII text and quotes intact", async () => {
+			const s = String.raw`é 한글 日本 re = /\d+\\/ $HOME "q" 'single'`;
+			const { output, isError } = await powershell(["@'", JSON.stringify({ n: 1, s }, null, 2), "'@ | tool probe -"].join("\n"));
 			assert.equal(isError, false, output);
-			assert.equal(await readFile(join(cwd, "crlf.txt"), "utf8"), "uno\r\ndos\r\nthree\r\ncuatro\r\n");
-		});
-
-		test("tool write <path> writes a here-string's non-ASCII text, each line ending in a newline", async () => {
-			const lines = ["é 한글 日本", String.raw`  re = /\d+\\/ $HOME "q" 'single'`];
-			const { output, isError } = await powershell(["@'", ...lines, "'@ | tool write notes/w.txt"].join("\n"));
-			assert.equal(isError, false, output);
-			assert.equal(await readFile(join(cwd, "notes", "w.txt"), "utf8"), `${lines.join("\n")}\n`);
-		});
-
-		test("tool write follows Set-Location: a relative path lands in the shell's directory", async () => {
-			const { output, isError } = await powershell("New-Item -ItemType Directory cd-sub | Out-Null; Set-Location cd-sub; tool write --path cfg.txt --content inner");
-			assert.equal(isError, false, output);
-			assert.equal(await readFile(join(cwd, "cd-sub", "cfg.txt"), "utf8"), "inner");
-			assert.equal(existsSync(join(cwd, "cfg.txt")), false);
-		});
-
-		test("after Set-Location into a junction, tool puts a .. path where PowerShell does", async () => {
-			await mkdir(join(cwd, "elsewhere", "target"), { recursive: true });
-			await symlink(join(cwd, "elsewhere", "target"), join(cwd, "junction"), "junction");
-			const { output, isError } = await powershell(
-				String.raw`Set-Location junction; tool write --path ..\by-tool.txt --content t; Set-Content -LiteralPath ..\by-shell.txt -Value s`,
-			);
-			assert.equal(isError, false, output);
-			const where = (name: string) => [cwd, join(cwd, "elsewhere")].filter((dir) => existsSync(join(dir, name)));
-			assert.equal(where("by-shell.txt").length, 1);
-			assert.deepEqual(where("by-tool.txt"), where("by-shell.txt"));
-		});
-
-		test("a call from Pi's own directory reaches the tool with the path as typed", async () => {
-			const { output, isError } = await powershell("tool write --path typed.txt --content x");
-			assert.equal(isError, false, output);
-			assert.equal(output.trim(), "Successfully wrote to typed.txt");
-		});
-
-		test("the description's tool edit example runs as written", async () => {
-			const description = (await testSession.declarations()).get("powershell")?.description ?? "";
-			const example = /^@'\n[^]*?\n'@ \| tool edit \S+$/m.exec(description)?.[0];
-			assert.ok(example, "no tool edit example in the powershell description");
-			await mkdir(join(cwd, "src"), { recursive: true });
-			await writeFile(join(cwd, "src", "app.js"), "// app\r\nconst retries = 3;\r\n");
-			const { output, isError } = await powershell(example);
-			assert.equal(isError, false, output);
-			assert.equal(await readFile(join(cwd, "src", "app.js"), "utf8"), "// app\r\nconst retries = 5;\r\n");
+			assert.deepEqual(JSON.parse(output), { n: 1, s });
 		});
 
 		test("Pi's PowerShell command line carries a 20,000-character command intact", async () => {
 			const unit = String.raw`C:\a\\b "dq" 'sq' é 한글 `;
 			const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
-			const command = ["@'", text, "'@ | tool write long.txt"].join("\n");
+			const command = ["@'", JSON.stringify({ n: 1, s: text }), "'@ | tool probe - > $null"].join("\n");
 			assert.ok(command.length > 20_000);
+			const before = toolCalls.length;
 			const { output, isError } = await powershell(command);
 			assert.equal(isError, false, output);
-			assert.equal(await readFile(join(cwd, "long.txt"), "utf8"), `${text}\n`);
+			const probed = toolCalls.slice(before).filter((call) => call.toolName === "probe");
+			assert.deepEqual(probed.map((call) => call.input), [{ n: 1, s: text }]);
 		});
 
-		test("the section's parallel form runs nested calls in parallel under the powershell call, from where the shell is", async () => {
+		test("the section's parallel form runs nested calls in parallel under the powershell call, from another directory", async () => {
 			const before = toolCalls.length;
 			// Brackets are wildcards to a plain Set-Location, and common in route folders such as app/[id].
 			const enter = "New-Item -ItemType Directory -Path 'par[1]' | Out-Null; Set-Location -LiteralPath 'par[1]'";
 			const { id, output, isError } = await powershell(`${enter}\n${edition.parallel.command}`);
 			assert.equal(isError, false, output);
-			for (const name of ["x", "y", "z"]) assert.equal(await readFile(join(cwd, "par[1]", `p-${name}.txt`), "utf8"), name);
-			const nested = toolCalls.slice(before).filter((call) => call.toolName === "write");
+			assert.deepEqual(output.trim().split(/\r?\n/).map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
+			const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
 			assert.equal(nested.length, 3);
 			for (const call of nested) assert.equal(call.parentToolCallId, id);
 		});
@@ -304,7 +243,7 @@ describe("bash and powershell both selected", { skip: !WINDOWS && "the powershel
 	let testSession: TestSession;
 
 	before(async () => {
-		testSession = await openSession({ extensionFactories: [createShellmodeExtension()], tools: ["+powershell"] });
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension(), probeTool], tools: ["+powershell"] });
 	});
 
 	after(async () => {
@@ -316,12 +255,12 @@ describe("bash and powershell both selected", { skip: !WINDOWS && "the powershel
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "powershell"]);
 		const bash = declared.get("bash")?.description ?? "";
 		const powershell = declared.get("powershell")?.description ?? "";
-		assert.match(bash, /\n\nThis shell has .*\n[^]*^tool edit src\/app\.js <<'EOF'$/m);
-		assert.match(powershell, /\n\nThis shell has .*\n[^]*^'@ \| tool edit src\/app\.js$/m);
+		assert.match(bash, /\n\nThis shell has .*\n[^]*^- Run independent calls in parallel with `&` and `wait`/m);
+		assert.match(powershell, /\n\nThis shell has .*\n[^]*^- A here-string piped to `tool <name> -`/m);
 		for (const shell of ["bash", "powershell"] as const) {
-			const { output, isError } = await testSession.run(shell, "tool --list");
+			const { output, isError } = await testSession.run(shell, "tool probe --n 1");
 			assert.equal(isError, false, `${shell}: ${output}`);
-			assert.match(output, /^write\s/m, shell);
+			assert.equal(output.trim(), '{"n":1}', shell);
 		}
 	});
 

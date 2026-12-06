@@ -21,17 +21,16 @@ export const EXIT = /** @type {const} */ ({
 });
 
 /**
- * Only `tool [--json] <name> -` (JSON arguments) and `tool [--json] <name> <path>` (a tool's text form) read stdin,
- * so a flag value of `-` stays a value.
+ * Only `tool [--json] <name> -` reads stdin, so a flag value of `-` stays a value.
  * @param {readonly string[]} argv
  */
 export function readsStdin(argv) {
 	const rest = argv[0] === "--json" ? argv.slice(1) : argv;
-	return rest.length === 2 && !rest[0]?.startsWith("-") && (rest[1] === "-" || !rest[1]?.startsWith("-"));
+	return rest.length === 2 && !rest[0]?.startsWith("-") && rest[1] === "-";
 }
 
 /**
  * @typedef {{ argv: string[], stdin?: string }} ToolInvocation
- * @typedef {ToolInvocation & { token: string, cwd?: string }} BridgeRequest
+ * @typedef {ToolInvocation & { token: string }} BridgeRequest
  * @typedef {{ exitCode: 0 | 1 | 2 | 3, stdout: string, stderr: string }} BridgeReply
  */

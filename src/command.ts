@@ -1,4 +1,3 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
 import { EXIT, readsStdin } from "./protocol.mjs";
 import type { BridgeReply } from "./protocol.mjs";
 
@@ -26,49 +25,11 @@ export interface CallOutcome {
 
 export type CallTool = (name: string, args: Record<string, unknown>) => Promise<CallOutcome>;
 
-/** The shell already has these (cat, ls, grep, find), and the rest would recurse or nest an orchestrator. */
-const EXCLUDED = new Set(["read", "ls", "grep", "find", "bash", "powershell", "codemode"]);
+/** Pi's built-in tools. The shell reads, lists, searches and edits files itself, and the rest would recurse or nest an orchestrator. */
+const EXCLUDED = new Set(["read", "ls", "grep", "find", "edit", "write", "bash", "powershell", "codemode"]);
 
 export function shellmodeTools(tools: readonly ToolSpec[]): ToolSpec[] {
 	return tools.filter((tool) => !EXCLUDED.has(tool.name));
-}
-
-/**
- * Pi's file tools. Their `path` names a local file, and the section's edit line covers their use, so the section leaves
- * out their own guidelines. Another tool's `path` need not name a local file, such as a path inside a GitHub repo.
- */
-const FILE_TOOLS = new Set(["edit", "write"]);
-
-/** What Pi resolves without its working directory once it strips a leading `@`: home paths and `file://` URLs. */
-const CWD_FREE = process.platform === "win32" ? /^~(?:$|[\\/])|^file:\/\// : /^~(?:$|\/)|^file:\/\//;
-
-/**
- * A relative path Pi would not take as one: a file mention's `@`, a home path, a `file://` URL, and on Windows a drive
- * prefix, as in `c:x`, the alternate data stream of a file named `c`.
- */
-const REREAD = process.platform === "win32" ? /^@|^~(?:$|[\\/])|^file:\/\/|^[A-Za-z]:/ : /^@|^~(?:$|\/)|^file:\/\//;
-
-/**
- * A file tool's arguments with a relative `path` that Pi finds where the shell would from `movedTo`, the directory a
- * `cd` moved it to. `piCwds` spells Pi's working directory as Pi has it, then as its real path. The new path is relative
- * when it stays inside either spelling, as Pi's own calls are, and absolute otherwise. Every other call, and every call
- * while the shell has not moved, keeps `args` itself.
- */
-export function rebaseFilePath(
-	toolName: string,
-	args: Record<string, unknown>,
-	movedTo: string | undefined,
-	piCwds: readonly string[],
-): Record<string, unknown> {
-	const { path } = args;
-	if (movedTo === undefined || !FILE_TOOLS.has(toolName) || typeof path !== "string") return args;
-	// Like Pi, which takes `@` for a file mention's prefix.
-	const bare = path.startsWith("@") ? path.slice(1) : path;
-	if (isAbsolute(bare) || CWD_FREE.test(bare)) return args;
-	const target = resolve(movedTo, bare);
-	const inside = piCwds.map((dir) => relative(dir, target)).find((rel) => rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-	if (inside === undefined) return { ...args, path: target };
-	return { ...args, path: inside === "" ? "." : REREAD.test(inside) ? `.${sep}${inside}` : inside };
 }
 
 /** Deferred tools of one namespace, which the section shows as one line. */
@@ -98,8 +59,6 @@ export interface ShellSyntax {
 	readonly search: string;
 	/** `command` with text on its stdin, in a line of prose: an inline code span, or prose around one. */
 	stdin(command: string): string;
-	/** `command` with `lines` on its stdin, ready to copy. */
-	block(command: string, lines: readonly string[]): string[];
 }
 
 export const BASH_SYNTAX: ShellSyntax = {
@@ -111,7 +70,6 @@ export const BASH_SYNTAX: ShellSyntax = {
 	parallel: "`&` and `wait`, or `xargs -P`",
 	search: "grep",
 	stdin: (command) => `\`${command} <<'EOF'\``,
-	block: (command, lines) => [`${command} <<'EOF'`, ...lines, "EOF"],
 };
 
 /** PowerShell 7, `pwsh.exe`, which Pi prefers. */
@@ -124,7 +82,6 @@ export const PWSH_SYNTAX: ShellSyntax = {
 	parallel: "`ForEach-Object -Parallel`",
 	search: "Select-String",
 	stdin: (command) => `a here-string piped to \`${command}\``,
-	block: (command, lines) => ["@'", ...lines, `'@ | ${command}`],
 };
 
 /** Windows PowerShell 5.1, which Pi starts when it finds no PowerShell 7. It has no `ForEach-Object -Parallel`. */
@@ -133,46 +90,9 @@ export const WINDOWS_POWERSHELL_SYNTAX: ShellSyntax = {
 	parallel: "`Start-Job` and `Receive-Job -Wait`. A job starts in Documents, so begin its script block with `Set-Location -LiteralPath $using:PWD`",
 };
 
-/** A tool's text form, `tool <name> <path> <<'EOF'`: the path and stdin's text become the tool's arguments. */
-interface TextForm {
-	/** The end of `tool <name> --help`. */
-	readonly help: (syntax: ShellSyntax) => string;
-	readonly parse: (path: string, text: string) => ArgsResult;
-}
-
-const SEARCH = "<<<<<<< SEARCH";
-const DIVIDER = "=======";
-const REPLACE = ">>>>>>> REPLACE";
-
-const TEXT_FORMS = new Map<string, TextForm>([
-	[
-		"edit",
-		{
-			help: (syntax) =>
-				[
-					"Or pass the path, and on stdin one or more blocks, each replacing the exact old lines with the new ones:",
-					...syntax.block("tool edit <path>", [SEARCH, "old lines", DIVIDER, "new lines", REPLACE]),
-					"Blank lines may separate blocks. An empty REPLACE deletes the old text but not its line break.",
-				].join("\n"),
-			parse: (path, text) => {
-				const blocks = parseBlocks(text);
-				return "error" in blocks ? blocks : { args: { path, edits: blocks.edits } };
-			},
-		},
-	],
-	[
-		"write",
-		{
-			help: (syntax) => `Or pass the path, and the file's content on stdin: ${syntax.stdin("tool write <path>")}`,
-			parse: (path, content) => ({ args: { path, content } }),
-		},
-	],
-]);
-
 const USAGE = `Usage:
   tool [--json] <name> [--key value | --key=value]...
   tool [--json] <name> -        all arguments as one JSON object on stdin
-  tool [--json] <name> <path>   text on stdin, for ${[...TEXT_FORMS.keys()].join(" and ")}: see tool <name> --help
   tool <name> --help            the tool's flags
   tool --list                   callable tools, with their flags`;
 
@@ -180,8 +100,8 @@ const USAGE = `Usage:
  * The shell's description followed by its Shellmode section, or `base` alone when `tool` has nothing to call.
  * `declared` names the tools whose declarations the model also sees, so the section can point at them directly.
  * `guidelines` holds the tools' `promptGuidelines`, by name. The system prompt leaves them out for undeclared tools, so the
- * section shows those under the tool's line, except for the file tools, whose use the edit line covers. Each of `groups`
- * gets one line after the tools, and `tool --list` lists its tools.
+ * section shows those under the tool's line. Each of `groups` gets one line after the tools, and `tool --list` lists its
+ * tools.
  */
 export function describeShell(
 	syntax: ShellSyntax,
@@ -200,11 +120,10 @@ export function describeShell(
 		"- `tool --json <name> ...` prints the tool's structured output as JSON when it has one. `tool <name> --help` describes a tool and its flags.",
 		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`tool\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
-		...editGuidance(syntax, listed, declared),
 		...(listed.length > 0 ? ["Tools:"] : []),
 		...listed.flatMap((tool) => [
 			`- ${toolLine(tool)}`,
-			...(declared.includes(tool.name) || FILE_TOOLS.has(tool.name) ? [] : (guidelines.get(tool.name) ?? []))
+			...(declared.includes(tool.name) ? [] : (guidelines.get(tool.name) ?? []))
 				.flatMap((guideline) => (guideline.trim() ? [`  - ${guideline.trim()}`] : [])),
 		]),
 		...(groups.length > 0 ? [`More tools, by namespace. \`tool --list | ${syntax.search} <word>\` lists them with their flags:`] : []),
@@ -231,23 +150,6 @@ export function rewriteServersSection(section: string): string {
 /** A tool as the section and `tool --list` show it: its flags, then the first line of its description. */
 function toolLine(tool: ToolSpec): string {
 	return `${synopsis(tool)}: ${firstLine(tool.description)}`;
-}
-
-/**
- * Points code changes at the edit tool when it is callable, and new files at write. A declared tool is named as itself,
- * and a hidden one by its `tool` form, with a ready-to-copy block example for edit.
- */
-function editGuidance(syntax: ShellSyntax, listed: readonly ToolSpec[], declared: readonly string[]): string[] {
-	const callable = (name: string) => listed.some((tool) => tool.name === name);
-	if (!callable("edit")) return [];
-	const named = (name: string, viaTool: string) => (declared.includes(name) ? `the \`${name}\` tool` : viaTool);
-	const creates = callable("write") ? `, and create files with ${named("write", syntax.stdin("tool write <path>"))}` : "";
-	const guidance = `- Make code changes with ${named("edit", "`tool edit`")}, which keeps the file's line endings and fails loudly when the old text is not found${creates}. Shell commands remain the right tool for mechanical rewrites across many files.`;
-	if (declared.includes("edit")) return [guidance];
-	return [
-		`${guidance} One \`tool edit\` call takes one or more blocks like this:`,
-		...syntax.block("tool edit src/app.js", [SEARCH, "const retries = 3;", DIVIDER, "const retries = 5;", REPLACE]),
-	];
 }
 
 /** Enum choices longer than this show as `<str>`. */
@@ -290,13 +192,7 @@ export function parseCommand(argv: readonly string[], stdin: string | undefined,
 	if (rest.length === 1 && rest[0] === "--help") return { kind: "help", tool };
 
 	const schema = tool.parameters as ObjectSchema;
-	const operand = readsStdin(argv) ? rest[0]! : undefined;
-	const parsed =
-		operand === undefined
-			? parseFlags(rest, tool.name, schema.properties ?? {})
-			: operand === "-"
-				? parseStdinArgs(stdin)
-				: parseTextForm(tool.name, operand, stdin ?? "");
+	const parsed = readsStdin(argv) ? parseStdinArgs(stdin) : parseFlags(rest, tool.name, schema.properties ?? {});
 	if ("error" in parsed) return usage(parsed.error);
 
 	const missing = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
@@ -369,42 +265,6 @@ function parseStdinArgs(stdin: string | undefined): ArgsResult {
 	}
 }
 
-function parseTextForm(toolName: string, path: string, text: string): ArgsResult {
-	const form = TEXT_FORMS.get(toolName);
-	if (!form) {
-		return { error: `${toolName}: unexpected argument "${path}"; pass --key value flags, or one JSON object on stdin with tool ${toolName} -` };
-	}
-	const parsed = form.parse(path, text);
-	return "error" in parsed ? { error: `${toolName}: ${parsed.error}. Run tool ${toolName} --help` } : parsed;
-}
-
-/** Search/replace blocks, one `{ oldText, newText }` each, in order. A marker line always counts as a marker. */
-function parseBlocks(text: string): { edits: { oldText: string; newText: string }[] } | { error: string } {
-	const edits: { oldText: string; newText: string }[] = [];
-	let open: { line: number; search: string[]; replace: string[] | undefined } | undefined;
-	for (const [index, line] of text.split(/\r?\n/).entries()) {
-		const marker = [SEARCH, DIVIDER, REPLACE].find((candidate) => line.trimEnd() === candidate);
-		if (!open) {
-			if (marker === SEARCH) open = { line: index + 1, search: [], replace: undefined };
-			else if (line.trim() !== "") return { error: `line ${index + 1} is outside a ${SEARCH} ... ${REPLACE} block` };
-		} else if (marker === undefined) {
-			(open.replace ?? open.search).push(line);
-		} else if (marker === DIVIDER && !open.replace) {
-			open.replace = [];
-		} else if (marker === REPLACE && open.replace) {
-			const oldText = open.search.join("\n");
-			if (oldText === "") return { error: `the block on line ${open.line} has an empty SEARCH` };
-			edits.push({ oldText, newText: open.replace.join("\n") });
-			open = undefined;
-		} else {
-			return { error: `line ${index + 1} is ${marker}, but the block on line ${open.line} has no ${open.replace ? REPLACE : DIVIDER} yet` };
-		}
-	}
-	if (open) return { error: `the block on line ${open.line} has no ${open.replace ? REPLACE : DIVIDER}` };
-	if (edits.length === 0) return { error: `no ${SEARCH} ... ${REPLACE} block on stdin` };
-	return { edits };
-}
-
 function parseFlags(rest: readonly string[], toolName: string, properties: Record<string, PropertySchema>): ArgsResult {
 	const args: Record<string, unknown> = {};
 	for (let i = 0; i < rest.length; i++) {
@@ -475,14 +335,12 @@ function formatHelp(tool: ToolSpec, syntax: ShellSyntax): string {
 		const nested = kind === "json" && Object.keys(shape).length > 0 ? [`      ${JSON.stringify({ type: property.type, ...shape })}`] : [];
 		return [`  --${key} <${type}>${note}${description ? `  ${description}` : ""}`, ...nested];
 	});
-	const textForm = TEXT_FORMS.get(tool.name);
 	return [
 		tool.description.trim(),
 		"",
 		`Usage: tool [--json] ${tool.name}${flags.length > 0 ? " [flags]" : ""}`,
 		...(flags.length > 0 ? ["Flags:", ...flags] : []),
 		`Or pass every argument as one JSON object on stdin: ${syntax.stdin(`tool ${tool.name} -`)}`,
-		...(textForm ? [textForm.help(syntax)] : []),
 	].join("\n");
 }
 

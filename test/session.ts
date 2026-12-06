@@ -1,6 +1,6 @@
 // A real Pi session for tests: a faux model that issues one shell call per prompt, real shells, no discovered resources.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type JsonObject, type Message, type Tool, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
@@ -9,10 +9,12 @@ import {
 	createAgentSession,
 	DefaultResourceLoader,
 	type ExtensionFactory,
+	type ExtensionAPI,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { Shell } from "../src/command.ts";
 
 export interface ShellResult {
@@ -47,17 +49,27 @@ export interface SessionOptions {
 	readonly defaultTools?: readonly string[];
 	/** The `shellPath` setting. */
 	readonly shellPath?: string;
-	/** Pi's working directory is a link to the real one: a junction on Windows, a symlink elsewhere. */
-	readonly linkedCwd?: boolean;
+}
+
+/** An extension tool that echoes its arguments as JSON, so a test sees exactly what reached it. `--s fail` makes it fail. */
+export function probeTool(pi: ExtensionAPI) {
+	pi.registerTool({
+		name: "probe",
+		label: "probe",
+		description: "Echo the arguments as JSON.",
+		parameters: Type.Object({ n: Type.Integer(), s: Type.Optional(Type.String()), x: Type.Optional(Type.Number()) }),
+		execute: async (_toolCallId, params) => {
+			if (params.s === "fail") throw new Error("probe failed");
+			return { content: [{ type: "text", text: JSON.stringify(params) }], details: undefined };
+		},
+	});
 }
 
 export async function openSession(options: SessionOptions): Promise<TestSession> {
 	const root = await mkdtemp(join(tmpdir(), "shellmode-e2e-"));
-	const work = join(root, "work");
-	const cwd = options.linkedCwd ? join(root, "link") : work;
+	const cwd = join(root, "work");
 	const agentDir = join(root, "agent");
-	await mkdir(work);
-	if (options.linkedCwd) await symlink(work, cwd, "junction");
+	await mkdir(cwd);
 	await mkdir(agentDir);
 
 	const faux = fauxProvider();

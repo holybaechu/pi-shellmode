@@ -1,5 +1,4 @@
-// The `tool` command: forwards argv (and stdin for `-` and text forms) to the shell call's bridge with the shell's
-// working directory, and replays its reply.
+// The `tool` command: forwards argv (and stdin for `-`) to the shell call's bridge, and replays its reply.
 // `bin/tool` passes them as its own arguments and stdin, `bin/tool.ps1` as a request file.
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
@@ -28,7 +27,7 @@ if (!endpoint || !token) {
 			: JSON.parse(readFileSync(requestFile, "utf8"));
 	try {
 		/** @type {import("./protocol.mjs").BridgeReply} */
-		const reply = JSON.parse(await send(endpoint, JSON.stringify({ token, ...invocation, cwd: shellDirectory() })));
+		const reply = JSON.parse(await send(endpoint, JSON.stringify({ token, ...invocation })));
 		process.stdout.write(reply.stdout);
 		process.stderr.write(reply.stderr);
 		process.exitCode = reply.exitCode;
@@ -36,15 +35,6 @@ if (!endpoint || !token) {
 		const reason = error instanceof Error ? error.message : String(error);
 		process.stderr.write(`tool: Shellmode bridge unavailable (${reason}); the shell call that started this command has ended\n`);
 		process.exitCode = EXIT.unavailable;
-	}
-}
-
-/** Where the shell is, or nothing on Linux and macOS when a command removed that directory. */
-function shellDirectory() {
-	try {
-		return process.cwd();
-	} catch {
-		return undefined;
 	}
 }
 

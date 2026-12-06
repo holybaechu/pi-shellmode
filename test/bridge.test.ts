@@ -66,7 +66,7 @@ test("closing the bridge aborts the calls in flight without waiting for one that
 });
 
 test("a request split across several chunks arrives whole", { timeout: 10_000 }, async () => {
-	const { promise: received, resolve } = Promise.withResolvers<{ argv: string[]; stdin: string | undefined; cwd: string | undefined }>();
+	const { promise: received, resolve } = Promise.withResolvers<{ argv: string[]; stdin: string | undefined }>();
 	const { bridge } = await bridgeWith(async (call) => {
 		resolve(call);
 		return OK;
@@ -74,7 +74,7 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 	try {
 		// Multi-byte characters land on chunk boundaries, and the text's own newlines are escaped in the JSON line.
 		const stdin = "é한\n".repeat(50_000);
-		const line = `${JSON.stringify({ token: bridge.token, argv: ["write", "a.txt"], stdin, cwd: "/work/sub" })}\n`;
+		const line = `${JSON.stringify({ token: bridge.token, argv: ["probe", "-"], stdin })}\n`;
 		const socket = connect(bridge.endpoint);
 		socket.on("error", () => {});
 		const bytes = Buffer.from(line);
@@ -82,7 +82,7 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 			socket.write(bytes.subarray(at, at + 4093));
 			await delay(1);
 		}
-		assert.deepEqual(await received, { argv: ["write", "a.txt"], stdin, cwd: "/work/sub" });
+		assert.deepEqual(await received, { argv: ["probe", "-"], stdin });
 		socket.destroy();
 	} finally {
 		await bridge.close();
