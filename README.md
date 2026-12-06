@@ -10,10 +10,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img src="docs/assets/hero-light.svg" alt="Two Shellmode calls in bash">
+  <img src="docs/assets/hero-light.svg" alt="A bash loop that calls an MCP fetch tool">
 </picture>
 
-The model gets one tool, its shell. `edit`, `write` and your extensions' tools become `tool` commands inside it. Above, one call pages through a CI log and greps out the failures, and another closes three issues at once. Each `tool` call still goes through Pi's hooks and permission checks.
+The model gets one tool, its shell. `edit`, `write` and your extensions' tools become `tool` commands inside it. Above, one bash call loops over three homepages, fetches each with an MCP server's tool, and greps out the install lines. Each `tool` call still goes through Pi's hooks and permission checks.
 
 ## Try it
 
