@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 import harbor_io
 
@@ -24,11 +25,13 @@ class Status(StrEnum):
 
 FINAL = {Status.SOLVED, Status.UNSOLVED}
 
+Arm = Literal["baseline", "candidate"]
+
 
 @dataclass(frozen=True, order=True)
 class RunKey:
     task: str
-    arm: str
+    arm: Arm
     rep: int
     model: str
 
