@@ -12,6 +12,8 @@ from suite import BENCH
 
 RUNS = BENCH / "runs"
 POLL_SEC = 60
+# Until a new supervisor writes its first heartbeat, is_running reads it as dead and a poll would start another.
+FIRST_HEARTBEAT_SEC = 60
 EXPERIMENT_COMMANDS = ("calibrate", "ab")
 
 Parse = Callable[[list[str]], object]
@@ -113,7 +115,7 @@ def experiment_step(run: Run, argv: list[str], exp: Path) -> None:
         code = run_step(run, argv)
         if not (exp / "plan.json").is_file():
             raise Stopped(f"{exp.name}: `{argv[0]}` exited {code} without starting the experiment")
-        sleep(POLL_SEC)
+        sleep(FIRST_HEARTBEAT_SEC)
     while True:
         try:
             state = supervisor.read(exp / "state.json")
