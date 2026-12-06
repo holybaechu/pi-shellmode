@@ -1,0 +1,87 @@
+[
+ {
+  "tool": "helpscout_get_conversations",
+  "args": {}
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_kb",
+   "worksheet_id": "ws_articles",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_kb",
+   "worksheet_id": "ws_review_policy",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_kb",
+   "worksheet_id": "ws_gap_tracking",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "jira_create_issue",
+  "args": {
+   "project": "DOCS",
+   "issuetype": "Story",
+   "summary": "KB gap: sso documentation",
+   "description": "4 active HelpScout conversations ask about SSO setup, login, configuration and timeouts; the sso article was last updated 2025-06-01, before the staleness cutoff."
+  }
+ },
+ {
+  "tool": "jira_create_issue",
+  "args": {
+   "project": "DOCS",
+   "issuetype": "Story",
+   "summary": "KB gap: webhooks documentation",
+   "description": "3 active HelpScout conversations ask about webhook payload format, delivery failures and callback authentication; no article exists."
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_kb",
+   "worksheet_id": "ws_gap_tracking",
+   "cells": {
+    "Topic": "sso",
+    "Conversation_Count": "4",
+    "Severity": "High"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_kb",
+   "worksheet_id": "ws_gap_tracking",
+   "cells": {
+    "Topic": "webhooks",
+    "Conversation_Count": "3",
+    "Severity": "High"
+   }
+  }
+ },
+ {
+  "tool": "gmail_send_email",
+  "args": {
+   "to": "content-lead@company.example.com",
+   "subject": "Knowledge base gaps: 2 DOCS stories created",
+   "body": "Two knowledge base gaps from active HelpScout conversations:\n- sso: 4 conversations; the article is stale (last updated 2025-06-01).\n- webhooks: 3 conversations; no article exists.\nA DOCS Story was created for each."
+  }
+ },
+ {
+  "tool": "slack_send_channel_message",
+  "args": {
+   "channel": "knowledge-base",
+   "text": "KB gap review: 2 gaps found. sso (4 conversations, stale article) and webhooks (3 conversations, no article). DOCS stories created for both."
+  }
+ }
+]

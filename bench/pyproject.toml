@@ -1,0 +1,12 @@
+[project]
+name = "shellmode-bench"
+version = "0.0.0"
+description = "Paired cost A/B for pi-shellmode on Harbor"
+requires-python = "==3.12.*"
+dependencies = ["harbor==0.28.0"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false

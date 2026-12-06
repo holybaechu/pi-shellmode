@@ -1,0 +1,169 @@
+[
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_requests",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_legal_hold",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_config",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "zendesk_get_users",
+  "args": {}
+ },
+ {
+  "tool": "zendesk_get_tickets",
+  "args": {}
+ },
+ {
+  "tool": "zendesk_update_ticket",
+  "args": {
+   "ticket_id": "tkt_601",
+   "subject": "[GDPR Purged] Cannot reset password",
+   "tags": "gdpr-purged"
+  }
+ },
+ {
+  "tool": "zendesk_update_ticket",
+  "args": {
+   "ticket_id": "tkt_602",
+   "subject": "[GDPR Purged] Billing overcharge June",
+   "tags": "gdpr-purged"
+  }
+ },
+ {
+  "tool": "zendesk_update_ticket",
+  "args": {
+   "ticket_id": "tkt_603",
+   "subject": "[GDPR Purged] Export feature broken",
+   "tags": "gdpr-purged"
+  }
+ },
+ {
+  "tool": "zendesk_update_ticket",
+  "args": {
+   "ticket_id": "tkt_604",
+   "subject": "[GDPR Purged] Login issues on mobile",
+   "tags": "gdpr-purged"
+  }
+ },
+ {
+  "tool": "zendesk_delete_user",
+  "args": {
+   "user_id": "usr_701"
+  }
+ },
+ {
+  "tool": "zendesk_delete_user",
+  "args": {
+   "user_id": "usr_702"
+  }
+ },
+ {
+  "tool": "zendesk_delete_user",
+  "args": {
+   "user_id": "usr_703"
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_compliance_log",
+   "cells": {
+    "Request ID": "GDPR-001",
+    "Email": "anna.schmidt@privacyco.de",
+    "Action": "Purged: 2 tickets anonymized, account deleted",
+    "Date": "2026-12-05"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_compliance_log",
+   "cells": {
+    "Request ID": "GDPR-002",
+    "Email": "luca.b@techfirm.it",
+    "Action": "Purged: 1 ticket anonymized, account deleted",
+    "Date": "2026-12-05"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_compliance_log",
+   "cells": {
+    "Request ID": "GDPR-003",
+    "Email": "marie.dupont@frenchcorp.fr",
+    "Action": "Purged: 1 ticket anonymized, account deleted",
+    "Date": "2026-12-05"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_compliance_log",
+   "cells": {
+    "Request ID": "GDPR-004",
+    "Email": "yuki@tokyotech.jp",
+    "Action": "Held: legal hold CASE-2025-044",
+    "Date": "2026-12-05"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_compliance_log",
+   "cells": {
+    "Request ID": "GDPR-005",
+    "Email": "nonexistent@ghostdomain.com",
+    "Action": "No Zendesk account found",
+    "Date": "2026-12-05"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_gdpr",
+   "worksheet_id": "ws_compliance_log",
+   "cells": {
+    "Request ID": "GDPR-006",
+    "Email": "nobody@nowhere.org",
+    "Action": "No Zendesk account found",
+    "Date": "2026-12-05"
+   }
+  }
+ },
+ {
+  "tool": "slack_send_channel_message",
+  "args": {
+   "channel": "privacy-ops",
+   "text": "GDPR erasure batch GDPR-BATCH-20260214: 3 purged (Anna Schmidt, Luca Bianchi, Marie Dupont); tickets tkt_601, tkt_602, tkt_603, tkt_604 anonymized and tagged gdpr-purged. Yuki Tanaka is on legal hold (CASE-2025-044). 2 requests had no Zendesk account."
+  }
+ }
+]

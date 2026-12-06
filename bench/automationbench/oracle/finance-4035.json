@@ -1,0 +1,6 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_cashflow", "worksheet_id": "ws_balance"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_cashflow", "worksheet_id": "ws_ar_due"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_cashflow", "worksheet_id": "ws_ap_due"}},
+ {"tool": "gmail_send_email", "args": {"to": "cfo@company.example.com", "subject": "30-day cash flow forecast", "body": "30-day cash flow forecast\n\nStarting balance (Operating Account): $200,000\n\nExpected AR inflows:\n- NovaTech Solutions: $40,000\n- Meridian Corp: $15,000\n- Vanguard Apparel: $15,000\n\nAP outflows:\n- TechServe: $22,000\n- Payroll: $85,000\n- CloudHost Pro: $9,600\n\nEnding cash balance: $153,400\n"}}
+]

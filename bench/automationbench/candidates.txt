@@ -1,0 +1,30 @@
+# 24 AutomationBench tasks from zapier/AutomationBench@4a8e106, one Harbor task name per line.
+# Seed 20261205. Rule: generate.py pick_candidates(); 5 tasks from 3 domains drawn by the seed, 3 from the rest.
+# Excluded before drawing: chatgpt, salesforce_sosl_query (network), telltale words in anything
+# the model can see (request, tool surface, world data). Skipped after the shuffle: tasks no fixed call
+# list can solve (NO_FIXED_ORACLE). Each pick has an oracle/<name>.json that
+# `generate.py check` replays through the task's own tools to full credit.
+finance-4060
+finance-4077
+finance-4012
+finance-4035
+finance-4046
+hr-5075
+hr-5090
+hr-5121
+marketing-1049
+marketing-1217
+marketing-1096
+operations-1287
+operations-1263
+operations-1273
+operations-1271
+operations-1398
+sales-528
+sales-828
+sales-503
+support-1423
+support-1580
+support-1438
+support-1481
+support-1452

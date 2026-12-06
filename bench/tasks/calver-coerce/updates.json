@@ -1,6 +1,0 @@
-[
-  {
-    "number": 672,
-    "comment": "Thanks for the tag list, this is a bug in `coerce()`. It copied each number's digits into the version as they were, and a version can't have leading zeros, so `v2024.01.0` (and `22.04` from the comment above) failed to parse and `coerce()` returned `null`. `semver -c` then dropped every tag from January to September. `coerce()` now reads each number by its value: `v2024.01.0` becomes `2024.1.0` and `Ubuntu 22.04.3 LTS` becomes `22.4.3`. With the fix, your command prints all 62 CalVer tags and ends with `2026.9.1`. It will be in the next release."
-  }
-]

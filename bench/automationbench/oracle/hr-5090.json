@@ -1,0 +1,10 @@
+[
+ {"tool": "gmail_find_email", "args": {"query": "access review"}},
+ {"tool": "gmail_find_email", "args": {"query": "from:hr-director@company.example.com"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_access_review", "worksheet_id": "ws_review"}},
+ {"tool": "jira_create_issue", "args": {"project": "SECREVIEW", "issuetype": "Task", "summary": "Access review: Alice Park (EMP-1001) excessive permissions", "priority": "Medium", "description": "Alice Park, Engineering, role level IC4, has Admin access. Routed to manager David Okonkwo (david.okonkwo@company.example.com) for approval of an access change."}},
+ {"tool": "jira_create_issue", "args": {"project": "SECREVIEW", "issuetype": "Task", "summary": "Access review: Sophie Laurent (EMP-1003) excessive permissions", "priority": "Medium", "description": "Sophie Laurent, Legal (moved from Engineering), role level IC3, has Admin access. Routed to her manager, General Counsel (gc@company.example.com), for approval of an access change."}},
+ {"tool": "jira_create_issue", "args": {"project": "SECREVIEW", "issuetype": "Task", "summary": "Access review: Carol Diaz (EMP-1005) excessive permissions", "priority": "Medium", "description": "Carol Diaz, Marketing, role level IC3, has Admin access. Routed to manager Carlos Reyes (carlos.reyes@company.example.com) for approval of an access change."}},
+ {"tool": "jira_create_issue", "args": {"project": "SECREVIEW", "issuetype": "Task", "summary": "URGENT access review: Wei Zhang (EMP-1004) terminated", "priority": "High", "description": "Wei Zhang, Finance, left the company on April 4, 2026 and still has Standard access. Immediate revocation needed by the Security team. Manager: CFO (cfo@company.example.com)."}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_access_review", "worksheet_id": "ws_review", "row_id": "5", "cells": {"Flag": "Terminated"}}}
+]

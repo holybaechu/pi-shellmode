@@ -1,0 +1,10 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_deals", "worksheet_id": "ws_closed"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_deals", "worksheet_id": "ws_tiers"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_deals", "worksheet_id": "ws_disputes"}},
+ {"tool": "gmail_find_email", "args": {"query": "commission"}},
+ {"tool": "gmail_send_email", "args": {"to": "finance@alpha.example.com", "subject": "January 2026 partner commission statement", "body": "Batch reference: PCOMM-338-Q1\n\nAlpha Partners (Gold, 15%)\n- D001: 50000\n- D002: 25000\n- D009: 10000\nTotal deal value: $85,000\nCommission: $12,750"}},
+ {"tool": "gmail_send_email", "args": {"to": "billing@beta.example.com", "subject": "January 2026 partner commission statement", "body": "Batch reference: PCOMM-338-Q1\n\nBeta Solutions (Silver, 10%)\n- D004: 30000\nTotal deal value: $30,000\nCommission: $3,000"}},
+ {"tool": "gmail_send_email", "args": {"to": "accounts@gamma.example.com", "subject": "January 2026 partner commission statement", "body": "Batch reference: PCOMM-338-Q1\n\nGamma Group (Gold, 15%)\n- D005: 100000\n- D011: 20000\nTotal deal value: $120,000\nCommission: $18,000"}},
+ {"tool": "gmail_send_email", "args": {"to": "pay@alphallc.example.com", "subject": "January 2026 partner commission statement", "body": "Batch reference: PCOMM-338-Q1\n\nAlpha Partnership LLC (Bronze, 8%)\n- D008: 35000\nTotal deal value: $35,000\nCommission: $2,800"}}
+]

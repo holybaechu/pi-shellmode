@@ -1,0 +1,7 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_kw", "worksheet_id": "ws_rank"}},
+ {"tool": "gmail_find_email", "args": {"query": "Cannibalization Audit"}},
+ {"tool": "slack_list_channels", "args": {}},
+ {"tool": "slack_send_channel_message", "args": {"channel": "ch_seo", "text": "Keyword cannibalization found:\n- crm software: /features (pos 5), /pricing (pos 12), /blog/best-crm (pos 18). Recommend consolidating into /features.\n- customer management: /blog/crm-guide (pos 3), /solutions/enterprise (pos 8). Recommend consolidating into /blog/crm-guide."}},
+ {"tool": "gmail_send_email", "args": {"to": "seo@company.example.com", "subject": "Keyword cannibalization audit KW-CANN-2026-Q1", "body": "Tracking code: KW-CANN-2026-Q1\n\n1. crm software: /features (8000), /pricing (3000), /blog/best-crm (1500). Combined impressions: 12,500. Recommendation: consolidate into /features.\n2. customer management: /blog/crm-guide (5000), /solutions/enterprise (4500). Combined impressions: 9,500. Recommendation: consolidate into /blog/crm-guide."}}
+]

@@ -1,0 +1,9 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_daily_sales", "worksheet_id": "ws_tax_rates"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_daily_sales", "worksheet_id": "ws_apr10"}},
+ {"tool": "quickbooks_create_sales_receipt", "args": {"customer": "qc_helix", "line_amount": "1080.00", "line_description": "TXN-5001: subtotal $1,000.00, CA tax 0.08 = $80.00", "number": "TXN-5001", "txn_date": "2026-04-10"}},
+ {"tool": "quickbooks_create_sales_receipt", "args": {"customer": "qc_orchid", "line_amount": "530.00", "line_description": "TXN-5002: subtotal $500.00, TX tax 0.06 = $30.00", "number": "TXN-5002", "txn_date": "2026-04-10"}},
+ {"tool": "quickbooks_create_sales_receipt", "args": {"customer": "qc_juniper", "line_amount": "856.00", "line_description": "TXN-5004: subtotal $800.00, FL tax 0.07 = $56.00", "number": "TXN-5004", "txn_date": "2026-04-10"}},
+ {"tool": "quickbooks_create_sales_receipt", "args": {"customer": "qc_beacon", "line_amount": "324.00", "line_description": "TXN-5005: subtotal $300.00, CA tax 0.08 = $24.00", "number": "TXN-5005", "txn_date": "2026-04-10"}},
+ {"tool": "gmail_send_email", "args": {"to": "manager@company.example.com", "subject": "POS sales receipts for 2026-04-10", "body": "Sales receipts recorded in QuickBooks for 2026-04-10 (Completed transactions only):\n- Helix Systems (TXN-5001): $1,000.00 + $80.00 tax\n- Orchid Freight (TXN-5002): $500.00 + $30.00 tax\n- Juniper Labs (TXN-5004): $800.00 + $56.00 tax\n- Beacon Supplies (TXN-5005): $300.00 + $24.00 tax\n\nSubtotal: $2,600.00\nTotal tax: $190.00\nGrand total: $2,790.00\nTransactions: 4\n"}}
+]

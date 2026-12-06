@@ -21,11 +21,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "pi": "pi -e ./src/index.ts",
-    "bench": "node bench/run.ts",
-    "bench:report": "node bench/report.ts",
-    "bench:compare": "node bench/compare.ts",
-    "bench:verify": "node bench/verify-graders.ts"
+    "pi": "pi -e ./src/index.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "^1.7.0"

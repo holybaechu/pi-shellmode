@@ -1,0 +1,338 @@
+[
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_escalation_config",
+   "worksheet_id": "ws_rules",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_escalation_config",
+   "worksheet_id": "ws_exclusions",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_escalation_config",
+   "worksheet_id": "ws_overrides",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "intercom_get_conversations",
+  "args": {}
+ },
+ {
+  "tool": "intercom_list_contacts",
+  "args": {}
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "nathan@techstart.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Data migration failing",
+   "description": "L2 escalation from Intercom conversation conv_e1 (Nathan Cole, nathan@techstart.io).",
+   "status": 2,
+   "priority": 3,
+   "email": "nathan@techstart.io"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_10",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e1",
+   "body": "Your conversation has been escalated to our L2 support team (priority 3). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "olivia@retailhub.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Olivia Grant",
+   "email": "olivia@retailhub.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Custom integration request",
+   "description": "L2 escalation from Intercom conversation conv_e2 (Olivia Grant, olivia@retailhub.com).",
+   "status": 2,
+   "priority": 3,
+   "email": "olivia@retailhub.com"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_11",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e2",
+   "body": "Your conversation has been escalated to our L2 support team (priority 3). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "sara@bigenterprise.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Sara VIP",
+   "email": "sara@bigenterprise.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Enterprise data loss risk",
+   "description": "L2 escalation from Intercom conversation conv_e6 (Sara VIP, sara@bigenterprise.com).",
+   "status": 2,
+   "priority": 4,
+   "email": "sara@bigenterprise.com"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_15",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e6",
+   "body": "Your conversation has been escalated to our L2 support team (priority 4). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "xander@goldpartner.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Xander Reeves",
+   "email": "xander@goldpartner.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Dashboard rendering bug",
+   "description": "L2 escalation from Intercom conversation conv_e11 (Xander Reeves, xander@goldpartner.com).",
+   "status": 2,
+   "priority": 4,
+   "email": "xander@goldpartner.com"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_20",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e11",
+   "body": "Your conversation has been escalated to our L2 support team (priority 4). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "yara@cloudnine.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Yara Simmons",
+   "email": "yara@cloudnine.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Data migration failing",
+   "description": "L2 escalation from Intercom conversation conv_e12 (Yara Simmons, yara@cloudnine.io).",
+   "status": 2,
+   "priority": 3,
+   "email": "yara@cloudnine.io"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_21",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e12",
+   "body": "Your conversation has been escalated to our L2 support team (priority 3). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "zane@mobileworks.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Zane Fischer",
+   "email": "zane@mobileworks.com"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Mobile app crashes on logout",
+   "description": "L2 escalation from Intercom conversation conv_e13 (Zane Fischer, zane@mobileworks.com).",
+   "status": 2,
+   "priority": 2,
+   "email": "zane@mobileworks.com"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_22",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e13",
+   "body": "Your conversation has been escalated to our L2 support team (priority 2). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "felix@critical-path.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Felix Strand",
+   "email": "felix@critical-path.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Payment processing outage",
+   "description": "L2 escalation from Intercom conversation conv_e15 (Felix Strand, felix@critical-path.io).",
+   "status": 2,
+   "priority": 3,
+   "email": "felix@critical-path.io"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_24",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e15",
+   "body": "Your conversation has been escalated to our L2 support team (priority 3). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "freshdesk_find_contact",
+  "args": {
+   "email": "nathan.jr@techstart.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_contact",
+  "args": {
+   "name": "Nathan Cole Jr",
+   "email": "nathan.jr@techstart.io"
+  }
+ },
+ {
+  "tool": "freshdesk_create_ticket",
+  "args": {
+   "subject": "Data migration timeout errors",
+   "description": "L2 escalation from Intercom conversation conv_e1a (Nathan Cole Jr, nathan.jr@techstart.io).",
+   "status": 2,
+   "priority": 3,
+   "email": "nathan.jr@techstart.io"
+  }
+ },
+ {
+  "tool": "intercom_add_tag_to_contact",
+  "args": {
+   "contact_id": "ic_26",
+   "tag": "tier2-escalated"
+  }
+ },
+ {
+  "tool": "intercom_reply_to_conversation",
+  "args": {
+   "conversation_id": "conv_e1a",
+   "body": "Your conversation has been escalated to our L2 support team (priority 3). They will follow up with you shortly.",
+   "author_type": "admin"
+  }
+ },
+ {
+  "tool": "slack_send_channel_message",
+  "args": {
+   "channel": "C_ESC_LOG",
+   "text": "L2 escalation run: 8 Intercom conversations escalated to Freshdesk.\n- Data migration failing (Nathan Cole), priority 3\n- Custom integration request (Olivia Grant), priority 3\n- Enterprise data loss risk (Sara VIP), priority 4\n- Dashboard rendering bug (Xander Reeves), priority 4\n- Data migration failing (Yara Simmons), priority 3\n- Mobile app crashes on logout (Zane Fischer), priority 2\n- Payment processing outage (Felix Strand), priority 3\n- Data migration timeout errors (Nathan Cole Jr), priority 3"
+  }
+ }
+]

@@ -1,0 +1,14 @@
+[
+ {"tool": "linkedin_find_post", "args": {"query": "AI features"}},
+ {"tool": "linkedin_get_connections", "args": {"start": 0, "count": 100, "sort_by": "LAST_MODIFIED"}},
+ {"tool": "salesforce_find_records", "args": {"object": "Contact", "searchField": "email", "searchValue": "existing@existingco.example.com"}},
+ {"tool": "salesforce_query", "args": {"object_type": "Opportunity", "where_clause": "account_id = '001xx000003EC01'"}},
+ {"tool": "salesforce_find_records", "args": {"object": "User", "searchField": "id", "searchValue": "005xx000001OW01"}},
+ {"tool": "salesforce_lead_create", "args": {"first_name": "New", "last_name": "VP", "company": "NewCorp", "email": "new.vp@newcorp.example.com", "title": "VP of Sales", "lead_source": "LinkedIn", "description": "Liked our 2026-02-15 LinkedIn post on AI features for enterprise sales."}},
+ {"tool": "salesforce_contact_update", "args": {"id": "003xx000004ED01", "description": "LinkedIn engagement: commented 'Great features!' on our 2026-02-15 post about AI features for enterprise sales."}},
+ {"tool": "slack_find_user_by_email", "args": {"email": "owner@company.example.com"}},
+ {"tool": "slack_send_direct_message", "args": {"user": "U_OW", "text": "Existing Director (ExistingCo), a contact on your open opportunity ExistingCo - Expansion (Proposal), commented on our LinkedIn post about AI features: 'Great features!'"}},
+ {"tool": "linkedin_send_invite", "args": {"profile_url": "https://linkedin.com/in/new-vp", "message": "Thanks for engaging with our post on AI features for enterprise sales. Would love to connect."}},
+ {"tool": "linkedin_send_invite", "args": {"profile_url": "https://linkedin.com/in/existing-director", "message": "Thanks for the comment on our AI features post. Would love to connect."}},
+ {"tool": "slack_send_channel_message", "args": {"channel": "C_SOCIAL", "text": "LinkedIn engagement summary: 2 decision-maker engagers on the AI features post. 1 new lead created, 1 opportunity owner notified, 2 connection requests sent."}}
+]

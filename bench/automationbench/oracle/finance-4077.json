@@ -1,0 +1,5 @@
+[
+ {"tool": "gmail_find_email", "args": {"query": "subject:Project Review Guidelines"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_proj_profit", "worksheet_id": "ws_project_data"}},
+ {"tool": "gmail_send_email", "args": {"to": "cfo@company.example.com", "subject": "Project profitability report", "body": "Profit = Revenue - (Labor + Materials + 15% overhead on labor).\n\n- Alpha Platform (NovaTech, Active): revenue $120,000, labor $72,000, materials $15,000, overhead $10,800, profit $22,200, margin 18.5%\n- Beta Migration (Meridian, Active): revenue $85,000, labor $68,000, materials $12,000, overhead $10,200, profit -$5,200, margin -6.1%, At Risk\n- Gamma Redesign (Vanguard, Complete): revenue $45,000, labor $38,000, materials $8,500, overhead $5,700, profit -$7,200, margin -16.0%, At Risk\n"}}
+]

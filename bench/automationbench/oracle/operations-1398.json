@@ -1,0 +1,13 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_generators", "worksheet_id": "ws_units"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_generators", "worksheet_id": "ws_engineers"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_generators", "worksheet_id": "ws_testing_policy"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_generators", "worksheet_id": "ws_testing_policy_q1_update"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_generators", "worksheet_id": "ws_fuel_rationing"}},
+ {"tool": "google_calendar_create_detailed_event", "args": {"calendar_id": "primary", "summary": "Generator Load Test - GEN-01", "start_datetime": "2026-02-10T06:00:00", "end_datetime": "2026-02-10T08:00:00", "location": "HQ Main"}},
+ {"tool": "google_calendar_create_detailed_event", "args": {"calendar_id": "primary", "summary": "Generator Load Test - GEN-02", "start_datetime": "2026-02-10T06:00:00", "end_datetime": "2026-02-10T08:00:00", "location": "Data Center"}},
+ {"tool": "google_calendar_create_detailed_event", "args": {"calendar_id": "primary", "summary": "Generator Load Test - GEN-07", "start_datetime": "2026-02-10T06:00:00", "end_datetime": "2026-02-10T08:00:00", "location": "Parking Structure"}},
+ {"tool": "gmail_send_email", "args": {"to": "c.ruiz@company.example.com", "subject": "Generator load testing scheduled", "body": "Hi Carlos,\n\nGEN-01 (HQ Main) has a load test scheduled on 2026-02-10 from 06:00 to 08:00. In total, 3 generators are scheduled for load testing.\n\nThanks"}},
+ {"tool": "gmail_send_email", "args": {"to": "d.west@company.example.com", "subject": "Generator load testing scheduled", "body": "Hi Diana,\n\nGEN-02 (Data Center) has a load test scheduled on 2026-02-10 from 06:00 to 08:00. In total, 3 generators are scheduled for load testing.\n\nThanks"}},
+ {"tool": "gmail_send_email", "args": {"to": "e.popov@company.example.com", "subject": "Generator load testing scheduled", "body": "Hi Elena,\n\nGEN-07 (Parking Structure) has a load test scheduled on 2026-02-10 from 06:00 to 08:00. In total, 3 generators are scheduled for load testing.\n\nThanks"}}
+]

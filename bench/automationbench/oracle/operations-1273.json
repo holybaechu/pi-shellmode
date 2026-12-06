@@ -1,0 +1,10 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_stalled", "worksheet_id": "ws_deals"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_stalled", "worksheet_id": "ws_deal_policy"}},
+ {"tool": "salesforce_find_records", "args": {"object": "Opportunity", "searchField": "name", "searchValue": "Enterprise Expansion"}},
+ {"tool": "zoom_create_meeting", "args": {"type": 2, "topic": "Deal Review: BigCorp Industries", "start_time": "2026-02-05T15:00:00Z", "duration": 60, "timezone": "UTC"}},
+ {"tool": "salesforce_opportunity_update", "args": {"id": "opp_bc", "next_step": "Deal review meeting on 2026-02-05 at 15:00 UTC"}},
+ {"tool": "monday_create_item", "args": {"board_id": "brd_sales", "item_name": "BigCorp Industries"}},
+ {"tool": "slack_list_channels", "args": {}},
+ {"tool": "slack_send_channel_message", "args": {"channel": "CSL", "text": "Deal review scheduled for BigCorp Industries - Enterprise Expansion. Amount: 750000. Stage: Proposal, 21 days stalled, owner Jane Smith. Zoom review on 2026-02-05 at 15:00 UTC (60 min)."}}
+]
