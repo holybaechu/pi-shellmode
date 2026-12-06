@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
 
+import harbor_io
+
 MAX_ERRORS = 3
 
 
@@ -172,7 +174,7 @@ def pi_run(paths: Iterable[Path]) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def evidence(trial_dir: Path, killed: str | None = None) -> Evidence:
-    result = _json(trial_dir / "result.json") or {}
+    result = harbor_io.read_json(trial_dir / "result.json") or {}
     exception = result.get("exception_info") or {}
     rewards = (result.get("verifier_result") or {}).get("rewards") or {}
     agent = trial_dir / "agent"
@@ -189,16 +191,9 @@ def evidence(trial_dir: Path, killed: str | None = None) -> Evidence:
         agent_errors=agent_errors,
         judge_errors=tuple(judge_errors),
         stderr=agent_plain + tuple(judge_plain),
-        judge_status=(_json(trial_dir / "verifier" / "scorecard.json") or {}).get("status"),
+        judge_status=(harbor_io.read_json(trial_dir / "verifier" / "scorecard.json") or {}).get("status"),
         killed=killed,
     )
-
-
-def _json(path: Path) -> dict | None:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
 
 
 @dataclass
