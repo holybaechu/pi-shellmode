@@ -106,7 +106,7 @@ function deferredTools(api: ExtensionAPI) {
 
 // Pi's default minus edit and write leaves read and bash active, and the rest adds the tools tool replaces. An allowlist
 // would unregister the deferred tools.
-const SEARCH_TOOLS = ["-edit", "-write", "+tool_search", "+codemode"];
+const PLUS_REPLACED_TOOLS = ["-edit", "-write", "+tool_search", "+codemode"];
 
 describe("tools other extensions register for tool search or late", () => {
 	let testSession: TestSession;
@@ -123,7 +123,7 @@ describe("tools other extensions register for tool search or late", () => {
 					pi = api;
 				},
 			],
-			tools: SEARCH_TOOLS,
+			tools: PLUS_REPLACED_TOOLS,
 		});
 	});
 
@@ -198,7 +198,7 @@ describe("declare with the tools that tool replaces", () => {
 						execute: async () => ({ content: [{ type: "text", text: "listed" }], details: undefined }),
 					}),
 			],
-			tools: SEARCH_TOOLS,
+			tools: PLUS_REPLACED_TOOLS,
 		});
 	});
 
