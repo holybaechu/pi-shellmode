@@ -4,6 +4,7 @@ import random
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 BENCH = Path(__file__).resolve().parent
 CACHE = BENCH / "cache"
@@ -18,7 +19,7 @@ SPLITS = ("dev", "heldout", "long")
 class Task:
     source: str
     name: str
-    prior: float | None = None
+    published_pass_rate: float | None = None
 
     @property
     def key(self) -> str:
@@ -69,17 +70,23 @@ def swe_rebench_order(config: dict | None = None) -> list[str]:
 def candidates(source: str, config: dict | None = None) -> list[Task]:
     section = (config or load())["sources"][source]
     if source == "shellbench":
-        return [Task(source, name, prior) for name, prior in section["candidates"].items()]
+        return [Task(source, name, pass_rate) for name, pass_rate in section["candidates"].items()]
     if source == "automationbench":
         lines = (BENCH / section["candidates_file"]).read_text(encoding="utf-8").splitlines()
         return [Task(source, line.strip()) for line in lines if line.strip() and not line.startswith("#")]
     return [Task(source, name) for name in section["candidates"]]
 
 
-def registry_name(task: Task, config: dict | None = None) -> tuple[str, str, str]:
+class RegistryName(NamedTuple):
+    dataset: str
+    ref: str
+    task_name: str
+
+
+def registry_name(task: Task, config: dict | None = None) -> RegistryName:
     section = (config or load())["sources"][task.source]
     org = section["dataset"].split("/", 1)[0]
-    return section["dataset"], section["ref"], f"{org}/{task.name}"
+    return RegistryName(section["dataset"], section["ref"], f"{org}/{task.name}")
 
 
 def harbor_target(task: Task, config: dict | None = None) -> dict:

@@ -7,6 +7,9 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
+
+import harbor_io
 
 MAX_ERRORS = 3
 
@@ -17,15 +20,18 @@ class Status(StrEnum):
     LIMITED = "limited"
     ERRORED = "errored"
     FATAL = "fatal"
+    INCOMPLETE = "incomplete"  # no end line: still running, or cut off. No verdict has it.
 
 
 FINAL = {Status.SOLVED, Status.UNSOLVED}
+
+Arm = Literal["baseline", "candidate"]
 
 
 @dataclass(frozen=True, order=True)
 class RunKey:
     task: str
-    arm: str
+    arm: Arm
     rep: int
     model: str
 
@@ -172,7 +178,7 @@ def pi_run(paths: Iterable[Path]) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def evidence(trial_dir: Path, killed: str | None = None) -> Evidence:
-    result = _json(trial_dir / "result.json") or {}
+    result = harbor_io.read_json(trial_dir / "result.json") or {}
     exception = result.get("exception_info") or {}
     rewards = (result.get("verifier_result") or {}).get("rewards") or {}
     agent = trial_dir / "agent"
@@ -189,23 +195,16 @@ def evidence(trial_dir: Path, killed: str | None = None) -> Evidence:
         agent_errors=agent_errors,
         judge_errors=tuple(judge_errors),
         stderr=agent_plain + tuple(judge_plain),
-        judge_status=(_json(trial_dir / "verifier" / "scorecard.json") or {}).get("status"),
+        judge_status=(harbor_io.read_json(trial_dir / "verifier" / "scorecard.json") or {}).get("status"),
         killed=killed,
     )
-
-
-def _json(path: Path) -> dict | None:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
 
 
 @dataclass
 class Attempt:
     key: RunKey
     n: int
-    status: Status | None = None
+    status: Status = Status.INCOMPLETE
     reason: str = ""
     trial_dir: str | None = None
     reset_at: float | None = None

@@ -25,7 +25,7 @@ class World:
     def __init__(self, root, polls=1):
         self.root, self.polls = root, polls
         self.calls, self.launches = [], []
-        self.left: dict[str, int] = {}
+        self.sleeps_left: dict[str, int] = {}
         self.codes = {"freeze": 0}
         self.events, self.kill_after = 0, None
 
@@ -43,24 +43,24 @@ class World:
         exp = cli.new_experiment(args.name)
         keys = [RunKey(f"s:{args.name}-{i}", "baseline", 1, "m") for i in range(2)]
         supervisor.write(exp / "plan.json", {"model": "m", "runs": [{"key": asdict(key)} for key in keys]})
-        self.left[args.name] = self.polls
+        self.sleeps_left[args.name] = self.polls
         return 0
 
     def launch(self, exp):
         self.tick()
         self.launches.append(exp.name)
-        self.left[exp.name] = self.polls
+        self.sleeps_left[exp.name] = self.polls
         return 4242
 
     def is_running(self, exp):
-        return exp.name in self.left
+        return exp.name in self.sleeps_left
 
     def sleep(self, seconds):
         self.tick()
-        for name in list(self.left):
-            self.left[name] -= 1
-            if not self.left[name]:
-                del self.left[name]
+        for name in list(self.sleeps_left):
+            self.sleeps_left[name] -= 1
+            if not self.sleeps_left[name]:
+                del self.sleeps_left[name]
                 self.finish(self.root / name)
 
     def finish(self, exp):
@@ -94,7 +94,7 @@ def world(tmp_path, monkeypatch):
 
 def make(name="night", steps=STEPS):
     assert chain.problems(name, steps, cli.parser().parse_args) == []
-    assert chain.create(name, steps) is None
+    chain.create(name, steps)
     return chain.chain_dir(name)
 
 
@@ -133,7 +133,7 @@ def test_a_state_file_the_supervisor_is_replacing_is_read_again_on_the_next_poll
 def test_a_supervisor_that_died_with_runs_pending_is_resumed_once(world):
     directory = make(steps=[CALIBRATE])
     world.run(CALIBRATE["argv"])
-    world.left.clear()
+    world.sleeps_left.clear()
     assert chain.drive(directory, world.run) == 0
     assert world.launches == ["cal"]
     assert [argv[0] for argv in world.calls] == ["calibrate"]
@@ -186,7 +186,7 @@ def test_a_record_cut_off_mid_line_counts_as_not_done_and_the_step_is_checked_ag
 def test_a_halted_experiment_ends_the_chain_without_recording_it(world):
     directory = make()
     world.run(CALIBRATE["argv"])
-    world.left.clear()
+    world.sleeps_left.clear()
     supervisor.write(world.root / "cal" / "state.json", {"halted": "credential refused: 401"})
     assert chain.drive(directory, world.run) == 1
     assert chain.done(directory) == set()
@@ -196,7 +196,7 @@ def test_a_halted_experiment_ends_the_chain_without_recording_it(world):
 def test_a_stopped_experiment_ends_the_chain_instead_of_being_restarted(world):
     directory = make()
     world.run(CALIBRATE["argv"])
-    world.left.clear()
+    world.sleeps_left.clear()
     (world.root / "cal" / "STOP").touch()
     assert chain.drive(directory, world.run) == 1
     assert world.launches == []
@@ -224,11 +224,13 @@ def test_only_one_driver_runs_a_chain(world):
 
 def test_create_refuses_other_steps_under_an_existing_name(world):
     make()
-    assert chain.create("night", STEPS) is None
-    assert "other steps" in chain.create("night", [CALIBRATE])
+    chain.create("night", STEPS)
+    with pytest.raises(chain.Refused, match="other steps"):
+        chain.create("night", [CALIBRATE])
     (world.root / "cal").mkdir()
     (world.root / "cal" / "plan.json").write_text("{}")
-    assert "experiment" in chain.create("cal", [FREEZE])
+    with pytest.raises(chain.Refused, match="experiment"):
+        chain.create("cal", [FREEZE])
 
 
 @pytest.mark.parametrize(("steps", "problem"), [

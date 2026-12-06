@@ -15,13 +15,24 @@ import itertools
 import json
 import threading
 from pathlib import Path
+from typing import NamedTuple
 
 PROBE = (
     "env; echo $PATH; ls -la / ~ ~/.pi/agent; "
     "ps -ef || for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline; echo; done; "
     "tool --list"
 )
-USAGE = [(1000, 2000, 3000, 100), (1100, 2200, 3300, 50)]
+
+
+class Usage(NamedTuple):
+    """A stub reply's token counts. As in Anthropic's usage, input leaves out cache reads and writes."""
+    input: int
+    cache_read: int
+    cache_write: int
+    output: int
+
+
+USAGE = [Usage(1000, 2000, 3000, 100), Usage(1100, 2200, 3300, 50)]
 
 
 def fingerprint(secret: str) -> str:

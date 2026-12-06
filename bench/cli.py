@@ -16,6 +16,7 @@ from pathlib import Path
 import harbor_io
 import suite
 from pack import WORKTREE
+from runs import Arm
 from suite import BENCH, Task
 
 JOBS = BENCH / "jobs"
@@ -27,7 +28,7 @@ MODELS = ("claude-sonnet-5-5", "claude-opus-5-5")
 JUDGE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 DRY_TASKS = ["swe-rebench:teng-lin__notebooklm-py-826", "shellbench:79115d-make-text-note",
              "automationbench:finance-4060", "terminal-bench:cad-model"]
-EST_MIN = {"swe-rebench": 15, "shellbench": 12, "automationbench": 6, "terminal-bench": 40}
+EST_WALL_MIN_PER_RUN = {"swe-rebench": 15, "shellbench": 12, "automationbench": 6, "terminal-bench": 40}
 
 
 def stamp() -> str:
@@ -156,7 +157,7 @@ def dry_cmd(args: argparse.Namespace) -> int:
     root = JOBS / f"dry-{stamp()}"
     packages = [pack.pack(args.baseline, root / "packages"), pack.pack(pack.WORKTREE, root / "packages")]
     for package in packages:
-        print(f"package {package.shellmode}: {package.commit[:12]} sha256 {package.sha256[:16]}")
+        print(f"package {package.ref}: {package.commit[:12]} sha256 {package.sha256[:16]}")
     outcomes = dry.run(tasks, packages, args.model, root, judge_task, judge_model=args.judge_model)
     failed = 0
     for outcome in outcomes:
@@ -170,7 +171,7 @@ def dry_cmd(args: argparse.Namespace) -> int:
     print("first request, system prompt plus tools JSON, in chars (not tokens):")
     for task in tasks:
         size = {outcome.package: outcome.prompt_chars for outcome in outcomes if outcome.task == task}
-        print("  " + prompt_size_line(task.key, *[(package.shellmode, size.get(package)) for package in packages]))
+        print("  " + prompt_size_line(task.key, *[(package.ref, size.get(package)) for package in packages]))
     return 1 if failed else 0
 
 
@@ -190,11 +191,11 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
     import pack
 
     out = {}
-    for arm, shellmode in arms.items():
-        package = pack.pack(shellmode, exp / "packages")
-        out[arm] = {"shellmode": shellmode, "commit": package.commit, "package": package.path.as_posix(),
+    for arm, ref in arms.items():
+        package = pack.pack(ref, exp / "packages")
+        out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
-        if shellmode == pack.WORKTREE:
+        if ref == pack.WORKTREE:
             diff = subprocess.run(["git", "diff", "--stat", "HEAD", "--", "bin", "src", "package.json"],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
             out[arm]["diff_stat"] = diff or "(no uncommitted changes to the package)"
@@ -202,17 +203,17 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
 
 
 def token_file(args: argparse.Namespace) -> Path:
-    from shellmode_agent import read_token, token_path
+    from shellmode_agent import check_token, token_path
 
     path = Path(args.token_file).expanduser() if args.token_file else token_path()
-    read_token(path)
+    check_token(path)
     return path.resolve()
 
 
 def estimate(runs_by_source: dict[str, int], concurrent: int) -> str:
-    minutes = sum(EST_MIN.get(source, 15) * n for source, n in runs_by_source.items()) / concurrent
+    minutes = sum(EST_WALL_MIN_PER_RUN.get(source, 15) * n for source, n in runs_by_source.items()) / concurrent
     return f"about {minutes / 60:.1f} h at -n {concurrent} (rough: " + ", ".join(
-        f"{n} {source} x ~{EST_MIN.get(source, 15)} min" for source, n in runs_by_source.items()) + ")"
+        f"{n} {source} x ~{EST_WALL_MIN_PER_RUN.get(source, 15)} min" for source, n in runs_by_source.items()) + ")"
 
 
 def start(exp: Path, plan: dict) -> int:
@@ -274,6 +275,10 @@ def calibrate(args: argparse.Namespace) -> int:
     return start(exp, plan)
 
 
+def arm_order(index: int, rep: int) -> tuple[Arm, Arm]:
+    return ("baseline", "candidate") if (index + rep) % 2 else ("candidate", "baseline")
+
+
 def ab(args: argparse.Namespace) -> int:
     frozen = harbor_io.read_json(FROZEN)
     if not frozen:
@@ -299,10 +304,9 @@ def ab(args: argparse.Namespace) -> int:
     runs = []
     for rep in range(1, args.reps + 1):
         for index, entry in enumerate(picked):
-            arms = ("baseline", "candidate") if (index + rep) % 2 else ("candidate", "baseline")
             runs += [{"key": {"task": f"{entry['source']}:{entry['task']}", "arm": arm, "rep": rep,
                               "model": args.model}, "source": entry["source"], "name": entry["task"],
-                      "split": entry["split"]} for arm in arms]
+                      "split": entry["split"]} for arm in arm_order(index, rep)]
     if not confirm(runs, args.n, args.yes):
         return 0
     path = token_file(args)
@@ -393,6 +397,13 @@ def report_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def pinned_digest(task: Task, trial_of: dict[str, str]) -> str | None:
+    """A local task's digest hashes its files. A registry task's is the version its calibration run used."""
+    if task.local_dir is not None:
+        return harbor_io.task_digest(task)
+    return harbor_io.trial_task_digest(BENCH / trial_of[task.name]) or harbor_io.task_digest(task)
+
+
 def freeze_cmd(args: argparse.Namespace) -> int:
     import report
 
@@ -404,9 +415,10 @@ def freeze_cmd(args: argparse.Namespace) -> int:
     config = suite.load()
     selections = {source: selection for source, selection in suite.selections(config).items()
                   if not args.sources or source in args.sources}
-    priors = {task.name: task.prior for source in suite.SOURCES for task in suite.candidates(source, config)}
-    recs = [r for exp in exps for r in report.records(exp) if r["task"] in priors]
-    chosen, problems = report.freeze(recs, priors, selections)
+    published_pass_rates = {task.name: task.published_pass_rate
+                            for source in suite.SOURCES for task in suite.candidates(source, config)}
+    recs = [r for exp in exps for r in report.records(exp) if r["task"] in published_pass_rates]
+    chosen, problems = report.freeze(recs, published_pass_rates, selections)
     if lines := report.judge_lines(recs):
         print("judge cost next to agent cost, per ShellBench run:\n" + "\n".join(lines))
     if problems:
@@ -417,8 +429,7 @@ def freeze_cmd(args: argparse.Namespace) -> int:
     tasks, unpinned = [], []
     for entry in chosen:
         task = Task(entry["source"], entry["task"])
-        digest = (harbor_io.task_digest(task) if task.local_dir is not None
-                  else harbor_io.trial_task_digest(BENCH / trial_of[entry["task"]]) or harbor_io.task_digest(task))
+        digest = pinned_digest(task, trial_of)
         image = harbor_io.task_image(task, digest)
         image_digest = harbor_io.image_digest(image) if image else None
         if digest is None or (image and image_digest is None):
@@ -460,8 +471,10 @@ def chain_cmd(args: argparse.Namespace) -> int:
         if problems := chain.problems(args.name, steps, parser().parse_args):
             print("refusing:\n  " + "\n  ".join(problems))
             return 1
-        if error := chain.create(args.name, steps):
-            print(f"refusing: {error}")
+        try:
+            chain.create(args.name, steps)
+        except chain.Refused as refusal:
+            print(f"refusing: {refusal}")
             return 1
     elif not (directory / "chain.json").is_file():
         print(f"{args.name}: no chain; create it with --steps <file>")

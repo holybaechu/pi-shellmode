@@ -223,11 +223,15 @@ class Supervisor:
                 kill_tree(child["pid"])
         job_dirs = {Path(child["job_dir"]) for child in running.values()}
         for key, attempts in self.ledger().items():
-            if attempts[-1].status is None:
+            if attempts[-1].status is Status.INCOMPLETE:
                 job_dirs.add(self.exp / "attempts" / key.slug / str(attempts[-1].n))
         for job_dir in sorted(job_dirs):
             remove_containers(job_dir / "job")
         self.state["running"] = {}
+
+    def record_start(self, key: RunKey, attempt: int) -> None:
+        """Ledger the attempt before Harbor starts, so recover() finds it if state.json never lists it."""
+        self.append(runs.start_line(key, attempt, now()))
 
     def launch(self, key: RunKey, attempt: int) -> None:
         jobs_dir = self.exp / "attempts" / key.slug / str(attempt)
@@ -236,7 +240,7 @@ class Supervisor:
         config_path = harbor_io.write_job(config, jobs_dir / "config.json")
         output = (jobs_dir / "harbor.log").open("w", encoding="utf-8")
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-        self.append(runs.start_line(key, attempt, now()))
+        self.record_start(key, attempt)
         proc = subprocess.Popen(harbor_io.job_command(config_path), cwd=BENCH, env=harbor_io.harbor_env(env),
                                 stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=flags, start_new_session=os.name != "nt")
@@ -260,7 +264,8 @@ class Supervisor:
         self.append(runs.end_line(key, child["n"], now(), verdict, trials[0] if trials else None))
         log(f"end {key.slug} attempt {child['n']}: {verdict.status} ({verdict.reason[:160]})")
         if verdict.status is Status.LIMITED:
-            if now() >= self.state.get("paused_until", 0):
+            new_limit = now() >= self.state.get("paused_until", 0)
+            if new_limit:
                 self.state["limits_in_a_row"] = self.state.get("limits_in_a_row", 0) + 1
             until = (verdict.reset_at + 60) if verdict.reset_at else now() + runs.backoff(self.state["limits_in_a_row"])
             if until > self.state.get("paused_until", 0):

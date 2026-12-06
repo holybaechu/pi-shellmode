@@ -12,6 +12,8 @@ from suite import BENCH
 
 RUNS = BENCH / "runs"
 POLL_SEC = 60
+# Until a new supervisor writes its first heartbeat, is_running reads it as dead and a poll would start another.
+FIRST_HEARTBEAT_SEC = 60
 EXPERIMENT_COMMANDS = ("calibrate", "ab")
 
 Parse = Callable[[list[str]], object]
@@ -53,17 +55,22 @@ def problems(name: str, steps: object, parse: Parse) -> list[str]:
     return out
 
 
-def create(name: str, steps: list[dict]) -> str | None:
+class Refused(Exception):
+    pass
+
+
+def create(name: str, steps: list[dict]) -> None:
     directory = chain_dir(name)
     existing = supervisor.read(directory / "chain.json")
     if existing:
-        return None if existing["steps"] == steps else f"{name}: a chain with other steps exists"
+        if existing["steps"] != steps:
+            raise Refused(f"{name}: a chain with other steps exists")
+        return
     if (directory / "plan.json").is_file():
-        return f"{name}: an experiment has this name"
+        raise Refused(f"{name}: an experiment has this name")
     directory.mkdir(parents=True, exist_ok=True)
     supervisor.write(directory / "chain.json",
                      {"name": name, "created": time.strftime("%Y%m%d-%H%M%S"), "steps": steps})
-    return None
 
 
 def done(directory: Path) -> set[int]:
@@ -108,7 +115,7 @@ def experiment_step(run: Run, argv: list[str], exp: Path) -> None:
         code = run_step(run, argv)
         if not (exp / "plan.json").is_file():
             raise Stopped(f"{exp.name}: `{argv[0]}` exited {code} without starting the experiment")
-        sleep(POLL_SEC)
+        sleep(FIRST_HEARTBEAT_SEC)
     while True:
         try:
             state = supervisor.read(exp / "state.json")

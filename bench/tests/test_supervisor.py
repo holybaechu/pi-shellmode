@@ -130,7 +130,7 @@ def test_a_run_whose_files_sit_unchanged_for_45_min_keeps_running_inside_its_wal
     clock.at += 45 * 60
     sup.watch()
     assert key in sup.children
-    assert runs.read_ledger(tmp_path / "ledger.jsonl")[key][-1].status is None
+    assert runs.read_ledger(tmp_path / "ledger.jsonl")[key][-1].status is Status.INCOMPLETE
     sup.children[key]["output"].close()
 
 
@@ -139,7 +139,7 @@ def test_a_stopped_attempt_reruns_without_using_a_retry(sup):
     sup.append(runs.start_line(KEY, 1, 1_000.0))
     sup.abandon(KEY)
     ledger = sup.ledger()
-    assert ledger[KEY][-1].status is None
+    assert ledger[KEY][-1].status is Status.INCOMPLETE
     assert runs.pending([KEY], ledger) == [KEY]
     assert runs.errors(ledger[KEY]) == 0
 

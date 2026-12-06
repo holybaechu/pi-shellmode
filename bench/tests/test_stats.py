@@ -2,14 +2,14 @@ import math
 
 import pytest
 
-from stats import gate, primary, sign_flip_p, task_ratios
+from stats import ArmCosts, ArmSolved, gate, primary, sign_flip_p, task_ratios
 
 
 def test_three_task_example():
     costs = {
-        "a": ([1.0, 2.0, 3.0], [4.0, 4.0, 4.0]),
-        "b": ([3.0], [1.0, 2.0]),
-        "c": ([1.0, 1.0], [4.0]),
+        "a": ArmCosts([1.0, 2.0, 3.0], [4.0, 4.0, 4.0]),
+        "b": ArmCosts([3.0], [1.0, 2.0]),
+        "c": ArmCosts([1.0, 1.0], [4.0]),
     }
     result = primary(costs)
     assert result.ratios == pytest.approx({"a": 0.5, "b": 2.0, "c": 0.25})
@@ -31,15 +31,16 @@ def test_unequal_magnitudes_one_way_still_give_the_minimum_p():
 
 
 def test_every_ratio_one_gives_p_one():
-    costs = {task: ([0.3, 0.5], [0.4, 0.4]) for task in "abcd"}
+    costs = {task: ArmCosts([0.3, 0.5], [0.4, 0.4]) for task in "abcd"}
     result = primary(costs)
     assert result.r == pytest.approx(1.0)
     assert result.p == 1.0
 
 
 def test_swapping_arms_inverts_r_and_keeps_p():
-    costs = {"a": ([1.0], [2.0]), "b": ([3.0], [2.5]), "c": ([0.7], [1.4]), "d": ([2.0], [2.2])}
-    swapped = {task: (baseline, candidate) for task, (candidate, baseline) in costs.items()}
+    costs = {"a": ArmCosts([1.0], [2.0]), "b": ArmCosts([3.0], [2.5]), "c": ArmCosts([0.7], [1.4]),
+             "d": ArmCosts([2.0], [2.2])}
+    swapped = {task: ArmCosts(candidate=arms.baseline, baseline=arms.candidate) for task, arms in costs.items()}
     forward, backward = primary(costs), primary(swapped)
     assert backward.r == pytest.approx(1 / forward.r)
     assert backward.p == pytest.approx(forward.p)
@@ -53,12 +54,13 @@ def test_more_than_twenty_tasks_samples_with_the_plus_one_rule():
 
 def test_ratios_reject_empty_or_nonpositive_arms():
     with pytest.raises(ValueError):
-        task_ratios({"a": ([], [1.0])})
+        task_ratios({"a": ArmCosts([], [1.0])})
     with pytest.raises(ValueError):
-        task_ratios({"a": ([0.0], [1.0])})
+        task_ratios({"a": ArmCosts([0.0], [1.0])})
 
 
-CANDIDATE_ONLY, BASELINE_ONLY, BOTH, NEITHER = (True, False), (False, True), (True, True), (False, False)
+CANDIDATE_ONLY, BASELINE_ONLY = ArmSolved(True, False), ArmSolved(False, True)
+BOTH, NEITHER = ArmSolved(True, True), ArmSolved(False, False)
 
 
 @pytest.mark.parametrize(

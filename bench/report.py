@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 import harbor_io
@@ -19,7 +20,7 @@ def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
     key = RunKey(**run["key"])
     rec = {"task": run["name"], "source": run["source"], "split": run.get("split"), "arm": key.arm,
            "rep": key.rep, "model": key.model, "attempts": n_attempts,
-           "status": attempt.status.value if attempt and attempt.status else "incomplete",
+           "status": (attempt.status if attempt else Status.INCOMPLETE).value,
            "error": None if attempt and attempt.status in runs.FINAL else (attempt.reason if attempt else "never ran")}
     trial = Path(attempt.trial_dir) if attempt and attempt.trial_dir else None
     result = harbor_io.read_json(trial / "result.json") if trial else None
@@ -74,14 +75,15 @@ def report_md(plan: dict, recs: list[dict]) -> str:
              "arms: " + ", ".join(f"{arm} = {info['shellmode']} ({info['commit'][:12]})"
                                      for arm, info in plan["arms"].items()), ""]
     if plan["kind"] == "ab":
-        costs: dict[str, tuple[list[float], list[float]]] = defaultdict(lambda: ([], []))
+        costs: dict[str, stats.ArmCosts] = defaultdict(lambda: stats.ArmCosts([], []))
         for r in graded:
             if r.get("cost_usd"):
-                costs[r["task"]][0 if r["arm"] == "candidate" else 1].append(r["cost_usd"])
-        paired = {task: pair for task, pair in costs.items() if pair[0] and pair[1]}
+                arms = costs[r["task"]]
+                (arms.candidate if r["arm"] == "candidate" else arms.baseline).append(r["cost_usd"])
+        paired = {task: arms for task, arms in costs.items() if arms.candidate and arms.baseline}
         unpaired = sorted({r["task"] for r in graded} - set(paired))
         solved_by = {(r["task"], r["rep"], r["arm"]): r["status"] == "solved" for r in graded}
-        gate = stats.gate((solved, solved_by[(task, rep, "baseline")])
+        gate = stats.gate(stats.ArmSolved(solved, solved_by[(task, rep, "baseline")])
                           for (task, rep, arm), solved in solved_by.items()
                           if arm == "candidate" and (task, rep, "baseline") in solved_by)
         if paired:
@@ -120,15 +122,26 @@ def judge_lines(recs: list[dict]) -> list[str]:
     return out
 
 
-def freeze(recs: list[dict], priors: dict[str, float | None], selections: dict[str, Selection],
+@dataclass
+class Tally:
+    solved: int = 0
+    graded: int = 0
+
+    @property
+    def solve_rate(self) -> float:
+        return self.solved / self.graded
+
+
+def freeze(recs: list[dict], published_pass_rates: dict[str, float | None], selections: dict[str, Selection],
            seed: int = FREEZE_SEED) -> tuple[list[dict], list[str]]:
-    tally: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
+    tally: dict[tuple[str, str], Tally] = defaultdict(Tally)
     eligible: dict[str, set[str]] = defaultdict(set)
     for r in recs:
         if r["status"] not in GRADED or r["source"] not in selections:
             continue
-        tally[(r["source"], r["task"])][0] += r["status"] == "solved"
-        tally[(r["source"], r["task"])][1] += 1
+        counts = tally[(r["source"], r["task"])]
+        counts.solved += r["status"] == "solved"
+        counts.graded += 1
         if r["status"] == "solved" and selections[r["source"]].within_caps(r):
             eligible[r["source"]].add(r["task"])
     problems = [f"{source}: {len(eligible[source])} eligible, need {selection.total}"
@@ -142,16 +155,15 @@ def freeze(recs: list[dict], priors: dict[str, float | None], selections: dict[s
         draw = {name: rng.random() for name in names}
 
         def rank(name: str) -> tuple:
-            solved, graded = tally[(source, name)]
-            prior = priors.get(name)
-            return -solved / graded, prior is None, -(prior or 0.0), draw[name]
+            pass_rate = published_pass_rates.get(name)
+            return -tally[(source, name)].solve_rate, pass_rate is None, -(pass_rate or 0.0), draw[name]
 
         picked = sorted(names, key=rank)[: selection.total]
         shuffled = rng.sample(sorted(picked), len(picked))
         for split in sorted(selection.splits):
             count = selection.splits[split]
-            chosen += [{"task": name, "source": source, "prior": priors.get(name), "split": split,
-                        "solve_rate": tally[(source, name)][0] / tally[(source, name)][1]}
+            chosen += [{"task": name, "source": source, "prior": published_pass_rates.get(name), "split": split,
+                        "solve_rate": tally[(source, name)].solve_rate}
                        for name in shuffled[:count]]
             shuffled = shuffled[count:]
     return chosen, []

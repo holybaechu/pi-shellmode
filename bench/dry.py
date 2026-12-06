@@ -128,27 +128,28 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
     used = USAGE[: len(records)]
     prices = PRICES[model]
     want = {
-        "n_input_tokens": sum(fresh + read + write for fresh, read, write, _ in used),
-        "n_cache_tokens": sum(read for _, read, _, _ in used),
-        "n_output_tokens": sum(output for *_, output in used),
+        "n_input_tokens": sum(u.input + u.cache_read + u.cache_write for u in used),
+        "n_cache_tokens": sum(u.cache_read for u in used),
+        "n_output_tokens": sum(u.output for u in used),
     }
     for key, value in want.items():
         if got.get(key) != value:
             failures.append(f"result {key}={got.get(key)}, stub reported {value}")
-    cost = sum(f * prices[0] + o * prices[1] + r * prices[2] + w * prices[3] for f, r, w, o in used) / 1e6
+    cost = sum(u.input * prices[0] + u.output * prices[1] + u.cache_read * prices[2] + u.cache_write * prices[3]
+               for u in used) / 1e6
     if abs((got.get("cost_usd") or 0) - cost) > 1e-9:
         failures.append(f"result cost_usd={got.get('cost_usd')}, expected {cost}")
     metadata = got.get("metadata") or {}
     if metadata.get("turns") != len(records):
         failures.append(f"turns={metadata.get('turns')}, expected {len(records)}")
-    if metadata.get("cache_write_tokens") != sum(write for _, _, write, _ in used):
+    if metadata.get("cache_write_tokens") != sum(u.cache_write for u in used):
         failures.append(f"cache_write_tokens={metadata.get('cache_write_tokens')}")
     outcome.notes.append(f"cost ${got.get('cost_usd')} for {got.get('n_input_tokens')} in / "
                          f"{got.get('n_output_tokens')} out, settings {metadata.get('settings')}")
 
 
 def run_agent(task: Task, package: Package, model: str, root: Path, token_file: Path, token: str) -> Outcome:
-    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{package.shellmode}-{task.source}-{task.name}")
+    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{package.ref}-{task.source}-{task.name}")
     capture = root / "capture" / label
     stub = Stub(capture, "agent")
     stub.start()
@@ -161,7 +162,7 @@ def run_agent(task: Task, package: Package, model: str, root: Path, token_file: 
             "agents": [{
                 "import_path": AGENT_IMPORT,
                 "model_name": f"anthropic/{model}",
-                "kwargs": {"shellmode": package.shellmode, "package": package.path.as_posix(),
+                "kwargs": {"shellmode": package.ref, "package": package.path.as_posix(),
                            "endpoint": f"http://host.docker.internal:{stub.server_address[1]}"},
                 "override_timeout_sec": DRY_TIMEOUT_SEC,
                 "max_timeout_sec": DRY_TIMEOUT_SEC,
