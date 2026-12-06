@@ -460,8 +460,10 @@ def chain_cmd(args: argparse.Namespace) -> int:
         if problems := chain.problems(args.name, steps, parser().parse_args):
             print("refusing:\n  " + "\n  ".join(problems))
             return 1
-        if error := chain.create(args.name, steps):
-            print(f"refusing: {error}")
+        try:
+            chain.create(args.name, steps)
+        except chain.Refused as refusal:
+            print(f"refusing: {refusal}")
             return 1
     elif not (directory / "chain.json").is_file():
         print(f"{args.name}: no chain; create it with --steps <file>")

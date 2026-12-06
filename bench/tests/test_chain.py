@@ -94,7 +94,7 @@ def world(tmp_path, monkeypatch):
 
 def make(name="night", steps=STEPS):
     assert chain.problems(name, steps, cli.parser().parse_args) == []
-    assert chain.create(name, steps) is None
+    chain.create(name, steps)
     return chain.chain_dir(name)
 
 
@@ -224,11 +224,13 @@ def test_only_one_driver_runs_a_chain(world):
 
 def test_create_refuses_other_steps_under_an_existing_name(world):
     make()
-    assert chain.create("night", STEPS) is None
-    assert "other steps" in chain.create("night", [CALIBRATE])
+    chain.create("night", STEPS)
+    with pytest.raises(chain.Refused, match="other steps"):
+        chain.create("night", [CALIBRATE])
     (world.root / "cal").mkdir()
     (world.root / "cal" / "plan.json").write_text("{}")
-    assert "experiment" in chain.create("cal", [FREEZE])
+    with pytest.raises(chain.Refused, match="experiment"):
+        chain.create("cal", [FREEZE])
 
 
 @pytest.mark.parametrize(("steps", "problem"), [

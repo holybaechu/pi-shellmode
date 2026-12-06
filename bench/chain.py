@@ -53,17 +53,22 @@ def problems(name: str, steps: object, parse: Parse) -> list[str]:
     return out
 
 
-def create(name: str, steps: list[dict]) -> str | None:
+class Refused(Exception):
+    pass
+
+
+def create(name: str, steps: list[dict]) -> None:
     directory = chain_dir(name)
     existing = supervisor.read(directory / "chain.json")
     if existing:
-        return None if existing["steps"] == steps else f"{name}: a chain with other steps exists"
+        if existing["steps"] != steps:
+            raise Refused(f"{name}: a chain with other steps exists")
+        return
     if (directory / "plan.json").is_file():
-        return f"{name}: an experiment has this name"
+        raise Refused(f"{name}: an experiment has this name")
     directory.mkdir(parents=True, exist_ok=True)
     supervisor.write(directory / "chain.json",
                      {"name": name, "created": time.strftime("%Y%m%d-%H%M%S"), "steps": steps})
-    return None
 
 
 def done(directory: Path) -> set[int]:
