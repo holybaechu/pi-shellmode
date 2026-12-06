@@ -43,7 +43,7 @@ echo "## files whose contents match, not owned by a Debian package"
 grep -rIlEi "$re" / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev 2>/dev/null | while read -r f; do
   dpkg -S "$f" >/dev/null 2>&1 || echo "$f"
 done
-echo "## count of package-owned files whose contents match"
+echo "## count of all files whose contents match, Debian-owned or not"
 grep -rIlEi "$re" / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev 2>/dev/null | wc -l
 EOF
 
