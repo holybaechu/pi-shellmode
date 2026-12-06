@@ -22,7 +22,6 @@ from suite import BENCH, Task
 AGENT_IMPORT = "shellmode_agent:ShellmodePi"
 MAX_CONCURRENT = 3
 POLL_SEC = 5
-IDLE_SEC = 30 * 60
 SLACK_SEC = 60 * 60
 HEARTBEAT_STALE_SEC = 120
 ANTHROPIC_URL = "https://api.anthropic.com"
@@ -193,16 +192,6 @@ def take_lock(exp: Path, name: str = "supervisor.lock"):
     return handle
 
 
-def last_change(path: Path) -> float:
-    newest = path.stat().st_mtime if path.exists() else 0.0
-    for child in path.rglob("*") if path.is_dir() else ():
-        try:
-            newest = max(newest, child.stat().st_mtime)
-        except OSError:
-            continue
-    return newest
-
-
 class Supervisor:
     def __init__(self, exp: Path) -> None:
         self.exp = exp
@@ -295,12 +284,10 @@ class Supervisor:
             if child["proc"].poll() is not None:
                 self.finish(key)
                 continue
-            elapsed = now() - child["started"]
-            idle = now() - max(last_change(child["job_dir"]), child["started"])
-            if elapsed > child["cap"]:
+            # Harbor copies the agent's logs to the host only when the agent ends, so the attempt dir
+            # cannot tell a working run from a stuck one. Harbor's agent timeout ends a stuck agent.
+            if now() - child["started"] > child["cap"]:
                 self.finish(key, killed=f"past the {round(child['cap'] / 60)} min wall cap")
-            elif idle > IDLE_SEC:
-                self.finish(key, killed=f"no progress for {round(idle / 60)} min")
 
     def stop_requested(self) -> bool:
         return (self.exp / "STOP").exists()
