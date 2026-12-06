@@ -132,7 +132,7 @@ class Tally:
         return self.solved / self.graded
 
 
-def freeze(recs: list[dict], priors: dict[str, float | None], selections: dict[str, Selection],
+def freeze(recs: list[dict], published_pass_rates: dict[str, float | None], selections: dict[str, Selection],
            seed: int = FREEZE_SEED) -> tuple[list[dict], list[str]]:
     tally: dict[tuple[str, str], Tally] = defaultdict(Tally)
     eligible: dict[str, set[str]] = defaultdict(set)
@@ -155,14 +155,14 @@ def freeze(recs: list[dict], priors: dict[str, float | None], selections: dict[s
         draw = {name: rng.random() for name in names}
 
         def rank(name: str) -> tuple:
-            prior = priors.get(name)
-            return -tally[(source, name)].solve_rate, prior is None, -(prior or 0.0), draw[name]
+            pass_rate = published_pass_rates.get(name)
+            return -tally[(source, name)].solve_rate, pass_rate is None, -(pass_rate or 0.0), draw[name]
 
         picked = sorted(names, key=rank)[: selection.total]
         shuffled = rng.sample(sorted(picked), len(picked))
         for split in sorted(selection.splits):
             count = selection.splits[split]
-            chosen += [{"task": name, "source": source, "prior": priors.get(name), "split": split,
+            chosen += [{"task": name, "source": source, "prior": published_pass_rates.get(name), "split": split,
                         "solve_rate": tally[(source, name)].solve_rate}
                        for name in shuffled[:count]]
             shuffled = shuffled[count:]

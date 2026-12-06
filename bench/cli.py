@@ -415,9 +415,10 @@ def freeze_cmd(args: argparse.Namespace) -> int:
     config = suite.load()
     selections = {source: selection for source, selection in suite.selections(config).items()
                   if not args.sources or source in args.sources}
-    priors = {task.name: task.prior for source in suite.SOURCES for task in suite.candidates(source, config)}
-    recs = [r for exp in exps for r in report.records(exp) if r["task"] in priors]
-    chosen, problems = report.freeze(recs, priors, selections)
+    published_pass_rates = {task.name: task.published_pass_rate
+                            for source in suite.SOURCES for task in suite.candidates(source, config)}
+    recs = [r for exp in exps for r in report.records(exp) if r["task"] in published_pass_rates]
+    chosen, problems = report.freeze(recs, published_pass_rates, selections)
     if lines := report.judge_lines(recs):
         print("judge cost next to agent cost, per ShellBench run:\n" + "\n".join(lines))
     if problems:
