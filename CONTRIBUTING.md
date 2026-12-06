@@ -1,6 +1,6 @@
 # Contributing
 
-Install [pnpm](https://pnpm.io/installation) first.
+Install [mise](https://mise.jdx.dev) and run `mise install` to get the Node, pnpm, and uv versions that CI uses. Without mise, install Node 24 and [pnpm](https://pnpm.io/installation).
 
 ```bash
 pnpm install
