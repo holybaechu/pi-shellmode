@@ -74,14 +74,15 @@ def report_md(plan: dict, recs: list[dict]) -> str:
              "arms: " + ", ".join(f"{arm} = {info['shellmode']} ({info['commit'][:12]})"
                                      for arm, info in plan["arms"].items()), ""]
     if plan["kind"] == "ab":
-        costs: dict[str, tuple[list[float], list[float]]] = defaultdict(lambda: ([], []))
+        costs: dict[str, stats.ArmCosts] = defaultdict(lambda: stats.ArmCosts([], []))
         for r in graded:
             if r.get("cost_usd"):
-                costs[r["task"]][0 if r["arm"] == "candidate" else 1].append(r["cost_usd"])
-        paired = {task: pair for task, pair in costs.items() if pair[0] and pair[1]}
+                arms = costs[r["task"]]
+                (arms.candidate if r["arm"] == "candidate" else arms.baseline).append(r["cost_usd"])
+        paired = {task: arms for task, arms in costs.items() if arms.candidate and arms.baseline}
         unpaired = sorted({r["task"] for r in graded} - set(paired))
         solved_by = {(r["task"], r["rep"], r["arm"]): r["status"] == "solved" for r in graded}
-        gate = stats.gate((solved, solved_by[(task, rep, "baseline")])
+        gate = stats.gate(stats.ArmSolved(solved, solved_by[(task, rep, "baseline")])
                           for (task, rep, arm), solved in solved_by.items()
                           if arm == "candidate" and (task, rep, "baseline") in solved_by)
         if paired:

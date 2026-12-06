@@ -5,10 +5,21 @@ import random
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 
 EXACT_MAX_TASKS = 20
 RANDOM_FLIPS = 50_000
 GATE_ALPHA = 0.05
+
+
+class ArmCosts(NamedTuple):
+    candidate: Sequence[float]
+    baseline: Sequence[float]
+
+
+class ArmSolved(NamedTuple):
+    candidate: bool
+    baseline: bool
 
 
 @dataclass(frozen=True)
@@ -28,7 +39,7 @@ class Gate:
     passed: bool
 
 
-def task_ratios(costs: Mapping[str, tuple[Sequence[float], Sequence[float]]]) -> dict[str, float]:
+def task_ratios(costs: Mapping[str, ArmCosts]) -> dict[str, float]:
     ratios = {}
     for task, (candidate, baseline) in costs.items():
         if not candidate or not baseline:
@@ -56,14 +67,14 @@ def sign_flip_p(values: Sequence[float], *, seed: int = 0) -> tuple[float, bool]
     return (1 + hits) / (RANDOM_FLIPS + 1), False
 
 
-def primary(costs: Mapping[str, tuple[Sequence[float], Sequence[float]]], *, seed: int = 0) -> Primary:
+def primary(costs: Mapping[str, ArmCosts], *, seed: int = 0) -> Primary:
     ratios = task_ratios(costs)
     logs = [math.log(ratio) for ratio in ratios.values()]
     p, exact = sign_flip_p(logs, seed=seed)
     return Primary(ratios=ratios, r=math.exp(statistics.fmean(logs)), p=p, exact=exact)
 
 
-def gate(pairs: Iterable[tuple[bool, bool]]) -> Gate:
+def gate(pairs: Iterable[ArmSolved]) -> Gate:
     pairs = list(pairs)
     wins = sum(candidate and not baseline for candidate, baseline in pairs)
     losses = sum(baseline and not candidate for candidate, baseline in pairs)
