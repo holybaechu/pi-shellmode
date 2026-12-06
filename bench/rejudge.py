@@ -12,7 +12,11 @@ from shellmode_agent import read_token
 from suite import BENCH, Task
 
 ANTHROPIC_URL = "https://api.anthropic.com"
-TIMEOUT_SEC = 1400 + 600 + 120
+# The ShellBench scorer's own limits, in tests/pi_scorer/run.py.
+JUDGE_DEADLINE_SEC = 1400  # TIMEOUT_SECONDS: every rubric item's judging
+RUNTIME_INSTALL_SEC = 600  # install_runtime(): Node and Pi for the judge
+WORKER_SLACK_SEC = 120  # run_worker() waits this long past the deadline for its worker
+TIMEOUT_SEC = JUDGE_DEADLINE_SEC + RUNTIME_INSTALL_SEC + WORKER_SLACK_SEC
 
 # Runs in the container as root, as the verifier does, so the scorer drops the judge to nobody.
 REPLAY = """\
