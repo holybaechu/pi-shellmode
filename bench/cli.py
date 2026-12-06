@@ -397,6 +397,13 @@ def report_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def pinned_digest(task: Task, trial_of: dict[str, str]) -> str | None:
+    """A local task's digest hashes its files. A registry task's is the version its calibration run used."""
+    if task.local_dir is not None:
+        return harbor_io.task_digest(task)
+    return harbor_io.trial_task_digest(BENCH / trial_of[task.name]) or harbor_io.task_digest(task)
+
+
 def freeze_cmd(args: argparse.Namespace) -> int:
     import report
 
@@ -421,8 +428,7 @@ def freeze_cmd(args: argparse.Namespace) -> int:
     tasks, unpinned = [], []
     for entry in chosen:
         task = Task(entry["source"], entry["task"])
-        digest = (harbor_io.task_digest(task) if task.local_dir is not None
-                  else harbor_io.trial_task_digest(BENCH / trial_of[entry["task"]]) or harbor_io.task_digest(task))
+        digest = pinned_digest(task, trial_of)
         image = harbor_io.task_image(task, digest)
         image_digest = harbor_io.image_digest(image) if image else None
         if digest is None or (image and image_digest is None):
