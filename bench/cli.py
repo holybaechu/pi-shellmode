@@ -157,7 +157,7 @@ def dry_cmd(args: argparse.Namespace) -> int:
     root = JOBS / f"dry-{stamp()}"
     packages = [pack.pack(args.baseline, root / "packages"), pack.pack(pack.WORKTREE, root / "packages")]
     for package in packages:
-        print(f"package {package.shellmode}: {package.commit[:12]} sha256 {package.sha256[:16]}")
+        print(f"package {package.ref}: {package.commit[:12]} sha256 {package.sha256[:16]}")
     outcomes = dry.run(tasks, packages, args.model, root, judge_task, judge_model=args.judge_model)
     failed = 0
     for outcome in outcomes:
@@ -171,7 +171,7 @@ def dry_cmd(args: argparse.Namespace) -> int:
     print("first request, system prompt plus tools JSON, in chars (not tokens):")
     for task in tasks:
         size = {outcome.package: outcome.prompt_chars for outcome in outcomes if outcome.task == task}
-        print("  " + prompt_size_line(task.key, *[(package.shellmode, size.get(package)) for package in packages]))
+        print("  " + prompt_size_line(task.key, *[(package.ref, size.get(package)) for package in packages]))
     return 1 if failed else 0
 
 
@@ -191,11 +191,11 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
     import pack
 
     out = {}
-    for arm, shellmode in arms.items():
-        package = pack.pack(shellmode, exp / "packages")
-        out[arm] = {"shellmode": shellmode, "commit": package.commit, "package": package.path.as_posix(),
+    for arm, ref in arms.items():
+        package = pack.pack(ref, exp / "packages")
+        out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
-        if shellmode == pack.WORKTREE:
+        if ref == pack.WORKTREE:
             diff = subprocess.run(["git", "diff", "--stat", "HEAD", "--", "bin", "src", "package.json"],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
             out[arm]["diff_stat"] = diff or "(no uncommitted changes to the package)"

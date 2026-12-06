@@ -9,9 +9,9 @@ import pack
 from pack import WORKTREE
 
 
-@pytest.mark.parametrize("shellmode", ["2a18d4d", WORKTREE])
-def test_pack_keeps_the_npm_files_and_the_shim_exec_bit(shellmode, tmp_path):
-    package = pack.pack(shellmode, tmp_path)
+@pytest.mark.parametrize("ref", ["2a18d4d", WORKTREE])
+def test_pack_keeps_the_npm_files_and_the_shim_exec_bit(ref, tmp_path):
+    package = pack.pack(ref, tmp_path)
     with tarfile.open(package.path) as archive:
         members = {member.name: member for member in archive.getmembers()}
     assert members["pi-shellmode/bin/tool"].mode == 0o755

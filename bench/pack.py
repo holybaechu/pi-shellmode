@@ -26,7 +26,7 @@ WORKTREE = "worktree"
 
 @dataclass(frozen=True)
 class Package:
-    shellmode: str
+    ref: str
     commit: str
     path: Path
     sha256: str
@@ -80,16 +80,16 @@ def _tar(entries: list[tuple[str, int, bytes]]) -> bytes:
     return buffer.getvalue()
 
 
-def pack(shellmode: str, out_dir: Path) -> Package:
-    if shellmode == WORKTREE:
+def pack(ref: str, out_dir: Path) -> Package:
+    if ref == WORKTREE:
         commit = git("rev-parse", "HEAD").decode().strip()
         data = _tar(_entries_at(_worktree_tree()))
     else:
-        commit = git("rev-parse", "--verify", f"{shellmode}^{{commit}}").decode().strip()
+        commit = git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
         data = _tar(_entries_at(commit))
     digest = hashlib.sha256(data).hexdigest()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"pi-shellmode-{digest[:16]}.tar"
     if not path.exists():
         path.write_bytes(data)
-    return Package(shellmode=shellmode, commit=commit, path=path, sha256=digest)
+    return Package(ref=ref, commit=commit, path=path, sha256=digest)

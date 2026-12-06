@@ -149,7 +149,7 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
 
 
 def run_agent(task: Task, package: Package, model: str, root: Path, token_file: Path, token: str) -> Outcome:
-    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{package.shellmode}-{task.source}-{task.name}")
+    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{package.ref}-{task.source}-{task.name}")
     capture = root / "capture" / label
     stub = Stub(capture, "agent")
     stub.start()
@@ -162,7 +162,7 @@ def run_agent(task: Task, package: Package, model: str, root: Path, token_file: 
             "agents": [{
                 "import_path": AGENT_IMPORT,
                 "model_name": f"anthropic/{model}",
-                "kwargs": {"shellmode": package.shellmode, "package": package.path.as_posix(),
+                "kwargs": {"shellmode": package.ref, "package": package.path.as_posix(),
                            "endpoint": f"http://host.docker.internal:{stub.server_address[1]}"},
                 "override_timeout_sec": DRY_TIMEOUT_SEC,
                 "max_timeout_sec": DRY_TIMEOUT_SEC,
