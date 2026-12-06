@@ -1,21 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="778" height="397" viewBox="0 0 778 397" role="img" aria-labelledby="t">
-<title id="t">Two Shellmode calls in bash</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="305" viewBox="0 0 720 305" role="img" aria-labelledby="t">
+<title id="t">A bash loop that calls an MCP fetch tool</title>
 <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14">
-<text x="0" y="17" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">$ </tspan><tspan fill="#1f2328">for o in 0 1000 2000; do</tspan></text>
-<text x="0" y="40" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">    </tspan><tspan fill="#cf222e">tool</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#8250df">ci_get_log</tspan><tspan fill="#1f2328"> --run_id 4826 --job </tspan><tspan fill="#0a3069">"test (20.x)"</tspan><tspan fill="#1f2328"> --offset $o --limit 1000</tspan></text>
-<text x="0" y="63" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">  done &gt; /tmp/log.txt</tspan></text>
-<text x="0" y="86" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">  grep -n -iE </tspan><tspan fill="#0a3069">"not ok|error|fail|expected|actual|found|wanted"</tspan><tspan fill="#1f2328"> /tmp/log.txt | head -60</tspan></text>
-<text x="0" y="109" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">313:…</tspan><tspan fill="#1f2328">         </tspan><tspan fill="#cf222e">not ok</tspan><tspan fill="#59636e"> 74 - ^1.0.0 not satisfied by 1.0.0-rc1 {"includePrerelease":true}</tspan></text>
-<text x="0" y="132" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">315:…</tspan><tspan fill="#1f2328">           </tspan><tspan fill="#59636e">found: true</tspan></text>
-<text x="0" y="155" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">316:…</tspan><tspan fill="#1f2328">           </tspan><tspan fill="#59636e">wanted: false</tspan></text>
-<text x="0" y="178" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">2712:…</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#cf222e">not ok</tspan><tspan fill="#59636e"> 15 - test/functions/satisfies.js # time=841.190ms</tspan></text>
-<text x="0" y="201" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">2889:…</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#cf222e">##[error]</tspan><tspan fill="#59636e">Process completed with exit code 1.</tspan></text>
-<text x="0" y="247" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">$ </tspan><tspan fill="#cf222e">tool</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#8250df">issues_update</tspan><tspan fill="#1f2328"> --number 661 --duplicate_of 657 --comment </tspan><tspan fill="#0a3069">"Closing as a duplicate …"</tspan><tspan fill="#1f2328"> &amp;</tspan></text>
-<text x="0" y="270" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">  </tspan><tspan fill="#cf222e">tool</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#8250df">issues_update</tspan><tspan fill="#1f2328"> --number 664 --duplicate_of 657 --comment </tspan><tspan fill="#0a3069">"Closing as a duplicate …"</tspan><tspan fill="#1f2328"> &amp;</tspan></text>
-<text x="0" y="293" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">  </tspan><tspan fill="#cf222e">tool</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#8250df">issues_update</tspan><tspan fill="#1f2328"> --number 668 --duplicate_of 657 --comment </tspan><tspan fill="#0a3069">"Closing as a duplicate …"</tspan><tspan fill="#1f2328"> &amp;</tspan></text>
-<text x="0" y="316" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">  wait</tspan></text>
-<text x="0" y="339" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">Updated</tspan><tspan fill="#59636e"> #661: closed as a duplicate of #657; commented. …</tspan></text>
-<text x="0" y="362" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">Updated</tspan><tspan fill="#59636e"> #664: closed as a duplicate of #657; commented. …</tspan></text>
-<text x="0" y="385" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">Updated</tspan><tspan fill="#59636e"> #668: closed as a duplicate of #657; commented. …</tspan></text>
+<text x="0" y="17" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">$ </tspan><tspan fill="#1f2328">for u in https://docs.astral.sh/uv/ https://bun.sh https://deno.com; do</tspan></text>
+<text x="0" y="40" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">    echo </tspan><tspan fill="#0a3069">"== $u"</tspan></text>
+<text x="0" y="63" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">    </tspan><tspan fill="#cf222e">tool</tspan><tspan fill="#1f2328"> </tspan><tspan fill="#8250df">mcp__fetch__fetch</tspan><tspan fill="#1f2328"> --url $u --max_length 20000 |</tspan></text>
+<text x="0" y="86" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">      grep -iE </tspan><tspan fill="#0a3069">'(curl|irm|powershell|wget).*(install|astral|bun|deno)'</tspan><tspan fill="#1f2328"> | head -3</tspan></text>
+<text x="0" y="109" xml:space="preserve" style="white-space:pre"><tspan fill="#1f2328">  done</tspan></text>
+<text x="0" y="132" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">== https://docs.astral.sh/uv/</tspan></text>
+<text x="0" y="155" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">$ curl -LsSf https://astral.sh/uv/install.sh | sh</tspan></text>
+<text x="0" y="178" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">PS&gt; powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"</tspan></text>
+<text x="0" y="201" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">== https://bun.sh</tspan></text>
+<text x="0" y="224" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">…</tspan></text>
+<text x="0" y="247" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">`curl -fsSL https://bun.sh/install | bash`</tspan></text>
+<text x="0" y="270" xml:space="preserve" style="white-space:pre"><tspan fill="#59636e">== https://deno.com</tspan></text>
+<text x="0" y="293" xml:space="preserve" style="white-space:pre"><tspan fill="#116329">$curl -fsSL https://deno.land/install.sh | sh</tspan></text>
 </g>
 </svg>

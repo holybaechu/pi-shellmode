@@ -7,12 +7,12 @@ sequenceDiagram
     participant S as bash
     participant T as tool shim
     participant P as Pi
-    M->>O: bash call with tool issues_get --number 657 | grep -i duplicate
+    M->>O: bash call with tool mcp__fetch__fetch --url https://deno.com | grep curl
     O->>O: open a bridge with a random token
     O->>S: run the command, with bin/ on PATH
-    S->>T: tool issues_get --number 657
+    S->>T: tool mcp__fetch__fetch --url https://deno.com
     T->>O: token, argv, stdin and cwd, over the bridge
-    O->>P: ctx.executeTool("issues_get", { number: 657 })
+    O->>P: ctx.executeTool("mcp__fetch__fetch", { url: "https://deno.com" })
     P-->>O: the result, after hooks and permission checks
     O-->>T: exit code, stdout and stderr
     T-->>S: stdout, into the pipe to grep
