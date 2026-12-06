@@ -12,7 +12,7 @@ pi --tools +powershell         # both
 ## Git Bash
 
 - Shellmode runs each command from a script file, because Git Bash halves backslashes in a `-c` argument and cuts it near 8K characters.
-- `tool` turns off Git Bash's path rewriting, so `"// header"` arrives as typed. Use relative paths or drive paths such as `/d/x`, not mount paths such as `/tmp/x`.
+- `tool` turns off Git Bash's path rewriting, so arguments such as `"// header"` and `/d/x` arrive as typed.
 - WSL's `bash.exe` cannot run `tool`, because WSL passes none of Shellmode's environment variables into Linux.
 
 ## PowerShell

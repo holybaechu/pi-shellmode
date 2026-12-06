@@ -11,7 +11,7 @@ sequenceDiagram
     O->>O: open a bridge with a random token
     O->>S: run the command, with bin/ on PATH
     S->>T: tool mcp__fetch__fetch --url https://deno.com
-    T->>O: token, argv, stdin and cwd, over the bridge
+    T->>O: token, argv and stdin, over the bridge
     O->>P: ctx.executeTool("mcp__fetch__fetch", { url: "https://deno.com" })
     P-->>O: the result, after hooks and permission checks
     O-->>T: exit code, stdout and stderr

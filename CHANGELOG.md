@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `tool` no longer calls Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
 - Deferred tools, such as MCP servers' tools, get one line per namespace in the shell's description.
 - `tool --list` shows each tool's flags, as the shell's description does.
 - `tool <name> --help` shows the schema of each flag that takes JSON.
