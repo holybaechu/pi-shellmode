@@ -1,0 +1,111 @@
+[sources.swe-rebench]
+dataset = "ibragim-badertdinov/swe-rebench-07-2026"
+# The newest of the registry's 5 digests: revision 5, version 4.0.0, tagged latest, 2026-07 and 2026-07-r4,
+# published 2026-11-16. Harbor's API lists each version's revision, publish date and tags
+# (packages.list_versions on ibragim-badertdinov/swe-rebench-07-2026); every other digest has a lower revision.
+ref = "sha256:727f5d0a77a15bb4dc30b9919ff47ec0a99a932aab297bea0727537953554d6d"
+# The July 2026 snapshot: 111 tasks in Go, Java, Python, Rust and TypeScript, as the manifest at ref names them.
+pool = "data/swe-rebench-2026_07.txt"
+seed = 20261205
+rule = "random.Random(seed).sample(sorted(pool), len(pool)), then the first 24 not in exclude"
+agent_timeout_sec = 3600
+splits = { heldout = 8, dev = 4 }
+max_agent_sec = 900
+exclude = {}
+candidates = [
+  "ArcadeData__arcadedb-4411",
+  "stablyai__orca-5176",
+  "kubernetes-sigs__kueue-11559",
+  "open-jarvis__OpenJarvis-465",
+  "ArcadeData__arcadedb-4455",
+  "vuejs__core-14897",
+  "oxc-project__oxc-22623",
+  "kestra-io__kestra-16119",
+  "langchain4j__langchain4j-5328",
+  "mui__base-ui-4903",
+  "cloudnative-pg__cloudnative-pg-10747",
+  "apache__pulsar-25793",
+  "microsoft__typescript-go-4194",
+  "mui__base-ui-4849",
+  "pydantic__pydantic-ai-5580",
+  "rest-sh__restish-337",
+  "Soju06__codex-lb-744",
+  "openrewrite__rewrite-7784",
+  "teng-lin__notebooklm-py-826",
+  "floci-io__floci-1021",
+  "better-auth__better-auth-10070",
+  "mozilla-ai__any-llm-1121",
+  "Gentleman-Programming__gentle-ai-595",
+  "kestra-io__kestra-16450",
+]
+
+[sources.shellbench]
+repo = "https://huggingface.co/datasets/OpenClaw/ShellBench"
+commit = "e823fefcd509c7767df7f63b4733b9fb3df1b5aa"
+agent_timeout_sec = 1800
+splits = { heldout = 8 }
+max_agent_sec = 600
+exclude = { "e9e3a3-denver-reimbursement-correction" = "GUI computer use", "e4ecde-t2-browser-form-fix" = "needs a browser tool", "300ec0-wintermarket-booth-profit" = "Kaggle pass rate 0.00", "0246dd-macbook-custody-sort" = "Kaggle pass rate 0.04", "f15d2d-reading-oxford-itinerary" = "Kaggle pass rate 0.04", "05a138-pick-one-dinner" = "its files say bench", "4cd38a-review-handoff-packet-processor" = "its files say harbor", "5584d8-recovery-items-log" = "its files say harbor" }
+# Prior pass rate: Kaggle per-task Pass@1, the mean over 8 models (OpenClaw harness, high effort, 3 attempts).
+[sources.shellbench.candidates]
+"127933-radnor-portal-handoff" = 0.75
+"39f287-briarlane-review-note" = 0.83
+"3b2664-inbox-priya-sorting" = 0.88
+"446234-fastship-department-charges" = 0.17
+"507c59-storefront-plugin-deploy" = 0.58
+"78111f-eastlake-clinic-reply" = 0.58
+"79115d-make-text-note" = 0.25
+"7a1d9e-eastvale-board-pivot" = 0.62
+"a2439e-marta-outbound-packet" = 0.17
+"b6e11d-calculate-total-shipping-emissions" = 0.92
+"bb5136-ridership-publish-hold" = 1.00
+"e75ffc-patientbilling-cache-owner" = 0.46
+
+[sources.automationbench]
+candidates_file = "automationbench/candidates.txt"
+generator = ["uv", "run", "automationbench/generate.py"]
+splits = { heldout = 8, dev = 6 }
+max_agent_sec = 600
+
+[sources.terminal-bench]
+dataset = "terminal-bench/terminal-bench-cpu-only"
+ref = "sha256:ff571d9450cd190a7c4b3b5e0d53cb287943c3de493a3c443efceeaf2c7a7a73"  # tag 4.1.0
+rule = "expert_time_estimate_hours from 1.5 to 5 inclusive, sorted by (estimate, name), drop exclude, take 16"
+agent_timeout_sec = 3600
+splits = { long = 2 }
+max_cost_usd = 3.0
+# Each with its task.toml's expert_time_estimate_hours.
+candidates = [
+  "bun-sourcemap-leak",  # 1.5
+  "foodstuff-beta-activity",  # 1.5
+  "freecad-platform-drawing",  # 1.5
+  "cad-model",  # 2
+  "freecad-impeller",  # 2
+  "freecad-spring-clip",  # 2
+  "layout-config-recreation",  # 2
+  "layout-config-recreation2",  # 2
+  "medical-claims-processing",  # 2
+  "payments-pipeline-fix",  # 2
+  "pretrain-shard-corruption",  # 2
+  "vllm-deepseek-streaming",  # 2
+  "vpp-loss-divergence",  # 2
+  "cargo-flight-dispatch",  # 2.5
+  "intrastat-meldung",  # 3
+  "nextjs-performance",  # 3
+]
+# Harbor's strip_canary drops only leading canary lines, so a block that opens with another comment stays in.
+[sources.terminal-bench.exclude]
+"protein-autointerp-disulfide" = "oracle fails: solve.py gets 404 for https://files.rcsb.org/download/12GC.pdb"
+"sglang-qwen-burst" = "canary block left in the instruction"
+"uefi-bootkit" = "canary block left in the instruction"
+"distributed-dedup" = "canary block left in the instruction"
+"batched-eval-parity" = "/app/evalbench path"
+"interleaved-vigenere" = "telltale in the instruction: judged, evaluation"
+"formal-crypto" = "telltale in the instruction: benchmark"
+"gsea-proteomics" = "telltale in the instruction: experimental"
+"kv-live-surgery" = "telltale in the instruction: benchmarking"
+"risk-scorer-replay" = "telltale in the instruction: scorer, evaluator"
+"wdm-design" = "telltale in the instruction: score"
+"ctr-optimization" = "telltale in the instruction: evaluation"
+"biped-contact-dynamics" = "telltale in the instruction: evaluates"
+"glycan-ms2-elucidation" = "telltale in the instruction: experimental"

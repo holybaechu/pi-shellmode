@@ -1,0 +1,5 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_1099", "worksheet_id": "ws_vendor_payments_1099"}},
+ {"tool": "gmail_send_email", "args": {"to": "mike@designshop.example.com", "subject": "W-9 needed for 2025 1099-NEC", "body": "Hi Mike,\n\nWe are preparing 2025 1099-NEC forms and do not have a W-9 on file for Mike's Design Shop (2025 payments: $12,200). Please send us a completed Form W-9 with your tax ID.\n\nThank you."}},
+ {"tool": "gmail_send_email", "args": {"to": "tax@company.example.com", "subject": "2025 1099-NEC summary", "body": "1099-NEC vendors for 2025:\n- Jane Smith Consulting: $28,500 (W-9 on file)\n- Rivera Photography: $4,800 (W-9 on file)\n- Mike's Design Shop: $12,200 (W-9 missing, requested)\n"}}
+]

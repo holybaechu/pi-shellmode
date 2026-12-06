@@ -1,0 +1,15 @@
+[
+ {"tool": "gmail_find_email", "args": {"query": "contractor renewal policy"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121"}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121", "row_id": "2", "cells": {"Status": "Renewed"}}},
+ {"tool": "gmail_send_email", "args": {"to": "ana.petrova@freelance.example.com", "cc": "derek.huang@company.example.com", "subject": "Contractor agreement renewal", "body": "Hi Ana,\n\nYour contractor agreement, which ends 2026-05-15, has been renewed. It continues at your existing terms and rate.\n\nBest,\nHR Ops"}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121", "row_id": "4", "cells": {"Status": "Pending VP Approval"}}},
+ {"tool": "gmail_send_email", "args": {"to": "vp-sales@company.example.com", "subject": "Renewal approval needed: Carmen Ruiz", "body": "Hi,\n\nCarmen Ruiz's contractor agreement (Sales, manager Lisa Wang) ends 2026-04-30. Carmen is on a Performance Improvement Plan, so the renewal needs your approval. Please let us know whether to renew.\n\nHR Ops"}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121", "row_id": "5", "cells": {"Status": "Renewed"}}},
+ {"tool": "gmail_send_email", "args": {"to": "darius.kim@freelance.example.com", "cc": "derek.huang@company.example.com", "subject": "Contractor agreement renewal", "body": "Hi Darius,\n\nYour contractor agreement, which ends 2026-05-01, has been renewed. It continues at your existing terms and rate.\n\nBest,\nHR Ops"}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121", "row_id": "7", "cells": {"Status": "Expired - Not Renewed"}}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121", "row_id": "8", "cells": {"Status": "Pending VP Approval"}}},
+ {"tool": "gmail_send_email", "args": {"to": "vp-eng@company.example.com", "subject": "Renewal approval needed: Gloria Chen", "body": "Hi,\n\nGloria Chen's contractor agreement (Engineering, manager Derek Huang) ends 2026-06-10. Gloria is on a Performance Improvement Plan, so the renewal needs your approval. Please let us know whether to renew.\n\nHR Ops"}},
+ {"tool": "google_sheets_update_row", "args": {"spreadsheet_id": "ss_contractors_5121", "worksheet_id": "ws_agreements_5121", "row_id": "9", "cells": {"Status": "Renewed"}}},
+ {"tool": "gmail_send_email", "args": {"to": "hugo.santos@freelance.example.com", "cc": "mira.patel@company.example.com", "subject": "Contractor agreement renewal", "body": "Hi Hugo,\n\nYour contractor agreement, which ends 2026-05-20, has been renewed. It continues at your existing terms and rate.\n\nBest,\nHR Ops"}}
+]

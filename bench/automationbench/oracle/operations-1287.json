@@ -1,0 +1,7 @@
+[
+ {"tool": "mailchimp_list_subscribers", "args": {"list_id": "aud_main"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_sync_policy", "worksheet_id": "ws_mailchimp_rules"}},
+ {"tool": "airtable_create_record", "args": {"applicationId": "base_contacts", "tableName": "Contacts", "fields_json": "{\"email\": \"bounced1@invalid.example.com\", \"Email Status\": \"Invalid\"}"}},
+ {"tool": "airtable_create_record", "args": {"applicationId": "base_contacts", "tableName": "Contacts", "fields_json": "{\"email\": \"bounced2@old.example.com\", \"Email Status\": \"Invalid\"}"}},
+ {"tool": "gmail_send_email", "args": {"to": "marketing@company.example.com", "subject": "Mailchimp bounce sync report", "body": "Bounced (cleaned) subscribers in aud_main marked Email Status 'Invalid' in Airtable Contacts:\n- bounced1@invalid.example.com\n- bounced2@old.example.com"}}
+]

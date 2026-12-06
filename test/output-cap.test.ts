@@ -6,7 +6,6 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { telltale } from "../bench/workspace.ts";
 import { createShellmodeExtension } from "../src/index.ts";
 import { capOutput, type OutputCap } from "../src/output-cap.ts";
 import { openSession, type TestSession } from "./session.ts";
@@ -64,7 +63,8 @@ describe("capOutput", () => {
 		assert.equal(capped.omitted, 90);
 		assert.ok(isAbsolute(capped.path) && !capped.path.includes("\\"), capped.path);
 		assert.equal(await readFile(capped.path, "utf8"), output);
-		assert.equal(telltale(capped.marker), undefined);
+		// The marker names no word that would tell the model it is being measured.
+		assert.doesNotMatch(capped.marker, /bench|\beval|grader|harness|\bscor(e|ing)\b|judge|rubric|candidate|arena|experiment/i);
 	});
 
 	test("over the byte limit: as many whole lines as fit in 500 bytes at each end", async () => {

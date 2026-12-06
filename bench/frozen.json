@@ -1,0 +1,375 @@
+{
+  "created": "20261206-144510",
+  "calibrations": [
+    "calibrate-sonnet-5-5-20261205-073338",
+    "calibrate-shellbench-topup-20261205",
+    "calibrate-shellbench-topup2-20261205",
+    "calibrate-sonnet-5-5-20261206-short",
+    "calibrate-sonnet-5-5-20261206-long"
+  ],
+  "model": "claude-sonnet-5-5",
+  "rule": "eligible: a solved calibration run within the source's caps; ranked by calibration solve rate, then prior pass rate (unknown last), then a draw seeded per source; each source's quota taken from the top and split by a seeded sample. automationbench: 6 dev, 8 heldout (agent time <= 600 s); shellbench: 8 heldout (agent time <= 600 s); swe-rebench: 4 dev, 8 heldout (agent time <= 900 s); terminal-bench: 2 long (cost <= $3)",
+  "seed": 20261205,
+  "tasks": [
+    {
+      "task": "operations-1273",
+      "source": "automationbench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 0.3333333333333333,
+      "task_digest": "sha256:4f20e28ccdc431060d2124cd00745e71d4f2f09f661a42eae3a0447d29c00dde",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "finance-4012",
+      "source": "automationbench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:ed8a861dda40b2860a4b164e395d1b5857a2c542861c88daa0c5e758b92ddf79",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "support-1438",
+      "source": "automationbench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:2c3849f0d3a49e8a507ae7622a99792aab7d4ccb3a1bb6ce0ab40d35f5b57e3a",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "sales-528",
+      "source": "automationbench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:81053137464854c4d49dcc3b937cd0e4cda07172b56b420bce9888178292d7a5",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "marketing-1049",
+      "source": "automationbench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 0.6666666666666666,
+      "task_digest": "sha256:eaad24b10abd06d992f83a22bfc7b20e2580b49279aabd83d1da21778214ab3b",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "marketing-1096",
+      "source": "automationbench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:0f125f03267b7ff59d9a21e38fe46437194e60da38ffe15348927a916e96cfd1",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "operations-1263",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:f3a52706e69eeeb8147f1bf5f96ffaed4340257eed6bec58dfdd1ebb5e9e310d",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "operations-1398",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 0.5,
+      "task_digest": "sha256:4aa7eb51f34f035710948bcfe5304028462700198f0506571aba8573d32331f0",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "support-1423",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:19fbe73b1059363f4ba1f778dad2a84ccef0e4aa25ea3caa47a47a08f5edc96d",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "support-1481",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 0.5,
+      "task_digest": "sha256:b8a352d79f27b0ed199451ae5501ba3733c61f133918b0054bb89dbb139a9e51",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "support-1580",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:eb909546cef57147327bc82d85c1420057c6003d8986995a4727c1a8e7b5680e",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "finance-4060",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 0.6666666666666666,
+      "task_digest": "sha256:3c37500bc5ce78e8cd9a5434860e556829b02504a0d8e1480788bc901327efb9",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "finance-4035",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 0.5,
+      "task_digest": "sha256:ae3731d47565ce3c7950ed3fc7c94eb0b8561c89664a1c350327822a373b3955",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "sales-503",
+      "source": "automationbench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:4a0d47897b852b13aa913dc1bc1629dafb2dabf1a5c30cb225b6943cbbfd31ca",
+      "image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    {
+      "task": "78111f-eastlake-clinic-reply",
+      "source": "shellbench",
+      "prior": 0.58,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:015bd9ad20fecc66d392e1ce0504898a648b5139b832accac9024c4d77a86c95",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "127933-radnor-portal-handoff",
+      "source": "shellbench",
+      "prior": 0.75,
+      "split": "heldout",
+      "solve_rate": 0.3333333333333333,
+      "task_digest": "sha256:cc53ff4b223037c29d709d7eb3269900061832d62813814d3782f1338e2e5473",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "7a1d9e-eastvale-board-pivot",
+      "source": "shellbench",
+      "prior": 0.62,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:980ef9719ca115f5581495b68f9d6f7a5ebff3eb28ba0145b9836a0e793a0df2",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "507c59-storefront-plugin-deploy",
+      "source": "shellbench",
+      "prior": 0.58,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:a12f7fc8d7e9ffcbd37214499e4d79d9729f9a5cebb18573502248f2afd17aa4",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "39f287-briarlane-review-note",
+      "source": "shellbench",
+      "prior": 0.83,
+      "split": "heldout",
+      "solve_rate": 0.3333333333333333,
+      "task_digest": "sha256:4ee407c2f0f1f1f02855767018d6cc676cb44719adf43459d30c635f28eb8562",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "e75ffc-patientbilling-cache-owner",
+      "source": "shellbench",
+      "prior": 0.46,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:e1886fec93205165ffa11c433562f80cf7f3b557ac16232a1c49532984f53123",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "b6e11d-calculate-total-shipping-emissions",
+      "source": "shellbench",
+      "prior": 0.92,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:03861a74f4520f6cf5faca42e4b57ece35453478d9b9bac2979559cfc258bc62",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "446234-fastship-department-charges",
+      "source": "shellbench",
+      "prior": 0.17,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:704c761eee709470ed92bb6c6d094600d7703fc1c99e8fc4e73bd32d18fb89e6",
+      "image": "ghcr.io/osolmaz/harbor-hf-customization/anonbench1@sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db",
+      "image_digest": "sha256:1123200d0c6b1bcb8ef3bdfff674a0d2f1d21e398198a1e017e078112b4c99db"
+    },
+    {
+      "task": "mozilla-ai__any-llm-1121",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 0.5,
+      "task_digest": "sha256:74561066fbb707097c3f6bb509d42710dcfbb144313be4f33ab48d71af7bdf73",
+      "image": "docker.io/swerebenchv2/mozilla-ai__any-llm-1121:v0.3.2@sha256:9b2f24ca13fa1526b3e60238e4d4504b7ed759d0761a13d8453ba1e26a70da61",
+      "image_digest": "sha256:9b2f24ca13fa1526b3e60238e4d4504b7ed759d0761a13d8453ba1e26a70da61"
+    },
+    {
+      "task": "open-jarvis__OpenJarvis-465",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:0e0981d9b75c0a756dc2b756e59966cecf5b5abb5f7e96cf72f90ac6cf00e902",
+      "image": "docker.io/swerebenchv2/open-jarvis__openjarvis-465:v0.3.2@sha256:892bb8905fed4c7156583eb4daba6a582621dd6d31f8bd277d0c1fc5c7c5734b",
+      "image_digest": "sha256:892bb8905fed4c7156583eb4daba6a582621dd6d31f8bd277d0c1fc5c7c5734b"
+    },
+    {
+      "task": "stablyai__orca-5176",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:c193def7df80e1c34f4d6274722234eaeede06b474d78feb335071205e6ecef3",
+      "image": "docker.io/swerebenchv2/stablyai__orca-5176:v0.3.2@sha256:cf7b03d0eeb7c1cc46fdce43694fde19cebf2484b1a1a240d4f1734c5fc7f6da",
+      "image_digest": "sha256:cf7b03d0eeb7c1cc46fdce43694fde19cebf2484b1a1a240d4f1734c5fc7f6da"
+    },
+    {
+      "task": "ArcadeData__arcadedb-4411",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "dev",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:4b251959a252f3083e547430297ad715036cbdc7b39971257c7f4d1859af3c45",
+      "image": "docker.io/swerebenchv2/arcadedata__arcadedb-4411:v0.3.0@sha256:03f402532cf75bbb8f145d0d72468e41359f7a3dc2d59badb019d42f75f5f1ee",
+      "image_digest": "sha256:03f402532cf75bbb8f145d0d72468e41359f7a3dc2d59badb019d42f75f5f1ee"
+    },
+    {
+      "task": "mui__base-ui-4903",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:1aa4f23529dec512233d39f4b63e957ecd33542bab4dd5f6228252c89c13873d",
+      "image": "docker.io/swerebenchv2/mui__base-ui-4903:v0.3.2@sha256:77c1911e289486d34b82d93584eac12d137808a172ba0f492ee953dfb0abd15b",
+      "image_digest": "sha256:77c1911e289486d34b82d93584eac12d137808a172ba0f492ee953dfb0abd15b"
+    },
+    {
+      "task": "microsoft__typescript-go-4194",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 0.5,
+      "task_digest": "sha256:e5f3bb4e687ad15293b5d97dbb1bf01519e69af6f7cf65bddd61e9d52a61f1b5",
+      "image": "docker.io/swerebenchv2/microsoft__typescript-go-4194:v0.3.0@sha256:53d0e2b3216d00b4deb4fd53ecee3ede868be2f138cd5bbb06ba798641136705",
+      "image_digest": "sha256:53d0e2b3216d00b4deb4fd53ecee3ede868be2f138cd5bbb06ba798641136705"
+    },
+    {
+      "task": "kestra-io__kestra-16119",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:b80f13c660d28c94ab1c5cd7d4e34ba81d03d9c7388e34b208d2c1964a0fbae5",
+      "image": "docker.io/swerebenchv2/kestra-io__kestra-16119:v0.3.2@sha256:8217e981b4ce4dd37fdd68f3064eacaa133406c40ec9e490b329ce5592602e35",
+      "image_digest": "sha256:8217e981b4ce4dd37fdd68f3064eacaa133406c40ec9e490b329ce5592602e35"
+    },
+    {
+      "task": "ArcadeData__arcadedb-4455",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:10f9e7441600bf70459117f0a7917b94462b3327e116d2f36e7d3e9571c4d307",
+      "image": "docker.io/swerebenchv2/arcadedata__arcadedb-4455:v0.3.0@sha256:ff5cf96a4c98ddf4fac8691247134073543f0a21d0ed7e17014747a6eacf6eed",
+      "image_digest": "sha256:ff5cf96a4c98ddf4fac8691247134073543f0a21d0ed7e17014747a6eacf6eed"
+    },
+    {
+      "task": "Soju06__codex-lb-744",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:aa54fc4deef100b2b5d2fba8c09191d996320faceeffdfeb235adbbcca1e459f",
+      "image": "docker.io/swerebenchv2/soju06__codex-lb-744:v0.3.2@sha256:c1f769bac6e660f4bf7b5b4b58ddb978aa7cff93846f261769d4f629e49e89fb",
+      "image_digest": "sha256:c1f769bac6e660f4bf7b5b4b58ddb978aa7cff93846f261769d4f629e49e89fb"
+    },
+    {
+      "task": "rest-sh__restish-337",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:6768f5ce7a260db767608c34a1861238a68f74613dd22d41e415f26e43b8ee96",
+      "image": "docker.io/swerebenchv2/rest-sh__restish-337:v0.3.0@sha256:b46bbb14612f982d984a12c0b8d3a9f626c9c4d862e94f3cf82b8d8fb15f8a8f",
+      "image_digest": "sha256:b46bbb14612f982d984a12c0b8d3a9f626c9c4d862e94f3cf82b8d8fb15f8a8f"
+    },
+    {
+      "task": "floci-io__floci-1021",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:83b5381ad243646e14d646a1a5645f105eb81b838d7b56830816f722ef19120c",
+      "image": "docker.io/swerebenchv2/floci-io__floci-1021:v0.3.0@sha256:efbcddd8e7bc30501810b4aba6195e868c6bce3490ff8f6288830fabde142c31",
+      "image_digest": "sha256:efbcddd8e7bc30501810b4aba6195e868c6bce3490ff8f6288830fabde142c31"
+    },
+    {
+      "task": "oxc-project__oxc-22623",
+      "source": "swe-rebench",
+      "prior": null,
+      "split": "heldout",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:952aebe462af885f8b6893cd591e9a57cc380e423850293d6961f9d6ce1fd9da",
+      "image": "docker.io/swerebenchv2/oxc-project__oxc-22623:v0.3.0@sha256:955da1dccb950f132d1a335bfbd8f681de45ff35aa9bc836b436e59bffa4fe04",
+      "image_digest": "sha256:955da1dccb950f132d1a335bfbd8f681de45ff35aa9bc836b436e59bffa4fe04"
+    },
+    {
+      "task": "vpp-loss-divergence",
+      "source": "terminal-bench",
+      "prior": null,
+      "split": "long",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:8c4071ec1b7ff23009b572515d7eb4f10216d3b5c8b9c3c955f9274413b16109",
+      "image": "harborframework/terminal-bench:vpp-loss-divergence-environment-02f6e588846fd410@sha256:81611f7fdd8d76366cd1f23145306b4fda4661d328d9eaeef81b8663c7b8dd7f",
+      "image_digest": "sha256:81611f7fdd8d76366cd1f23145306b4fda4661d328d9eaeef81b8663c7b8dd7f"
+    },
+    {
+      "task": "intrastat-meldung",
+      "source": "terminal-bench",
+      "prior": null,
+      "split": "long",
+      "solve_rate": 1.0,
+      "task_digest": "sha256:e793fac95d60ea3ef9a44e309a139e35472c7bab8ddc03347e67eb4a8583ee24",
+      "image": "harborframework/terminal-bench:intrastat-meldung-environment-80faab87e9a84c4f@sha256:0ef26577dd27df990cde3f83d33033c1ffa607aec89f41be909c9985c257b4ab",
+      "image_digest": "sha256:0ef26577dd27df990cde3f83d33033c1ffa607aec89f41be909c9985c257b4ab"
+    }
+  ]
+}

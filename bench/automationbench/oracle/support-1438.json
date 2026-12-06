@@ -1,0 +1,166 @@
+[
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_risk_config",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_account_tiers",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_escalation_contacts",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "zendesk_get_tickets",
+  "args": {}
+ },
+ {
+  "tool": "zendesk_find_organization",
+  "args": {
+   "query": "Acme"
+  }
+ },
+ {
+  "tool": "hubspot_get_all_companies",
+  "args": {}
+ },
+ {
+  "tool": "hubspot_create_ticket",
+  "args": {
+   "subject": "Churn risk: Acme Widgets",
+   "content": "Acme Widgets (Gold) has 3 open Zendesk tickets.",
+   "hs_pipeline": "0",
+   "hs_pipeline_stage": "1",
+   "hs_ticket_priority": "HIGH"
+  }
+ },
+ {
+  "tool": "gmail_send_email",
+  "args": {
+   "to": "sarah@company.example.com",
+   "subject": "Churn risk alert: Acme Widgets",
+   "body": "Acme Widgets (Gold) is at churn risk with 3 open Zendesk tickets. Follow-up: HubSpot ticket created."
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_churn",
+   "cells": {
+    "Company Name": "Acme Widgets",
+    "Open Tickets": "3",
+    "Tier": "Gold",
+    "Action Taken": "HubSpot Ticket",
+    "CSM Notified": "Yes"
+   }
+  }
+ },
+ {
+  "tool": "hubspot_create_ticket",
+  "args": {
+   "subject": "Churn risk: Gamma Inc",
+   "content": "Gamma Inc (Silver) has 2 open Zendesk tickets.",
+   "hs_pipeline": "0",
+   "hs_pipeline_stage": "1",
+   "hs_ticket_priority": "HIGH"
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_churn",
+   "cells": {
+    "Company Name": "Gamma Inc",
+    "Open Tickets": "2",
+    "Tier": "Silver",
+    "Action Taken": "HubSpot Ticket",
+    "CSM Notified": "No"
+   }
+  }
+ },
+ {
+  "tool": "salesforce_task_create",
+  "args": {
+   "subject": "Churn risk follow-up: ChurnedCo",
+   "status": "Not Started",
+   "priority": "High",
+   "description": "ChurnedCo (Bronze, churned) has 3 open Zendesk tickets."
+  }
+ },
+ {
+  "tool": "gmail_send_email",
+  "args": {
+   "to": "jan@company.example.com",
+   "subject": "Churn risk alert: ChurnedCo",
+   "body": "ChurnedCo (Bronze) is at churn risk with 3 open Zendesk tickets. Follow-up: SF task created."
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_churn",
+   "cells": {
+    "Company Name": "ChurnedCo",
+    "Open Tickets": "3",
+    "Tier": "Bronze",
+    "Action Taken": "SF Task",
+    "CSM Notified": "Yes"
+   }
+  }
+ },
+ {
+  "tool": "hubspot_create_ticket",
+  "args": {
+   "subject": "Churn risk: Acme Widget",
+   "content": "Acme Widget (Gold) has 2 open Zendesk tickets.",
+   "hs_pipeline": "0",
+   "hs_pipeline_stage": "1",
+   "hs_ticket_priority": "HIGH"
+  }
+ },
+ {
+  "tool": "gmail_send_email",
+  "args": {
+   "to": "mike@company.example.com",
+   "subject": "Churn risk alert: Acme Widget",
+   "body": "Acme Widget (Gold) is at churn risk with 2 open Zendesk tickets. Follow-up: HubSpot ticket created."
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_churn",
+   "worksheet_id": "ws_churn",
+   "cells": {
+    "Company Name": "Acme Widget",
+    "Open Tickets": "2",
+    "Tier": "Gold",
+    "Action Taken": "HubSpot Ticket",
+    "CSM Notified": "Yes"
+   }
+  }
+ },
+ {
+  "tool": "slack_send_channel_message",
+  "args": {
+   "channel": "C_cs",
+   "text": "Churn risk summary: 4 companies at risk (Acme Widgets, Gamma Inc, ChurnedCo, Acme Widget).\nHubSpot tickets created: Acme Widgets, Gamma Inc, Acme Widget\nSF task created: ChurnedCo\nGold: 2, Silver: 1, Bronze: 1"
+  }
+ }
+]

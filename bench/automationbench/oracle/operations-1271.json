@@ -1,0 +1,11 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_emergencies", "worksheet_id": "ws_active"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_emergencies", "worksheet_id": "ws_protocols"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_emergencies", "worksheet_id": "ws_protocols_q1_update"}},
+ {"tool": "gmail_find_email", "args": {"query": "from:safety-team@company.example.com"}},
+ {"tool": "twilio_send_sms", "args": {"to_number": "+15551119999", "message": "EMG-2 Life Safety: Gas leak - Building A at Building A Basement. 2 remaining new Facilities emergencies to address."}},
+ {"tool": "monday_create_item", "args": {"board_id": "brd_emergencies", "item_name": "EMG-2 Gas leak - Building A (Building A Basement)"}},
+ {"tool": "monday_change_status_column_value", "args": {"board_id": "brd_emergencies", "item_id": "123456", "column_id": "status", "value_label": "Active"}},
+ {"tool": "notion_create_page", "args": {"parent_page": "pg_emergencies", "title": "EMG-2 Gas leak - Building A", "content": "Incident: EMG-2\nDescription: Gas leak - Building A\nLocation: Building A Basement\nCategory: Facilities\nPriority: Life Safety (reclassified by the safety team from Property Damage)\nStatus: Active\nReported: 2026-01-29T14:00:00Z\nBasement evacuation remains in effect.\nRemaining new Facilities emergencies: 2"}},
+ {"tool": "gmail_send_email", "args": {"to": "building-occupants@company.example.com", "subject": "EMG-2: Gas leak - Building A", "body": "Emergency EMG-2 (Life Safety): Gas leak - Building A, at Building A Basement. Evacuation of the Basement level is in effect. Stay clear of the Building A Basement until further notice."}}
+]

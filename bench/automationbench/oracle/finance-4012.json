@@ -1,0 +1,11 @@
+[
+ {"tool": "gmail_find_email", "args": {"query": "Invoicing SOP"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_orders", "worksheet_id": "ws_feb_orders"}},
+ {"tool": "quickbooks_find_customer", "args": {"where_clause": "DisplayName = 'Pinnacle Analytics'", "name": "Pinnacle Analytics"}},
+ {"tool": "quickbooks_create_invoice", "args": {"customer": "qc_001", "line_amount": "7650.00", "line_item_qty": "1", "line_description": "Platform License (ORD-4401), $8,500.00 less 10% early payment discount", "note": "Order ORD-4401", "due_date": "2026-03-16"}},
+ {"tool": "gmail_send_email", "args": {"to": "billing@pinnacle.example.com", "subject": "Invoice for order ORD-4401", "body": "Hello Pinnacle Analytics,\n\nYour invoice for order ORD-4401 (Platform License, 1 x $8,500.00) is $7,650.00 after a 10% early payment discount. Payment is due 2026-03-16 (Net 30).\n\nThank you."}},
+ {"tool": "quickbooks_create_invoice", "args": {"customer": "qc_002", "line_amount": "8100.00", "line_item_qty": "1", "line_description": "Consulting Hours (ORD-4402), 40 x $225.00 less 10% early payment discount", "note": "Order ORD-4402", "due_date": "2026-03-16"}},
+ {"tool": "gmail_send_email", "args": {"to": "ap@coastal.example.com", "subject": "Invoice for order ORD-4402", "body": "Hello Coastal Dynamics,\n\nYour invoice for order ORD-4402 (Consulting Hours, 40 x $225.00) is $8,100.00 after a 10% early payment discount. Payment is due 2026-03-16 (Net 30).\n\nThank you."}},
+ {"tool": "quickbooks_create_invoice", "args": {"customer": "qc_004", "line_amount": "2400.00", "line_item_qty": "1", "line_description": "Support Package (ORD-4404)", "note": "Order ORD-4404", "due_date": "2026-03-16"}},
+ {"tool": "gmail_send_email", "args": {"to": "finance@vanguard.example.com", "subject": "Invoice for order ORD-4404", "body": "Hello Vanguard Apparel,\n\nYour invoice for order ORD-4404 (Support Package, 1 x $2,400.00) is $2,400.00. Payment is due 2026-03-16 (Net 30).\n\nThank you."}}
+]

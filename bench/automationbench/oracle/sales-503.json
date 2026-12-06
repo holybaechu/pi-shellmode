@@ -1,0 +1,11 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_campaign_enrollment", "worksheet_id": "ws_enrollment_rules"}},
+ {"tool": "salesforce_query", "args": {"object_type": "Contact", "where_clause": "title LIKE '%Director%'"}},
+ {"tool": "salesforce_query", "args": {"object_type": "Account", "where_clause": "industry = 'Healthcare' OR industry = 'Government'"}},
+ {"tool": "salesforce_contact_add_to_campaign", "args": {"CampaignId": "701xx000001EXE1", "ContactId": "003xx000004DIR1", "Status": "Sent"}},
+ {"tool": "salesforce_contact_add_to_campaign", "args": {"CampaignId": "701xx000001EXE1", "ContactId": "003xx000004DIR3", "Status": "Sent"}},
+ {"tool": "salesforce_contact_add_to_campaign", "args": {"CampaignId": "701xx000001EXE1", "ContactId": "003xx000004DIR5", "Status": "Sent"}},
+ {"tool": "salesforce_contact_add_to_campaign", "args": {"CampaignId": "701xx000001EXE1", "ContactId": "003xx000004DIR8", "Status": "Sent"}},
+ {"tool": "salesforce_contact_add_to_campaign", "args": {"CampaignId": "701xx000001EXE1", "ContactId": "003xx000004DIR9", "Status": "Sent"}},
+ {"tool": "salesforce_contact_add_to_campaign", "args": {"CampaignId": "701xx000001EXE1", "ContactId": "003xx000004DIR10", "Status": "Sent"}}
+]

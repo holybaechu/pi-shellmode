@@ -1,0 +1,7 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_qual_workflow", "worksheet_id": "ws_qual_workflow"}},
+ {"tool": "salesforce_find_records", "args": {"object": "Lead", "searchField": "last_name", "searchValue": "Johnson"}},
+ {"tool": "salesforce_find_records", "args": {"object": "Account", "searchField": "account_name", "searchValue": "Big Enterprise Inc"}},
+ {"tool": "salesforce_query", "args": {"object_type": "Opportunity", "where_clause": "account_id = '001xx000003BEI1'"}},
+ {"tool": "salesforce_task_create", "args": {"subject": "Executive Engagement: Marcus Johnson", "status": "Not Started", "priority": "High", "contact_id": "00Qxx000001MJH1", "description": "Lead Marcus Johnson passed all five qualification levels. Account: Big Enterprise Inc. Opportunity: Big Enterprise - Platform Deal, stage Negotiation, value $150,000."}}
+]

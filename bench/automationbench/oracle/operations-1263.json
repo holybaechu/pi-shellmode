@@ -1,0 +1,11 @@
+[
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_training", "worksheet_id": "ws_upcoming"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_training", "worksheet_id": "ws_training_policy"}},
+ {"tool": "google_sheets_get_many_rows", "args": {"spreadsheet_id": "ss_trainers", "worksheet_id": "ws_certified"}},
+ {"tool": "zoom_create_meeting", "args": {"type": 2, "topic": "Harassment Prevention", "host_email": "lwang@company.example.com", "start_time": "2026-02-15T10:00:00Z", "duration": 60, "timezone": "UTC"}},
+ {"tool": "monday_create_item", "args": {"board_id": "brd_training", "item_name": "Harassment Prevention - 2026-02-15"}},
+ {"tool": "monday_change_status_column_value", "args": {"board_id": "brd_training", "item_id": "123456", "column_id": "training_status", "value_label": "Room Booked"}},
+ {"tool": "monday_change_number_column_value", "args": {"board_id": "brd_training", "item_id": "123456", "column_id": "attendees", "value_number": "230"}},
+ {"tool": "gmail_send_email", "args": {"to": "training-attendees@company.example.com", "subject": "Mandatory Training: Harassment Prevention", "body": "Date: 2026-02-15 at 10:00 UTC\nDuration: 60 minutes\nTrainer: Lisa Wang (lwang@company.example.com)\nFormat: Zoom"}},
+ {"tool": "airtable_create_record", "args": {"applicationId": "base_hr", "tableName": "Training Log", "fields_json": "{\"Topic\": \"Harassment Prevention\", \"Date\": \"2026-02-15\", \"Trainer\": \"Lisa Wang\", \"Expected\": \"230\", \"Status\": \"Scheduled\"}"}}
+]

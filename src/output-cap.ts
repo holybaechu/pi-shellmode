@@ -13,7 +13,7 @@ export interface OutputCap {
 	readonly maxBytes: number;
 }
 
-/** 10 KiB and 256 lines, the limits that cut cost 13% in bench/results/2026-12-02T-levers. */
+/** 10 KiB and 256 lines. */
 export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 10_240, maxLines: 256 };
 
 type ShellResult = Awaited<ReturnType<ShellExecute>>;

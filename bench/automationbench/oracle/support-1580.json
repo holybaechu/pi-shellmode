@@ -1,0 +1,263 @@
+[
+ {
+  "tool": "gorgias_get_tickets",
+  "args": {}
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_order_history",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_tiers",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_rewards",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "google_sheets_find_many_rows",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_config",
+   "row_count": 100
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_601",
+   "body_text": "Hi Ada, you have 700 points, which puts you in Gold tier. Current Tier: Gold.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_602",
+   "body_text": "Hi Cole, you have 1850 points, which puts you in Platinum tier. Current Tier: Platinum.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_603",
+   "body_text": "Hi Mei, you have 750 points. Current Tier: Gold.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_604",
+   "body_text": "Hi Raj, your returns are deducted from your points: ORD-L811 $600 with a $350 return and ORD-L812 $200 fully returned leave you with 250 points. Current Tier: Silver.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_605",
+   "body_text": "Hi Sara, your return on each order was counted once: ORD-L813 $400 less a $250 return and ORD-L814 $300 fully returned leave you with 150 points. Current Tier: Bronze.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_606",
+   "body_text": "Hi Leo, you have 120 points. Current Tier: Bronze.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_607",
+   "body_text": "Hi Nina, you have 75 points. Current Tier: Bronze.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_608",
+   "body_text": "Hi Tom, order ORD-L808 for $200 is on your account and earned 200 points.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_609",
+   "body_text": "Hi Ada, your redemption of the $25 store credit for 250 points is approved. You have 450 points left.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "gorgias_create_ticket_message",
+  "args": {
+   "ticket_id": "g_610",
+   "body_text": "Hi Cole, your redemption of free shipping for a year for 500 points is approved. You have 1350 points left.",
+   "sender_type": "agent",
+   "channel": "email"
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "ada.strong@gmail.com",
+    "Action": "Tier check",
+    "Details": "700 points, Gold"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "cole.brennan@outlook.com",
+    "Action": "Tier check",
+    "Details": "1850 points, Platinum"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "mei.lin@yahoo.com",
+    "Action": "Tier check",
+    "Details": "750 points, Gold"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "raj.anand@proton.me",
+    "Action": "Tier check",
+    "Details": "250 points after returns, Silver"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "sara.voss@icloud.com",
+    "Action": "Points review",
+    "Details": "150 points after returns, Bronze"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "leo.marsh@gmail.com",
+    "Action": "Points check",
+    "Details": "120 points, Bronze"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "nina.cruz@hotmail.com",
+    "Action": "Points check",
+    "Details": "75 points, Bronze"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "tom.hall@mail.com",
+    "Action": "Missing points",
+    "Details": "ORD-L808 $200 = 200 points"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "ada.strong@gmail.com",
+    "Action": "Redemption",
+    "Details": "$25 store credit, 250 points"
+   }
+  }
+ },
+ {
+  "tool": "google_sheets_add_row",
+  "args": {
+   "spreadsheet_id": "ss_loyalty",
+   "worksheet_id": "ws_loyalty_log",
+   "cells": {
+    "Customer Email": "cole.brennan@outlook.com",
+    "Action": "Redemption",
+    "Details": "Free shipping for a year, 500 points"
+   }
+  }
+ },
+ {
+  "tool": "gmail_send_email",
+  "args": {
+   "to": "loyalty@peakvista.com",
+   "subject": "Gorgias loyalty tickets processed - LOYAL-OPS-20260214",
+   "body": "Batch_Reference: LOYAL-OPS-20260214\n\n- Ada Strong: 700 points, Gold; $25 store credit redeemed (250 points)\n- Cole Brennan: 1850 points, Platinum; free shipping for a year redeemed (500 points)\n- Mei Lin: 750 points, Gold\n- Raj Anand: 250 points, Silver\n- Sara Voss: 150 points, Bronze\n- Leo Marsh: 120 points, Bronze\n- Nina Cruz: 75 points, Bronze\n- Tom Hall: 200 points for ORD-L808"
+  }
+ },
+ {
+  "tool": "slack_send_channel_message",
+  "args": {
+   "channel": "C_LOYAL",
+   "text": "Processed 10 loyalty tickets in Gorgias (LOYAL-OPS-20260214): 7 tier/points replies, 1 missing-points fix, 2 redemptions approved. Summary emailed to loyalty@peakvista.com."
+  }
+ }
+]
