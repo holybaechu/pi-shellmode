@@ -9,9 +9,22 @@ npm test            # unit tests, and sessions with a faux model in bash, PowerS
 
 To use your checkout as an installed package, run `pi install ./path/to/pi-shellmode`.
 
-The PowerShell tests run on Windows only. Linux and macOS have no test runs yet, so a report from either is welcome.
+The PowerShell tests run on Windows only. CI runs the suite on Windows and Linux. macOS has no test runs yet, so a report from it is welcome.
 
 To check a change against real models, see [the benchmark](bench/README.md).
+
+## Commits and branches
+
+Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, where the scope is optional.
+
+```text
+feat: add a timeout flag to the tool command
+fix(bench): stop the watchdog after the last run
+```
+
+Name branches `type/short-description` with the same types, such as `feat/tool-timeout` or `fix/watchdog-exit`.
+
+Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
 
 ## Release
 
