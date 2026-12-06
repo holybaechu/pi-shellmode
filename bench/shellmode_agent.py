@@ -60,6 +60,11 @@ def read_token(path: Path | None = None) -> str:
     return token
 
 
+def check_token(path: Path) -> None:
+    """Raise TokenError unless the file holds a subscription token."""
+    read_token(path)
+
+
 class ShellmodeOptions(PiOptions):
     shellmode: str = Field(description="Git ref of the baseline, or 'worktree'.")
     package: str = Field(description="Host path of the extension tar built by pack.py.")

@@ -203,10 +203,10 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
 
 
 def token_file(args: argparse.Namespace) -> Path:
-    from shellmode_agent import read_token, token_path
+    from shellmode_agent import check_token, token_path
 
     path = Path(args.token_file).expanduser() if args.token_file else token_path()
-    read_token(path)
+    check_token(path)
     return path.resolve()
 
 
