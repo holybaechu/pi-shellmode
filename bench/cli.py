@@ -16,6 +16,7 @@ from pathlib import Path
 import harbor_io
 import suite
 from pack import WORKTREE
+from runs import Arm
 from suite import BENCH, Task
 
 JOBS = BENCH / "jobs"
@@ -274,6 +275,10 @@ def calibrate(args: argparse.Namespace) -> int:
     return start(exp, plan)
 
 
+def arm_order(index: int, rep: int) -> tuple[Arm, Arm]:
+    return ("baseline", "candidate") if (index + rep) % 2 else ("candidate", "baseline")
+
+
 def ab(args: argparse.Namespace) -> int:
     frozen = harbor_io.read_json(FROZEN)
     if not frozen:
@@ -299,10 +304,9 @@ def ab(args: argparse.Namespace) -> int:
     runs = []
     for rep in range(1, args.reps + 1):
         for index, entry in enumerate(picked):
-            arms = ("baseline", "candidate") if (index + rep) % 2 else ("candidate", "baseline")
             runs += [{"key": {"task": f"{entry['source']}:{entry['task']}", "arm": arm, "rep": rep,
                               "model": args.model}, "source": entry["source"], "name": entry["task"],
-                      "split": entry["split"]} for arm in arms]
+                      "split": entry["split"]} for arm in arm_order(index, rep)]
     if not confirm(runs, args.n, args.yes):
         return 0
     path = token_file(args)
