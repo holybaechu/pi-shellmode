@@ -28,7 +28,7 @@ MODELS = ("claude-sonnet-5-5", "claude-opus-5-5")
 JUDGE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 DRY_TASKS = ["swe-rebench:teng-lin__notebooklm-py-826", "shellbench:79115d-make-text-note",
              "automationbench:finance-4060", "terminal-bench:cad-model"]
-EST_MIN = {"swe-rebench": 15, "shellbench": 12, "automationbench": 6, "terminal-bench": 40}
+EST_WALL_MIN_PER_RUN = {"swe-rebench": 15, "shellbench": 12, "automationbench": 6, "terminal-bench": 40}
 
 
 def stamp() -> str:
@@ -211,9 +211,9 @@ def token_file(args: argparse.Namespace) -> Path:
 
 
 def estimate(runs_by_source: dict[str, int], concurrent: int) -> str:
-    minutes = sum(EST_MIN.get(source, 15) * n for source, n in runs_by_source.items()) / concurrent
+    minutes = sum(EST_WALL_MIN_PER_RUN.get(source, 15) * n for source, n in runs_by_source.items()) / concurrent
     return f"about {minutes / 60:.1f} h at -n {concurrent} (rough: " + ", ".join(
-        f"{n} {source} x ~{EST_MIN.get(source, 15)} min" for source, n in runs_by_source.items()) + ")"
+        f"{n} {source} x ~{EST_WALL_MIN_PER_RUN.get(source, 15)} min" for source, n in runs_by_source.items()) + ")"
 
 
 def start(exp: Path, plan: dict) -> int:
