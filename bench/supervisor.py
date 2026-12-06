@@ -223,7 +223,7 @@ class Supervisor:
                 kill_tree(child["pid"])
         job_dirs = {Path(child["job_dir"]) for child in running.values()}
         for key, attempts in self.ledger().items():
-            if attempts[-1].status is None:
+            if attempts[-1].status is Status.INCOMPLETE:
                 job_dirs.add(self.exp / "attempts" / key.slug / str(attempts[-1].n))
         for job_dir in sorted(job_dirs):
             remove_containers(job_dir / "job")

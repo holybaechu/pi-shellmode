@@ -223,11 +223,11 @@ def test_backoff_doubles_from_five_minutes_and_caps_at_45():
 KEYS = [RunKey(f"shellbench:t{i}", arm, 1, "claude-sonnet-5-5") for i in range(1, 4) for arm in ("baseline", "candidate")]
 
 
-def ledger(*attempts: tuple[RunKey, int, Status | None]) -> dict:
+def ledger(*attempts: tuple[RunKey, int, Status]) -> dict:
     lines = []
     for key, n, status in attempts:
         lines.append(start_line(key, n, NOW))
-        if status is not None:
+        if status is not Status.INCOMPLETE:
             lines.append(end_line(key, n, NOW, Verdict(status, "x"), None))
     return fold(lines)
 
@@ -238,7 +238,7 @@ def test_resume_skips_finished_runs_and_reruns_the_rest_in_plan_order():
         (solved, 1, Status.SOLVED),
         (unsolved, 1, Status.ERRORED), (unsolved, 2, Status.UNSOLVED),
         (errored, 1, Status.ERRORED), (errored, 2, Status.ERRORED),
-        (cut_off, 1, None),
+        (cut_off, 1, Status.INCOMPLETE),
         *[(limited, n, Status.LIMITED) for n in range(1, 6)],
     )
     assert pending(KEYS, state) == [errored, cut_off, limited, fresh]
@@ -248,7 +248,7 @@ def test_resume_skips_finished_runs_and_reruns_the_rest_in_plan_order():
 def test_a_run_is_given_up_after_three_errors_but_limits_never_use_the_budget():
     key = KEYS[0]
     state = ledger((key, 1, Status.ERRORED), (key, 2, Status.LIMITED), (key, 3, Status.FATAL),
-                   (key, 4, Status.ERRORED), (key, 5, None), (key, 6, Status.ERRORED))
+                   (key, 4, Status.ERRORED), (key, 5, Status.INCOMPLETE), (key, 6, Status.ERRORED))
     assert pending([key], state) == []
     assert given_up([key], state) == [key]
 

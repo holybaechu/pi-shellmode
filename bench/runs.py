@@ -19,6 +19,7 @@ class Status(StrEnum):
     LIMITED = "limited"
     ERRORED = "errored"
     FATAL = "fatal"
+    INCOMPLETE = "incomplete"  # no end line: still running, or cut off. No verdict has it.
 
 
 FINAL = {Status.SOLVED, Status.UNSOLVED}
@@ -200,7 +201,7 @@ def evidence(trial_dir: Path, killed: str | None = None) -> Evidence:
 class Attempt:
     key: RunKey
     n: int
-    status: Status | None = None
+    status: Status = Status.INCOMPLETE
     reason: str = ""
     trial_dir: str | None = None
     reset_at: float | None = None

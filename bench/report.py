@@ -19,7 +19,7 @@ def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
     key = RunKey(**run["key"])
     rec = {"task": run["name"], "source": run["source"], "split": run.get("split"), "arm": key.arm,
            "rep": key.rep, "model": key.model, "attempts": n_attempts,
-           "status": attempt.status.value if attempt and attempt.status else "incomplete",
+           "status": (attempt.status if attempt else Status.INCOMPLETE).value,
            "error": None if attempt and attempt.status in runs.FINAL else (attempt.reason if attempt else "never ran")}
     trial = Path(attempt.trial_dir) if attempt and attempt.trial_dir else None
     result = harbor_io.read_json(trial / "result.json") if trial else None
