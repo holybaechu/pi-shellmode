@@ -80,7 +80,7 @@ def task_dir(task: Task, digest: str | None = None) -> Path | None:
     """
     if task.local_dir is not None:
         return task.local_dir
-    versions = HARBOR_TASK_PACKAGES / suite.registry_name(task)[2]
+    versions = HARBOR_TASK_PACKAGES / suite.registry_name(task).task_name
     if digest is not None:
         directory = versions / digest.removeprefix("sha256:")
         return directory if (directory / "task.toml").is_file() else None

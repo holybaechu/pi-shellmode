@@ -4,6 +4,7 @@ import random
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 BENCH = Path(__file__).resolve().parent
 CACHE = BENCH / "cache"
@@ -76,10 +77,16 @@ def candidates(source: str, config: dict | None = None) -> list[Task]:
     return [Task(source, name) for name in section["candidates"]]
 
 
-def registry_name(task: Task, config: dict | None = None) -> tuple[str, str, str]:
+class RegistryName(NamedTuple):
+    dataset: str
+    ref: str
+    task_name: str
+
+
+def registry_name(task: Task, config: dict | None = None) -> RegistryName:
     section = (config or load())["sources"][task.source]
     org = section["dataset"].split("/", 1)[0]
-    return section["dataset"], section["ref"], f"{org}/{task.name}"
+    return RegistryName(section["dataset"], section["ref"], f"{org}/{task.name}")
 
 
 def harbor_target(task: Task, config: dict | None = None) -> dict:
