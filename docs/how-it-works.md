@@ -24,7 +24,7 @@ Shellmode overrides each shell tool Pi has active: `bash`, and `powershell` on W
 
 Shellmode also tells Pi which tools a command names, as codemode does. So a tool that registers late, such as one from an MCP server that is still connecting, is ready before the command runs.
 
-Pi's MCP extension registers its tools as `deferred`, so no request declares them. The shell's description gives each namespace of deferred tools one line, and `tool --list` lists the tools. Requests leave out `tool_search` and `codemode`, which `tool` replaces, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to point at `tool --list`. The session file keeps Pi's text.
+Pi's MCP extension registers its tools as `deferred`, so no request declares them. The shell's description gives each namespace of deferred tools one line, and `tool --list` lists the tools. Requests leave out `tool_search` and `codemode`, which `tool` replaces, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to name `tool --list` and the `tool <name> --key value` form instead. The session file keeps Pi's text.
 
 ## Output cap
 

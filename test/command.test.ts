@@ -359,7 +359,7 @@ describe("rewriteServersSection", () => {
 		assert.equal(
 			rewriteServersSection(section),
 			[
-				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command, and `tool --list` finds them.",
+				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command: `tool --list` lists them with their flags, `tool <name> --key value` runs one, and `tool <name> --help` describes it.",
 				"- mcp__ci: CI runs",
 				"- mcp__docs: Product docs",
 			].join("\n"),
@@ -369,7 +369,7 @@ describe("rewriteServersSection", () => {
 	test("finds the servers past the section's limit with tool --list", () => {
 		const servers = Array.from({ length: 200 }, (_, index) => server(`server_${index}`, "deferred"));
 		const lines = rewriteServersSection(renderServersSection(servers) ?? "").split("\n");
-		assert.match(lines[0]!, /`tool --list` finds them\.$/);
+		assert.match(lines[0]!, /`tool <name> --help` describes it\.$/);
 		assert.match(lines.at(-1)!, /^- … \d+ more servers; find their tools with `tool --list`$/);
 		assert.ok(lines.slice(1, -1).every((line) => /^- mcp__server_\d+$/.test(line)), lines.join("\n"));
 	});

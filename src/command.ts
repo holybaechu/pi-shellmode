@@ -142,7 +142,7 @@ const PI_REACH = /(?: Call the tools of `codemode` servers from codemode scripts
  */
 export function rewriteServersSection(section: string): string {
 	return section
-		.replace(PI_REACH, " Their tools run through the shell's `tool` command, and `tool --list` finds them.")
+		.replace(PI_REACH, " Their tools run through the shell's `tool` command: `tool --list` lists them with their flags, `tool <name> --key value` runs one, and `tool <name> --help` describes it.")
 		.replace(/^(- \S+) \((?:codemode|tool_search)\)/gm, "$1")
 		.replace(/^(- … \d+ more servers?; find their tools with) searchTools\(\)$/m, "$1 `tool --list`");
 }

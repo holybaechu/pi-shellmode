@@ -61,7 +61,7 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			const { system } = await testSession.bash("true");
 			assert.equal(
 				/<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(system)?.[1],
-				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command, and `tool --list` finds them.\n- mcp__demo: Echoes text back",
+				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command: `tool --list` lists them with their flags, `tool <name> --key value` runs one, and `tool <name> --help` describes it.\n- mcp__demo: Echoes text back",
 			);
 		});
 
