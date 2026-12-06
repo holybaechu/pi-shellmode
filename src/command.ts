@@ -98,7 +98,7 @@ const USAGE = `Usage:
 
 /**
  * The shell's description followed by its Shellmode section, or `base` alone when `tool` has nothing to call.
- * `declared` names the tools whose declarations the model also sees, so the section can point at them directly.
+ * `declared` names the tools whose declarations the model also sees, so the section does not repeat their guidelines.
  * `guidelines` holds the tools' `promptGuidelines`, by name. The system prompt leaves them out for undeclared tools, so the
  * section shows those under the tool's line. Each of `groups` gets one line after the tools, and `tool --list` lists its
  * tools.

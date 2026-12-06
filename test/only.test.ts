@@ -81,6 +81,11 @@ describe("declare", () => {
 		assert.equal(isError, false, output);
 		assert.equal(await readFile(join(testSession.cwd, "notes.txt"), "utf8"), "omega\n");
 	});
+
+	test("a declared edit is still no tool command", async () => {
+		const { output } = await testSession.bash('tool edit --path notes.txt\necho "exit=$?"');
+		assert.equal(output, 'unknown tool "edit". Run tool --list\nexit=2\n');
+	});
 });
 
 /**
@@ -260,6 +265,12 @@ describe("guidelines of the tools the section lists", () => {
 		assert.match(description, /\nTools:\n- lookup_ticket --id <int>: .*\n {2}- .*\n- lookup_user --id <int>: Look up a user\.$/);
 		// No edit guidance, no search/replace markers, and none of Pi's edit guidelines.
 		assert.doesNotMatch(description, /\b(edit|write)\b|<{7}|>{7}/);
+	});
+
+	test("a declared extension tool stays callable through tool", async () => {
+		const { output, isError } = await testSession.bash("tool lookup_user --id 7");
+		assert.equal(isError, false, output);
+		assert.equal(output.trim(), "lookup_user 7");
 	});
 
 	test("a declared tool's guidelines stay in the system prompt and are not repeated in the section", async () => {

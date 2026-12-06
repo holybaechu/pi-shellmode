@@ -57,12 +57,14 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			assert.match(declared.get("bash")?.description ?? "", /\nMore tools, by namespace\. .*\n- mcp__demo \(2 tools\): Echoes text back$/);
 		});
 
-		test("the mcp_servers section the model receives points at tool", async () => {
+		test("the mcp_servers section the model receives points at tool, from the first request on", async () => {
 			const { system } = await testSession.bash("true");
-			assert.equal(
-				/<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(system)?.[1],
-				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command: `tool --list` lists them with their flags, `tool <name> --key value` runs one, and `tool <name> --help` describes it.\n- mcp__demo: Echoes text back",
-			);
+			for (const prompt of [first.system, system]) {
+				assert.equal(
+					/<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(prompt)?.[1],
+					"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command: `tool --list` lists them with their flags, `tool <name> --key value` runs one, and `tool <name> --help` describes it.\n- mcp__demo: Echoes text back",
+				);
+			}
 		});
 
 		test("a grep of tool --list finds the server's tools with their flags", async () => {
