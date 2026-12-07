@@ -73,7 +73,7 @@ const MCP_SERVER = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.met
  * Registers test/fixtures/mcp-server.mjs as the MCP server `name`, described as "Echoes text back". It connects `delayMs`
  * after it starts.
  */
-export function mcpServer(name: string, exposure: "codemode" | "deferred", delayMs = 0) {
+export function mcpServer(name: string, exposure: "codemode" | "deferred" | "direct", delayMs = 0) {
 	return (pi: ExtensionAPI) =>
 		pi.registerMcpServer(name, { command: process.execPath, args: [MCP_SERVER, String(delayMs)], exposure, description: "Echoes text back" });
 }

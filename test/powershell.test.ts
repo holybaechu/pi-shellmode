@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { createCodemodeExtension, type ExtensionAPI, getPowerShellConfig } from "@earendil-works/pi-coding-agent";
+import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI, getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { createShellmodeExtension } from "../src/index.ts";
 import { mcpExtension, mcpServer, openSession, probeTool, type ShellResult, type TestSession } from "./session.ts";
 
@@ -272,6 +272,49 @@ for (const edition of EDITIONS) {
 		});
 	});
 }
+
+describe("MCP servers' commands in PowerShell", { skip: !WINDOWS && "the powershell tool is Windows only" }, () => {
+	let logDir: string;
+
+	before(async () => {
+		logDir = await mkdtemp(join(tmpdir(), "shellmode-mcp-"));
+	});
+
+	after(async () => {
+		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("a server named Tool does not shadow tool", async () => {
+		const testSession = await openSession({
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("Tool", "deferred"), mcpExtension(join(logDir, "tool.log"))],
+			tools: ["+powershell", "-bash"],
+		});
+		try {
+			await testSession.session.bindExtensions({});
+			const { output, isError } = await testSession.run("powershell", "tool --list");
+			assert.equal(isError, false, output);
+			assert.equal(output.trim(), "mcp-Tool: 2 tools. mcp-Tool --list lists them");
+		} finally {
+			await testSession.dispose();
+		}
+	});
+
+	test("a bash that Pi cannot find leaves them working in PowerShell", async () => {
+		const testSession = await openSession({
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("demo", "deferred"), mcpExtension(join(logDir, "demo.log"))],
+			tools: ["+powershell"],
+			shellPath: join(logDir, "no-such-bash.exe"),
+		});
+		try {
+			await testSession.session.bindExtensions({});
+			const { output, isError } = await testSession.run("powershell", "demo upper --text hi");
+			assert.equal(isError, false, output);
+			assert.equal(output.trim(), "HI");
+		} finally {
+			await testSession.dispose();
+		}
+	});
+});
 
 describe("bash and powershell both selected", { skip: !WINDOWS && "the powershell tool is Windows only" }, () => {
 	let testSession: TestSession;

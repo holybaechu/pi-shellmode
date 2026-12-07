@@ -108,3 +108,22 @@ test("tool output piped into a reader that stops early ends quietly", { timeout:
 		await bridge.close();
 	}
 });
+
+test("a command whose call the bridge rejects names itself", { timeout: 10_000 }, async () => {
+	const { bridge } = await bridgeWith(async () => OK);
+	try {
+		const child = spawn(process.execPath, [DISPATCHER, "zapier", "--list"], {
+			env: { ...process.env, [ENV.socket]: bridge.endpoint, [ENV.token]: "not the token" },
+			stdio: ["ignore", "ignore", "pipe"],
+		});
+		let stderr = "";
+		child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+			stderr += chunk;
+		});
+		const code = await new Promise((resolve) => child.on("close", resolve));
+		assert.equal(stderr, "zapier: Shellmode bridge rejected the call\n");
+		assert.equal(code, EXIT.unavailable);
+	} finally {
+		await bridge.close();
+	}
+});

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
 import { mcpExtension, mcpServer, openSession, type ShellResult, type TestSession } from "./session.ts";
 
@@ -150,11 +151,13 @@ describe("MCP servers named like commands the shell has", () => {
 	const { PATH } = process.env;
 
 	before(async () => {
-		// `test` is a bash builtin, and `shadowed` a program on PATH.
+		// `test` is a bash builtin, and `shadowed` and `mcp-shadowed` programs on PATH.
 		dir = await mkdtemp(join(tmpdir(), "shellmode-shadowed-"));
 		await mkdir(join(dir, "bin"));
-		await writeFile(join(dir, "bin", "shadowed"), "#!/bin/sh\necho the program\n");
-		await chmod(join(dir, "bin", "shadowed"), 0o755);
+		for (const program of ["shadowed", "mcp-shadowed"]) {
+			await writeFile(join(dir, "bin", program), `#!/bin/sh\necho the ${program} program\n`);
+			await chmod(join(dir, "bin", program), 0o755);
+		}
 		process.env.PATH = [join(dir, "bin"), PATH].join(delimiter);
 		testSession = await openSession({
 			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("test", "deferred"), mcpServer("shadowed", "deferred"), mcpExtension(join(dir, "mcp.log"))],
@@ -168,12 +171,126 @@ describe("MCP servers named like commands the shell has", () => {
 		await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 	});
 
-	test("take their namespace's name with __ turned into -, and the shell's own commands still run", async () => {
-		const { output, isError, system } = await testSession.bash("mcp-test upper --text a && mcp-shadowed upper --text b && test 1 = 1 && shadowed");
+	test("take their namespace's name with __ turned into -, numbered when the shell has that too, and the shell's own commands still run", async () => {
+		const { output, isError, system } = await testSession.bash("mcp-test upper --text a && mcp-shadowed-2 upper --text b && test 1 = 1 && shadowed && mcp-shadowed");
 		assert.equal(isError, false, output);
-		assert.equal(output, "A\nB\nthe program\n");
-		assert.equal(serversSection(system), `${SECTION_INTRO}\n- mcp-shadowed: Echoes text back\n- mcp-test: Echoes text back`);
+		assert.equal(output, "A\nB\nthe shadowed program\nthe mcp-shadowed program\n");
+		assert.equal(serversSection(system), `${SECTION_INTRO}\n- mcp-shadowed-2: Echoes text back\n- mcp-test: Echoes text back`);
 		const list = await testSession.bash("tool --list");
-		assert.deepEqual(list.output.trim().split("\n").sort(), ["mcp-shadowed: 2 tools. mcp-shadowed --list lists them", "mcp-test: 2 tools. mcp-test --list lists them"]);
+		assert.deepEqual(list.output.trim().split("\n").sort(), ["mcp-shadowed-2: 2 tools. mcp-shadowed-2 --list lists them", "mcp-test: 2 tools. mcp-test --list lists them"]);
+	});
+});
+
+describe("an MCP server at direct exposure", () => {
+	let testSession: TestSession;
+	let logDir: string;
+
+	before(async () => {
+		logDir = await mkdtemp(join(tmpdir(), "shellmode-direct-"));
+		// The first prompt waits for it, and it connects while that prompt starts.
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension(), mcpServer("demo", "direct", 300), mcpExtension(join(logDir, "mcp.log"))] });
+		await testSession.session.bindExtensions({});
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("the first request's bash description gives the server's command one line, and does not declare its tools", async () => {
+		const { output, isError, declared } = await testSession.bash("demo upper --text hi");
+		assert.equal(isError, false, output);
+		assert.equal(output, "HI\n");
+		assert.deepEqual([...declared.keys()], ["bash"]);
+		assert.match(declared.get("bash")?.description ?? "", /\nCommands:\n- demo \(2 tools\): Echoes text back$/);
+	});
+});
+
+describe("a server's command typed in another case", { skip: !["win32", "darwin"].includes(process.platform) && "file names here tell case apart" }, () => {
+	let testSession: TestSession;
+	let logDir: string;
+
+	before(async () => {
+		logDir = await mkdtemp(join(tmpdir(), "shellmode-case-"));
+		testSession = await openSession({
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("demo", "deferred", 500), mcpExtension(join(logDir, "mcp.log"))],
+		});
+		await testSession.session.bindExtensions({});
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("runs the server's tools, and its first call waits for the server to connect", async () => {
+		const { output, isError } = await testSession.bash("Demo upper --text hi");
+		assert.equal(isError, false, output);
+		assert.equal(output, "HI\n");
+	});
+});
+
+/** Tools of two namespaces: `_internal`, which is no command name, and `docs`, in which two tools are named `search`. */
+function namespacedTools(pi: ExtensionAPI) {
+	const internal = { name: "_internal", description: "Internal tools" };
+	const docs = { name: "docs", description: "Searches the docs" };
+	const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
+	pi.registerTool({
+		name: "_internal__probe",
+		label: "probe",
+		namespace: internal,
+		description: "Echo n.",
+		promptGuidelines: ["Pass n as a whole number."],
+		parameters: Type.Object({ n: Type.Integer() }),
+		execute: async (_id, { n }) => reply(`probe: ${n}`),
+	});
+	pi.registerTool({
+		name: "docs__search",
+		label: "search",
+		namespace: docs,
+		description: "Search by query.",
+		parameters: Type.Object({ q: Type.String() }),
+		execute: async (_id, { q }) => reply(`docs__search: ${q}`),
+	});
+	pi.registerTool({
+		name: "search",
+		label: "search",
+		namespace: docs,
+		description: "Search by number.",
+		parameters: Type.Object({ n: Type.Integer() }),
+		execute: async (_id, { n }) => reply(`search: ${n}`),
+	});
+}
+
+describe("namespaces of extension tools", () => {
+	let testSession: TestSession;
+
+	before(async () => {
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools] });
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+	});
+
+	test("a namespace whose name is no command name gets a command, and a hidden tool's guidelines show in its --help", async () => {
+		const { output, isError, declared } = await testSession.bash("internal probe --n 1");
+		assert.equal(isError, false, output);
+		assert.equal(output, "probe: 1\n");
+		assert.deepEqual([...declared.keys()], ["bash"]);
+		assert.match(declared.get("bash")?.description ?? "", /\nCommands:\n- internal \(1 tool\): Internal tools\n- docs \(2 tools\): Searches the docs$/);
+		const help = await testSession.bash("internal probe --help");
+		assert.equal(
+			help.output,
+			"Echo n.\n- Pass n as a whole number.\n\nUsage: internal [--json] probe [flags]\nFlags:\n  --n <integer> (required)\nOr pass every argument as one JSON object on stdin: `internal probe - <<'EOF'`\n",
+		);
+	});
+
+	test("two tools that share a name in their namespace keep their full names, and each runs itself", async () => {
+		const list = await testSession.bash("docs --list");
+		assert.equal(list.output, "docs__search --q <str>: Search by query.\nsearch --n <int>: Search by number.\n");
+		const { output, isError } = await testSession.bash("docs docs__search --q x && docs search --n 2");
+		assert.equal(isError, false, output);
+		assert.equal(output, "docs__search: x\nsearch: 2\n");
 	});
 });
