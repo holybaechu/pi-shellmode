@@ -433,6 +433,12 @@ describe("a namespace's command", () => {
 		assert.equal((await run(["--list"])).stdout, "upload --path <str> --content <str>: Upload a file.\n");
 	});
 
+	test("lists each tool's guidelines under its line", async () => {
+		const guided = namespaceScope({ command: "zapier", namespace: "mcp__zapier", tools: [{ leaf: "upload", tool: { ...upload, name: "mcp__zapier__upload" } }] }, () => ["Use absolute paths.", " "]);
+		const reply = await runCommand(parseCommand(["--list"], undefined, guided), guided, async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX);
+		assert.equal(reply.stdout, "upload --path <str> --content <str>: Upload a file.\n  - Use absolute paths.\n");
+	});
+
 	test("gets one line in tool --list, after tool's own tools", async () => {
 		const tool = splitTools([upload, { ...upload, name: "mcp__zapier__upload" }, { ...probe, name: "mcp__zapier__probe" }, { ...probe, name: "mcp__ci__probe" }], (name) => /^mcp__[a-z]+/.exec(name)?.[0], new Map([["mcp__zapier", "zapier"], ["mcp__ci", "ci"], ["mcp__wiki", "wiki"]]));
 		const reply = await runCommand(parseCommand(["--list"], undefined, tool), tool, async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX);

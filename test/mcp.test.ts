@@ -309,12 +309,14 @@ describe("namespaces of extension tools", () => {
 		await testSession?.dispose();
 	});
 
-	test("a namespace whose name is no command name gets a command, and a hidden tool's guidelines show in its --help", async () => {
+	test("a namespace whose name is no command name gets a command, and a hidden tool's guidelines show in its --list and --help", async () => {
 		const { output, isError, declared } = await testSession.bash("internal probe --n 1");
 		assert.equal(isError, false, output);
 		assert.equal(output, "probe: 1\n");
 		assert.deepEqual([...declared.keys()], ["bash"]);
 		assert.match(declared.get("bash")?.description ?? "", /\nCommands:\n- internal \(1 tool\): Internal tools\n- docs \(2 tools\): Searches the docs$/);
+		const list = await testSession.bash("internal --list");
+		assert.equal(list.output, "probe --n <int>: Echo n.\n  - Pass n as a whole number.\n");
 		const help = await testSession.bash("internal probe --help");
 		assert.equal(
 			help.output,

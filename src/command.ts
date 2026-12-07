@@ -216,8 +216,7 @@ export function describeShell(
 		...(own ? ["Tools:"] : []),
 		...tools.flatMap((tool) => [
 			`- ${toolLine(tool)}`,
-			...(declared.includes(tool.name) ? [] : (guidelines.get(tool.name) ?? []))
-				.flatMap((guideline) => (guideline.trim() ? [`  - ${guideline.trim()}`] : [])),
+			...(declared.includes(tool.name) ? [] : items(guidelines.get(tool.name) ?? [], "  ")),
 		]),
 		...(groups.length === 0
 			? []
@@ -428,10 +427,10 @@ function parseValue(kind: FlagKind, raw: string): { value: unknown } | { error: 
 	}
 }
 
-/** The scope's tools, then each namespace command that has tools. */
+/** The scope's tools, each with its guidelines, then each namespace command that has tools. */
 function formatList({ tools, commands }: CommandScope): string {
 	return [
-		...tools.map(toolLine),
+		...tools.flatMap((tool) => [toolLine(tool), ...items(tool.guidelines ?? [], "  ")]),
 		...commands.flatMap(({ command, tools: { length } }) =>
 			length === 0 ? [] : [`${command}: ${length} tool${length === 1 ? "" : "s"}. ${command} --list lists ${length === 1 ? "it" : "them"}`],
 		),
@@ -452,12 +451,17 @@ function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): st
 	});
 	return [
 		tool.description.trim(),
-		...(tool.guidelines ?? []).flatMap((guideline) => (guideline.trim() ? [`- ${guideline.trim()}`] : [])),
+		...items(tool.guidelines ?? []),
 		"",
 		`Usage: ${command} [--json] ${tool.name}${flags.length > 0 ? " [flags]" : ""}`,
 		...(flags.length > 0 ? ["Flags:", ...flags] : []),
 		`Or pass every argument as one JSON object on stdin: ${syntax.stdin(`${command} ${tool.name} -`)}`,
 	].join("\n");
+}
+
+/** `guidelines` as list items after `indent`, leaving out the blank ones. */
+function items(guidelines: readonly string[], indent = ""): string[] {
+	return guidelines.flatMap((guideline) => (guideline.trim() ? [`${indent}- ${guideline.trim()}`] : []));
 }
 
 function firstLine(text: string): string {
