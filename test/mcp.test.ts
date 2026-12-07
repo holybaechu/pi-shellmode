@@ -1,9 +1,11 @@
 // Pi's MCP extension with real stdio servers: each server is a shell command, such as `demo upper --text hi`.
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import childProcess from "node:child_process";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
@@ -15,6 +17,22 @@ const SECTION_INTRO =
 /** The `mcp_servers` section of a request's system prompt. */
 function serversSection(system: string): string | undefined {
 	return /<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(system)?.[1];
+}
+
+/** Watches every way Node starts a process, until `restore`. */
+function watchProcesses() {
+	const starts = (["spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "fork"] as const).map((method) => mock.method(childProcess, method));
+	syncBuiltinESMExports();
+	return {
+		/** How many processes started. */
+		started: () => starts.reduce((sum, start) => sum + start.mock.callCount(), 0),
+		/** How many of them ran `file`. */
+		ran: (file: string) => starts.reduce((sum, start) => sum + start.mock.calls.filter(({ arguments: [started] }) => started === file).length, 0),
+		restore() {
+			for (const start of starts) start.mock.restore();
+			syncBuiltinESMExports();
+		},
+	};
 }
 
 for (const exposure of ["deferred", "codemode"] as const) {
@@ -324,15 +342,20 @@ describe("namespaces of extension tools", () => {
 		);
 	});
 
-	test("a namespace without a command keeps its tools declared, when the shells cannot tell which names they have", async () => {
-		// Node runs in place of bash, and fails each question about names.
-		const noAnswers = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools], shellPath: process.execPath });
+	test("each namespace gets a command when the shell cannot list its commands, which it is asked once a session", async () => {
+		// Node runs in place of bash, and fails to list its commands.
+		const noList = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools], shellPath: process.execPath });
+		const processes = watchProcesses();
 		try {
-			const declared = await noAnswers.declarations();
-			assert.deepEqual([...declared.keys()].sort(), ["_internal__probe", "bash", "docs__search", "search"]);
-			assert.doesNotMatch(declared.get("bash")?.description ?? "", /Commands:/);
+			for (let request = 0; request < 3; request++) {
+				const declared = await noList.declarations();
+				assert.deepEqual([...declared.keys()], ["bash"]);
+				assert.match(declared.get("bash")?.description ?? "", /\nCommands:\n- internal \(1 tool\): Internal tools\n- docs \(2 tools\): Searches the docs$/);
+			}
+			assert.equal(processes.ran(process.execPath), 1);
 		} finally {
-			await noAnswers.dispose();
+			processes.restore();
+			await noList.dispose();
 		}
 	});
 
@@ -342,5 +365,78 @@ describe("namespaces of extension tools", () => {
 		const { output, isError } = await testSession.bash("docs docs__search --q x && docs search --n 2");
 		assert.equal(isError, false, output);
 		assert.equal(output, "docs__search: x\nsearch: 2\n");
+	});
+});
+
+describe("a session's commands", () => {
+	test("come from one listing of the shells' commands, and naming a namespace starts no process", async () => {
+		let api: ExtensionAPI | undefined;
+		const keepApi = (pi: ExtensionAPI) => {
+			api = pi;
+		};
+		const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools, keepApi] });
+		const processes = watchProcesses();
+		try {
+			await testSession.declarations();
+			const listed = processes.started();
+			api?.registerTool({
+				name: "late__probe",
+				label: "probe",
+				namespace: { name: "late", description: "Late tools" },
+				description: "Echo n.",
+				parameters: Type.Object({ n: Type.Integer() }),
+				execute: async (_id, { n }) => ({ content: [{ type: "text", text: `late: ${n}` }], details: undefined }),
+			});
+			testSession.session.setActiveToolsByName(testSession.session.getActiveToolNames());
+			const declared = await testSession.declarations();
+			assert.match(declared.get("bash")?.description ?? "", /\n- late \(1 tool\): Late tools$/);
+			assert.equal(processes.started(), listed);
+			// What the watch sees: a shell call starts its shell.
+			assert.equal((await testSession.bash("late probe --n 1")).output, "late: 1\n");
+			assert.ok(processes.started() > listed);
+		} finally {
+			processes.restore();
+			await testSession.dispose();
+		}
+	});
+
+	test("include the servers the mcp_servers section lists before they register, and leave the active tools alone", async () => {
+		const listsLater = (pi: ExtensionAPI) => {
+			pi.on("before_agent_start", (event) => {
+				event.systemPromptOptions.sections.mcp_servers = "MCP servers whose tools are not declared to you. Call the tools of `codemode` servers from codemode scripts.\n- mcp__later (codemode): Comes later";
+			});
+		};
+		const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), listsLater] });
+		const setActiveTools = mock.method(testSession.session, "setActiveToolsByName");
+		try {
+			const { system } = await testSession.bash("true");
+			assert.equal(serversSection(system), `${SECTION_INTRO}\n- later: Comes later`);
+			assert.equal(setActiveTools.mock.callCount(), 0);
+		} finally {
+			setActiveTools.mock.restore();
+			await testSession.dispose();
+		}
+	});
+
+	test("leave no directory behind once the session ends", async () => {
+		const tmp = await mkdtemp(join(tmpdir(), "shellmode-tmp-"));
+		const env = { ...process.env };
+		const commandDirs = async () => (await readdir(tmp)).filter((name) => name.startsWith("shellmode-commands-"));
+		// os.tmpdir() reads TMPDIR, and TEMP and TMP on Windows.
+		Object.assign(process.env, { TMPDIR: tmp, TEMP: tmp, TMP: tmp });
+		try {
+			const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools] });
+			await testSession.declarations();
+			assert.equal((await commandDirs()).length, 1);
+			await testSession.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			// Pi prepares the loadout after the session ended, as when an extension's shutdown changes its tools.
+			testSession.session.setActiveToolsByName(testSession.session.getActiveToolNames());
+			assert.deepEqual(await commandDirs(), []);
+			await testSession.dispose();
+		} finally {
+			for (const key of ["TMPDIR", "TEMP", "TMP"]) delete process.env[key];
+			Object.assign(process.env, env);
+			await rm(tmp, { recursive: true, force: true, maxRetries: 5 });
+		}
 	});
 });
