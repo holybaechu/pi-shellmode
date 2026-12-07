@@ -317,7 +317,7 @@ const CHOICES_LIMIT = 40;
 /** `name --required <type> [--optional <type>] [--switch]`, from the tool's parameter schema. */
 function synopsis(tool: ToolSpec): string {
 	const schema = tool.parameters as ObjectSchema;
-	const required = new Set(schema.required ?? []);
+	const required = new Set(requiredFlags(schema));
 	const flags = Object.entries(schema.properties ?? {});
 	return [
 		tool.name,
@@ -350,7 +350,10 @@ export function parseCommand(argv: readonly string[], stdin: string | undefined,
 	return parsed.kind === "call" ? { ...parsed, json: parsed.json || json } : parsed;
 }
 
-/** Parses `[--json] <tool> ...` against one group's tools. */
+/**
+ * Parses `[--json] <tool> ...` against one group's tools. A required argument left out whose schema accepts null is
+ * null.
+ */
 function parseGroupCommand(argv: readonly string[], stdin: string | undefined, scope: GroupScope): ParsedCommand {
 	const { command, tools } = scope;
 	const words = leading(argv, scope, "tool");
@@ -365,9 +368,10 @@ function parseGroupCommand(argv: readonly string[], stdin: string | undefined, s
 	const parsed = rest.length === 1 && rest[0] === "-" ? parseStdinArgs(stdin) : parseFlags(rest, command, tool.name, properties);
 	if ("error" in parsed) return usage(parsed.error);
 
-	const missing = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
+	const absent = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
+	const missing = absent.filter((key) => !acceptsNull(properties[key]));
 	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.map((key) => `--${key}`).join(", ")}`);
-	return { kind: "call", tool, args: parsed.args, json };
+	return { kind: "call", tool, args: { ...parsed.args, ...Object.fromEntries(absent.map((key) => [key, null])) }, json };
 }
 
 /** `--list`, `--help`, or a usage error for argv that names no group or tool, else `[json, name, rest]`. */
@@ -421,12 +425,35 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, syn
 interface PropertySchema {
 	type?: unknown;
 	enum?: readonly unknown[];
+	const?: unknown;
+	anyOf?: readonly PropertySchema[];
+	oneOf?: readonly PropertySchema[];
+	nullable?: boolean;
 	description?: string;
 }
 
 interface ObjectSchema {
 	properties?: Record<string, PropertySchema>;
 	required?: readonly string[];
+}
+
+/** Whether `schema` accepts null: its type, `nullable`, `const`, `enum`, or an `anyOf` or `oneOf` branch says so. */
+function acceptsNull(schema: PropertySchema | undefined): boolean {
+	if (typeof schema !== "object" || schema === null) return false;
+	const { type, nullable, enum: choices, anyOf = [], oneOf = [] } = schema;
+	return (
+		type === "null" ||
+		(Array.isArray(type) && type.includes("null")) ||
+		nullable === true ||
+		(Object.hasOwn(schema, "const") && schema.const === null) ||
+		(Array.isArray(choices) && choices.includes(null)) ||
+		[...anyOf, ...oneOf].some(acceptsNull)
+	);
+}
+
+/** The flags a call must give: the required ones whose schema does not accept null, which the call sends when left out. */
+function requiredFlags({ properties = {}, required = [] }: ObjectSchema): string[] {
+	return required.filter((key) => !acceptsNull(properties[key]));
 }
 
 type FlagKind = "string" | "integer" | "number" | "boolean" | "json";
@@ -523,7 +550,7 @@ function formatList(scope: CommandScope | GroupScope): string {
 
 function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
 	const schema = tool.parameters as ObjectSchema;
-	const required = new Set(schema.required ?? []);
+	const required = new Set(requiredFlags(schema));
 	const flags = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
 		const kind = flagKind(property);
 		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;

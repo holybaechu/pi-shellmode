@@ -193,6 +193,58 @@ describe("parseCommand", () => {
 	});
 });
 
+describe("a required parameter whose schema accepts null", () => {
+	const nullable = {
+		typed: { type: ["string", "null"] },
+		anyOf: { anyOf: [{ type: "string" }, { anyOf: [{ type: "null" }] }] },
+		oneOf: { oneOf: [{ type: "integer" }, { const: null }] },
+		flagged: { type: "string", nullable: true },
+		choice: { enum: ["a", null] },
+	};
+	const find: ToolSpec = {
+		name: "find",
+		description: "Find a record.",
+		parameters: {
+			type: "object",
+			properties: { ...nullable, title: { type: "string" }, either: { anyOf: [{ type: "string" }, { type: "number" }] }, page: { type: "integer" } },
+			required: [...Object.keys(nullable), "title", "either"],
+		},
+	};
+	const nulls = Object.fromEntries(Object.keys(nullable).map((key) => [key, null]));
+	const scope = only(find);
+	const parseFind = (argv: string[], stdin?: string) => parseCommand(["tools", "find", ...argv], stdin, scope);
+
+	test("is null when left out, in flags and on stdin, and keeps a value given", () => {
+		assert.deepEqual(callArgs(parseFind(["--title", "t", "--either", "1"])), { title: "t", either: 1, ...nulls });
+		assert.deepEqual(callArgs(parseFind(["--title", "t", "--either", "1", "--choice", '"a"'])), { title: "t", either: 1, ...nulls, choice: "a" });
+		assert.deepEqual(callArgs(parseFind(["-"], '{"title":"t","either":"s"}')), { title: "t", either: "s", ...nulls });
+	});
+
+	test("is not required, while one that rejects null still is", () => {
+		assert.deepEqual(parseFind([]), { kind: "usage", message: "find: missing required --title, --either" });
+		assert.deepEqual(parseFind(["-"], "{}"), { kind: "usage", message: "find: missing required --title, --either" });
+	});
+
+	test("shows as optional in --list and --help", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX);
+		assert.equal(
+			list.stdout,
+			"find --title <str> --either <json> [--typed <json>] [--anyOf <json>] [--oneOf <json>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
+		);
+		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX);
+		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>( \(required\))?/gm), [
+			"  --typed <value as JSON>",
+			"  --anyOf <value as JSON>",
+			"  --oneOf <value as JSON>",
+			"  --flagged <string>",
+			"  --choice <value as JSON>",
+			"  --title <string> (required)",
+			"  --either <value as JSON> (required)",
+			"  --page <integer>",
+		]);
+	});
+});
+
 describe("readsStdin", () => {
 	test("is true for pi <group> <tool> -, with or without --json on either side of the group", () => {
 		const argvs = [
