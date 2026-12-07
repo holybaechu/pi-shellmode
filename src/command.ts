@@ -88,20 +88,21 @@ function groupName(name: string): boolean {
 
 /**
  * Each namespace's group name, by Pi's name for it. A namespace takes its own name (an MCP server's name as its tools
- * spell it, such as `ci_runs`, else the namespace's first alias or name) when {@link groupName} allows it and no other
- * namespace wants it, as its own name or as Pi's. Otherwise it takes Pi's name for it, such as `mcp__ci_runs`, which no
- * other namespace has, when {@link groupName} allows that. Else it has no group.
+ * spell it, such as `ci_runs`, else the namespace's first alias or name) when {@link groupName} allows it, it is not
+ * `taken` by an earlier group, and no other namespace wants it, as its own name or as Pi's. Otherwise it takes Pi's name
+ * for it, such as `mcp__ci_runs`, which no other namespace has, when that is allowed and not taken. Else it has no group.
  */
-export function groupNames(namespaces: readonly NamespaceName[]): Map<string, string> {
+export function groupNames(namespaces: readonly NamespaceName[], taken: ReadonlySet<string> = new Set()): Map<string, string> {
 	const unique = [...new Map(namespaces.map((namespace) => [namespace.namespace, namespace])).values()];
 	const wanted = new Map<string, number>();
 	for (const namespace of unique) {
 		for (const name of new Set([ownName(namespace), namespace.namespace])) wanted.set(name, (wanted.get(name) ?? 0) + 1);
 	}
+	const free = (name: string) => groupName(name) && !taken.has(name);
 	const names = new Map<string, string>();
 	for (const namespace of unique) {
 		const own = ownName(namespace);
-		const name = groupName(own) && wanted.get(own) === 1 ? own : groupName(namespace.namespace) ? namespace.namespace : undefined;
+		const name = free(own) && wanted.get(own) === 1 ? own : free(namespace.namespace) ? namespace.namespace : undefined;
 		if (name !== undefined) names.set(namespace.namespace, name);
 	}
 	return names;

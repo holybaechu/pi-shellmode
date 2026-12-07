@@ -26,13 +26,15 @@ Shellmode also tells Pi which tools a command names, as codemode does: every too
 
 ## Group names
 
-Every call is `shellmode <group> <tool>`. The tools of no namespace are the group `tools`, and each tool namespace, such as an MCP server, is a group of its own. Shellmode names every group from all of Pi's tools and the servers Pi's `mcp_servers` section lists, so the description, the section, `--list` and each call agree. A namespace takes its own name: an MCP server's name as its tools spell it, such as `ci_runs`, or an extension namespace's first alias, or else its name. It takes Pi's namespace name instead, such as `mcp__ci_runs`, when its own name
+Every call is `shellmode <group> <tool>`. The tools of no namespace are the group `tools`, and each tool namespace, such as an MCP server, is a group of its own. A namespace takes its own name: an MCP server's name as its tools spell it, such as `ci_runs`, or an extension namespace's first alias, or else its name. It takes Pi's namespace name instead, such as `mcp__ci_runs`, when its own name
 
-- is not one word of letters, digits, `_` and `-` that starts with no `-`, as the command's own flags do,
-- is `tools`, or
-- is wanted by another namespace, as that namespace's own name or as its Pi namespace name.
+- is reserved, because it is `tools`, is not one word of letters, digits, `_` and `-`, or starts with `-`,
+- is taken by a group named earlier in the session, or
+- is wanted by another namespace named at the same time, as that namespace's own name or as its Pi namespace name.
 
-Pi's namespace names are unique, and no namespace takes an own name that another namespace could take, so no name runs two things. A tool's name never comes first, so it takes no name from a group. A namespace whose Pi name fails the first two rules too has no group, and requests keep `tool_search` and `codemode`, which still reach its tools.
+A namespace whose Pi name is reserved or taken too has no group, and requests keep `tool_search` and `codemode`, which still reach its tools. No other word is reserved, so a server named `config` or `install` is the group `config` or `install`.
+
+Shellmode names a namespace the first time it sees it: in a request's tools, in the servers Pi's `mcp_servers` section lists, or in a shell call. The namespace keeps that name until the session ends, so the description, the section, `--list` and each call agree. Pi's namespace names are unique, and no namespace takes a name another has or wants, so no name runs two things. A tool's name never comes first, so it takes no name from a group.
 
 Pi's MCP extension registers its tools as `deferred`, so no request declares them. The shell's description gives each server's group one line, and `shellmode <server> --list` lists its tools. Requests leave out `tool_search` and `codemode`, which `shellmode` replaces, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to list each server by its group and say how `shellmode` runs one. The session file keeps Pi's text.
 

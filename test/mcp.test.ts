@@ -34,7 +34,7 @@ function watchProcesses() {
 }
 
 /** A tool of no namespace, or of `namespace`, that echoes n. */
-function probe(name: string, namespace?: { name: string; description?: string }) {
+function probe(name: string, namespace?: { name: string; aliases?: string[]; description?: string }) {
 	return (pi: ExtensionAPI) =>
 		pi.registerTool({
 			name,
@@ -215,6 +215,63 @@ describe("MCP servers named tools, config, and like a tool", () => {
 			"mcp__tools: 2 tools. shellmode mcp__tools --list lists them",
 			"probe: 2 tools. shellmode probe --list lists them",
 		]);
+	});
+});
+
+describe("a namespace aliased docs and a server named docs", () => {
+	let testSession: TestSession;
+	let logDir: string;
+
+	before(async () => {
+		logDir = await mkdtemp(join(tmpdir(), "shellmode-docs-"));
+		// Pi prepares the first request's loadout before it writes the mcp_servers section that lists the server.
+		testSession = await openSession({
+			extensionFactories: [
+				createShellmodeExtension(),
+				createToolSearchExtension(),
+				probe("docs_ns__probe", { name: "docs_ns", aliases: ["docs"], description: "Docs tools" }),
+				mcpServer("docs", "deferred", 2000),
+				mcpExtension(join(logDir, "mcp.log")),
+			],
+		});
+		await testSession.session.bindExtensions({});
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("keep the groups the first request names, in its calls and every later one", async () => {
+		const first = await testSession.bash("shellmode docs probe --n 1 && shellmode mcp__docs upper --text hi");
+		assert.equal(first.output, "docs_ns__probe: 1\nHI\n");
+		assert.match(first.declared.get("bash")?.description ?? "", /\nGroups:\n- docs \(1 tool\): Docs tools$/);
+		assert.equal(serversSection(first.system), `${SECTION_INTRO}\n- mcp__docs: Echoes text back`);
+		const later = await testSession.bash("shellmode docs probe --n 2 && shellmode --list");
+		assert.equal(later.output, "docs_ns__probe: 2\ndocs: 1 tool. shellmode docs --list lists it\nmcp__docs: 2 tools. shellmode mcp__docs --list lists them\n");
+		assert.match(later.declared.get("bash")?.description ?? "", /\nGroups:\n- docs \(1 tool\): Docs tools\n- mcp__docs \(2 tools\): Echoes text back$/);
+		assert.equal(serversSection(later.system), `${SECTION_INTRO}\n- mcp__docs: Echoes text back`);
+	});
+});
+
+describe("a namespace that registers later and wants a group's name", () => {
+	test("leaves that group its name, and takes Pi's namespace name", async () => {
+		let api: ExtensionAPI | undefined;
+		const keepApi = (pi: ExtensionAPI) => {
+			api = pi;
+		};
+		const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), probe("tickets_ns__probe", { name: "tickets_ns", aliases: ["tickets"] }), keepApi] });
+		try {
+			assert.equal((await testSession.bash("shellmode tickets probe --n 1")).output, "tickets_ns__probe: 1\n");
+			assert.ok(api);
+			probe("late_ns__probe", { name: "late_ns", aliases: ["tickets"] })(api);
+			testSession.session.setActiveToolsByName(testSession.session.getActiveToolNames());
+			const { output, declared } = await testSession.bash("shellmode tickets probe --n 2 && shellmode late_ns probe --n 3");
+			assert.equal(output, "tickets_ns__probe: 2\nlate_ns__probe: 3\n");
+			assert.match(declared.get("bash")?.description ?? "", /\nGroups:\n- tickets \(1 tool\)\n- late_ns \(1 tool\)$/);
+		} finally {
+			await testSession.dispose();
+		}
 	});
 });
 

@@ -100,11 +100,18 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 			return shells.filter((shell) => active.includes(shell));
 		};
 
-		/** The servers Pi's `mcp_servers` section has listed this session, which have a group before they register. */
-		const listed = new Map<string, NamespaceName>();
-		/** Each namespace's group, from every registered tool and the servers listed, so that all of Shellmode agrees on it. */
-		const nameGroups = (registered: readonly { readonly namespace?: ToolNamespace }[]) =>
-			groupNames([...registered.flatMap(({ namespace }) => (namespace ? [namespaceName(namespace)] : [])), ...listed.values()]);
+		/**
+		 * Each namespace's group for the session, undefined for none, so that all of Shellmode agrees on it. A namespace
+		 * keeps the first name it gets, and a later one never takes it.
+		 */
+		const groups = new Map<string, string | undefined>();
+		/** Names the namespaces of `tools` and the `servers` listed that have none yet, and returns every group by namespace. */
+		const nameGroups = (tools: readonly { readonly namespace?: ToolNamespace }[], servers: readonly NamespaceName[] = []) => {
+			const fresh = [...tools.flatMap(({ namespace }) => (namespace ? [namespaceName(namespace)] : [])), ...servers].filter(({ namespace }) => !groups.has(namespace));
+			const named = groupNames(fresh, new Set([...groups.values()].filter((name) => name !== undefined)));
+			for (const { namespace } of fresh) groups.set(namespace, named.get(namespace));
+			return new Map([...groups].filter((entry): entry is [string, string] => entry[1] !== undefined));
+		};
 		/** The directory that holds the command's shims, from the session's first shell call to its end. */
 		let shimDir: string | undefined;
 
@@ -113,8 +120,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		pi.on("context_with_system", (event) => {
 			if (activeShells().length === 0) return undefined;
 			const sections = event.messages.flatMap((message) => (message.role === "system" && typeof message.sections?.mcp_servers === "string" ? [message.sections.mcp_servers] : []));
-			for (const server of sections.flatMap(sectionServers)) listed.set(server.namespace, server);
-			const named = nameGroups(pi.getAllTools());
+			const named = nameGroups(pi.getAllTools(), sections.flatMap(sectionServers));
 			return {
 				messages: event.messages.map((message) =>
 					message.role === "system" && typeof message.sections?.mcp_servers === "string"
@@ -132,7 +138,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		pi.on("session_shutdown", async () => {
 			const dir = shimDir;
 			shimDir = undefined;
-			listed.clear();
+			groups.clear();
 			if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 		});
 
@@ -183,8 +189,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const calls = words.flatMap((word, index) => (foldCase(word) === foldCase(command) ? [index] : []));
 					if (calls.length === 0) return [];
 					if (calls.some((index) => words[index + 1] === "--list")) return "all";
-					const groups = [...nameGroups(pi.getAllTools())].flatMap(([namespace, name]) => (words.includes(name) ? [namespace] : []));
-					return [...new Set([...words, ...groups])];
+					const named = [...nameGroups(pi.getAllTools())].flatMap(([namespace, name]) => (words.includes(name) ? [namespace] : []));
+					return [...new Set([...words, ...named])];
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					const dir = (shimDir ??= writeShims(command));

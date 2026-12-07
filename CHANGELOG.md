@@ -5,7 +5,7 @@
 - `shellmode` replaces `tool`, with no alias. Every call is `shellmode <group> <tool> --key value`: the tools of no namespace are the group `tools`, and each MCP server or other namespace is a group of its own. `shellmode --list` lists the groups, and `shellmode <group> --list` a group's tools.
 - A tool's name without its group, such as `shellmode get_issue`, is a usage error that lists the groups.
 - `shellmode` hands nothing to another program. A flag it does not own, such as `--version`, is a usage error.
-- A group goes by its server's or namespace's own name, or by Pi's namespace name, such as `mcp__zapier`, when that name is `tools` or another group's.
+- A group goes by its server's or namespace's own name, or by Pi's namespace name, such as `mcp__zapier`, when that name is `tools` or another group's. A group keeps its name for the whole session.
 - The `command` option gives the command another name, for an agent built on Pi. Shellmode warns at session start when a program of that name is on `PATH`, because the command hides it in shell calls.
 - A required flag can be left out, in flags and on stdin, when its schema declares a `default`, and the tool gets the default, or else when its schema accepts null, and the tool gets null. `--help` shows each default.
 - A flag whose schema is a string, integer, number or boolean, or null, takes that type, so `--title cash` needs no JSON quotes. Where a flag's schema accepts null, `null` sends null.
