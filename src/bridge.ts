@@ -31,12 +31,11 @@ export async function openBridge(handler: BridgeHandler): Promise<Bridge> {
 	const sockets = new Set<Socket>();
 
 	const answer = async (line: string, signal: AbortSignal): Promise<BridgeReply> => {
-		const request = JSON.parse(line) as Omit<BridgeRequest, "command"> & Partial<Pick<BridgeRequest, "command">>;
-		const command = request.command ?? "tool"; // as the dispatcher's is without arguments
-		if (signal.aborted || request.token !== token) {
+		const { token: sent, command, argv, stdin } = JSON.parse(line) as BridgeRequest;
+		if (signal.aborted || sent !== token) {
 			return { exitCode: EXIT.unavailable, stdout: "", stderr: `${command}: Shellmode bridge rejected the call\n` };
 		}
-		return handler({ command, argv: request.argv, stdin: request.stdin }, signal);
+		return handler({ command, argv, stdin }, signal);
 	};
 
 	const server = createServer((socket) => {
@@ -76,7 +75,7 @@ export async function openBridge(handler: BridgeHandler): Promise<Bridge> {
 		if (dir) await rm(dir, { recursive: true, force: true });
 		throw error;
 	}
-	// An accept that fails, such as one past the open file limit, fails that one `tool` with exit 3. Unheard, the error
+	// An accept that fails, such as one past the open file limit, fails that one command with exit 3. Unheard, the error
 	// would end Pi's process.
 	server.on("error", () => {});
 

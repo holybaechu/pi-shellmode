@@ -8,10 +8,9 @@ export const ENV = /** @type {const} */ ({
 });
 
 /**
- * `dispatcher.mjs <command> <arg>...` runs a command with its arguments, and reads stdin for `-`. `<command>` is `tool`, or
- * a namespace's command, and each shim passes its own file name. `dispatcher.mjs --request-file <path>` reads
- * `{ command, argv, stdin? }` from that UTF-8 JSON file instead. `bin/tool.ps1` uses it, so text never passes through
- * PowerShell's native argument passing.
+ * `dispatcher.mjs <command> <arg>...` runs the command with its arguments, and reads stdin for `-`. Each shim passes the
+ * command's name. `dispatcher.mjs --request-file <path>` reads `{ command, argv, stdin? }` from that UTF-8 JSON file
+ * instead. The PowerShell shim uses it, so text never passes through PowerShell's native argument passing.
  */
 export const REQUEST_FILE_FLAG = "--request-file";
 
@@ -23,12 +22,13 @@ export const EXIT = /** @type {const} */ ({
 });
 
 /**
- * Only `<command> [--json] <name> -` reads stdin, so a flag value of `-` stays a value.
+ * Only `<command> [--json] <group> [--json] <tool> -` reads stdin, so a flag value of `-` stays a value.
  * @param {readonly string[]} argv
  */
 export function readsStdin(argv) {
-	const rest = argv[0] === "--json" ? argv.slice(1) : argv;
-	return rest.length === 2 && !rest[0]?.startsWith("-") && rest[1] === "-";
+	const words = argv[0] === "--json" ? argv.slice(1) : argv;
+	const named = words.length === 4 && words[1] === "--json" ? [words[0], ...words.slice(2)] : words;
+	return named.length === 3 && named[2] === "-" && named.slice(0, 2).every((word) => !word?.startsWith("-"));
 }
 
 /**

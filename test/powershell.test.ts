@@ -30,7 +30,7 @@ const EDITIONS: readonly Edition[] = [
 		skip: !WINDOWS ? "the powershell tool is Windows only" : piPowerShell() !== "pwsh.exe" && "PowerShell 7 is not installed",
 		executable: "pwsh.exe",
 		hidePwsh: false,
-		parallel: { cmdlet: "`ForEach-Object -Parallel`", command: "'x','y','z' | ForEach-Object -Parallel { tool probe --n 1 --s $_ }" },
+		parallel: { cmdlet: "`ForEach-Object -Parallel`", command: "'x','y','z' | ForEach-Object -Parallel { pi tools probe --n 1 --s $_ }" },
 	},
 	{
 		name: "Windows PowerShell 5.1",
@@ -40,7 +40,7 @@ const EDITIONS: readonly Edition[] = [
 		parallel: {
 			cmdlet: "`Start-Job` and `Receive-Job -Wait`. A job starts in Documents, so begin its script block with `Set-Location -LiteralPath $using:PWD`",
 			command: [
-				"$jobs = 'x','y','z' | ForEach-Object { Start-Job -ScriptBlock { param($s) Set-Location -LiteralPath $using:PWD; tool probe --n 1 --s $s } -ArgumentList $_ }",
+				"$jobs = 'x','y','z' | ForEach-Object { Start-Job -ScriptBlock { param($s) Set-Location -LiteralPath $using:PWD; pi tools probe --n 1 --s $s } -ArgumentList $_ }",
 				"$jobs | Receive-Job -Wait -AutoRemoveJob",
 			].join("\n"),
 		},
@@ -116,8 +116,8 @@ for (const edition of EDITIONS) {
 			assert.equal(piPowerShell(), edition.executable);
 		});
 
-		test("requests declare powershell alone, and tool --list works through it", async () => {
-			const { declared, output, isError } = await powershell("tool --list");
+		test("requests declare powershell alone, and pi tools --list works through it", async () => {
+			const { declared, output, isError } = await powershell("pi tools --list");
 			assert.equal(isError, false, output);
 			assert.deepEqual([...declared.keys()], ["powershell"]);
 			assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["edit", "powershell", "probe", "read", "write"]);
@@ -128,10 +128,10 @@ for (const edition of EDITIONS) {
 		test("the powershell description carries the Shellmode section in PowerShell syntax", async () => {
 			const description = (await testSession.declarations()).get("powershell")?.description ?? "";
 			assert.match(description, /^Execute a PowerShell command/);
-			assert.match(description, /\n\nThis shell has a `tool` command/);
+			assert.match(description, /\n\nThis shell has a `pi` command/);
 			assert.match(description, /`\$LASTEXITCODE` holds the exit code/);
 			assert.ok(description.includes(`- Run independent calls in parallel with ${edition.parallel.cmdlet}.\n`), description);
-			assert.match(description, /\n- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
+			assert.match(description, /\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
 			assert.doesNotMatch(description, /<<'EOF'|this bash call|xargs/);
 		});
 
@@ -172,13 +172,13 @@ for (const edition of EDITIONS) {
 
 		test("a flag value with spaces, double quotes, backslashes and non-ASCII reaches the tool exactly", async () => {
 			const value = String.raw`say "hi" and ""twice"" to C:\Users\x\a b\ é 한글`;
-			const { output, isError } = await powershell(`tool probe --n 1 --s '${value}'`);
+			const { output, isError } = await powershell(`pi tools probe --n 1 --s '${value}'`);
 			assert.equal(isError, false, output);
 			assert.deepEqual(JSON.parse(output), { n: 1, s: value });
 		});
 
 		test("an integer flag parses, and numbers PowerShell would convert reach string flags as typed", async () => {
-			const { output, isError } = await powershell("tool probe --n 42 --s 1.50 --x 0.25; tool probe --n 7 --s 0x10; tool probe --n 1 --s=007");
+			const { output, isError } = await powershell("pi tools probe --n 42 --s 1.50 --x 0.25; pi tools probe --n 7 --s 0x10; pi tools probe --n 1 --s=007");
 			assert.equal(isError, false, output);
 			assert.deepEqual(output.trim().split(/\r?\n/).map((line) => JSON.parse(line)), [
 				{ n: 42, s: "1.50", x: 0.25 },
@@ -190,14 +190,14 @@ for (const edition of EDITIONS) {
 		test("$LASTEXITCODE holds 0, 1, 2 and 3", async () => {
 			const { output } = await powershell(
 				[
-					`tool probe --n 1 > $null; "ok=$LASTEXITCODE"`,
-					`tool probe --n 1 --s fail 2> $null; "failed=$LASTEXITCODE"`,
-					`tool probe --nope 1 2> $null; "usage=$LASTEXITCODE"`,
+					`pi tools probe --n 1 > $null; "ok=$LASTEXITCODE"`,
+					`pi tools probe --n 1 --s fail 2> $null; "failed=$LASTEXITCODE"`,
+					`pi tools probe --nope 1 2> $null; "usage=$LASTEXITCODE"`,
 				].join("\n"),
 			);
 			assert.match(output, /ok=0\r?\nfailed=1\r?\nusage=2/);
 			// A process that outlives the call finds the bridge closed.
-			const late = `Start-Sleep 1; tool probe --n 1; "late=$LASTEXITCODE" | Set-Content late.log`;
+			const late = `Start-Sleep 1; pi tools probe --n 1; "late=$LASTEXITCODE" | Set-Content late.log`;
 			const encoded = Buffer.from(late, "utf16le").toString("base64");
 			const started = await powershell(
 				`Start-Process -WindowStyle Hidden -WorkingDirectory $PWD -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile','-EncodedCommand','${encoded}'`,
@@ -206,9 +206,9 @@ for (const edition of EDITIONS) {
 			assert.equal((await waitForFile(join(cwd, "late.log"), 20_000)).trim(), "late=3");
 		});
 
-		test("a here-string piped to tool <name> - reaches the tool as JSON, with non-ASCII text and quotes intact", async () => {
+		test("a here-string piped to pi tools <tool> - reaches the tool as JSON, with non-ASCII text and quotes intact", async () => {
 			const s = String.raw`é 한글 日本 re = /\d+\\/ $HOME "q" 'single'`;
-			const { output, isError } = await powershell(["@'", JSON.stringify({ n: 1, s }, null, 2), "'@ | tool probe -"].join("\n"));
+			const { output, isError } = await powershell(["@'", JSON.stringify({ n: 1, s }, null, 2), "'@ | pi tools probe -"].join("\n"));
 			assert.equal(isError, false, output);
 			assert.deepEqual(JSON.parse(output), { n: 1, s });
 		});
@@ -216,13 +216,37 @@ for (const edition of EDITIONS) {
 		test("Pi's PowerShell command line carries a 20,000-character command intact", async () => {
 			const unit = String.raw`C:\a\\b "dq" 'sq' é 한글 `;
 			const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
-			const command = ["@'", JSON.stringify({ n: 1, s: text }), "'@ | tool probe - > $null"].join("\n");
+			const command = ["@'", JSON.stringify({ n: 1, s: text }), "'@ | pi tools probe - > $null"].join("\n");
 			assert.ok(command.length > 20_000);
 			const before = toolCalls.length;
 			const { output, isError } = await powershell(command);
 			assert.equal(isError, false, output);
 			const probed = toolCalls.slice(before).filter((call) => call.toolName === "probe");
 			assert.deepEqual(probed.map((call) => call.input), [{ n: 1, s: text }]);
+		});
+
+		test("Pi's subcommands and other flags reach the next pi on PATH, with their arguments, stdin and exit code", async () => {
+			await mkdir(join(cwd, "stub"), { recursive: true });
+			// Prints its arguments, then its stdin for install, and exits 7.
+			await writeFile(join(cwd, "stub", "pi.cmd"), '@echo off\r\necho %*\r\nif "%~1"=="install" findstr "^"\r\nexit /b 7\r\n');
+			const { output, isError } = await powershell(
+				[
+					// The stub comes after the command's own directory, and before any real pi.
+					"$env:Path = (Split-Path (Get-Command pi -CommandType ExternalScript).Source) + ';' + (Join-Path $PWD stub) + ';' + $env:Path",
+					"'in' | pi install npm:x --local; \"exit=$LASTEXITCODE\"",
+					"pi --version; \"exit=$LASTEXITCODE\"",
+					"pi zappier 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
+				].join("\n"),
+			);
+			assert.equal(isError, false, output);
+			assert.deepEqual(output.trim().split(/\r?\n/), ["install npm:x --local", "in", "exit=7", "--version", "exit=7", 'unknown group "zappier"', "Groups: tools", "exit=2"]);
+		});
+
+		test("with no other pi on PATH, a word for Pi's CLI exits 2", async () => {
+			const { output } = await powershell(
+				"$env:Path = Split-Path (Get-Command pi -CommandType ExternalScript).Source; pi install 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
+			);
+			assert.deepEqual(output.trim().split(/\r?\n/), ["pi: pi install goes to Pi's CLI, and no other pi is on PATH", "exit=2"]);
 		});
 
 		test("the section's parallel form runs nested calls in parallel under the powershell call, from another directory", async () => {
@@ -238,7 +262,7 @@ for (const edition of EDITIONS) {
 		});
 	});
 
-	describe(`an MCP server's command in ${edition.name}`, { skip: edition.skip }, () => {
+	describe(`an MCP server in ${edition.name}`, { skip: edition.skip }, () => {
 		let testSession: TestSession;
 		let logDir: string;
 		let first: ShellResult;
@@ -252,7 +276,7 @@ for (const edition of EDITIONS) {
 				tools: ["+powershell", "-bash"],
 			});
 			await testSession.session.bindExtensions({});
-			first = await testSession.run("powershell", "demo upper --text hi");
+			first = await testSession.run("powershell", "pi demo upper --text hi");
 		});
 
 		after(async () => {
@@ -264,16 +288,16 @@ for (const edition of EDITIONS) {
 		test("runs the server's tools with flags and with a here-string on stdin, and lists them", async () => {
 			assert.equal(first.isError, false, first.output);
 			assert.equal(first.output.trim(), "HI");
-			const piped = await testSession.run("powershell", ["@'", JSON.stringify({ text: "é 한글 \\ 'q'" }), "'@ | demo upper -"].join("\n"));
+			const piped = await testSession.run("powershell", ["@'", JSON.stringify({ text: "é 한글 \\ 'q'" }), "'@ | pi demo upper -"].join("\n"));
 			assert.equal(piped.isError, false, piped.output);
 			assert.equal(piped.output.trim(), "É 한글 \\ 'Q'");
-			const list = await testSession.run("powershell", 'demo --list; demo nosuch 2> $null; "usage=$LASTEXITCODE"');
+			const list = await testSession.run("powershell", 'pi demo --list; pi demo nosuch 2> $null; "usage=$LASTEXITCODE"');
 			assert.deepEqual(list.output.trim().split(/\r?\n/), ["echo --text <str>: Echo text back", "upper --text <str>: Upper-case text", "usage=2"]);
 		});
 	});
 }
 
-describe("MCP servers' commands in PowerShell", { skip: !WINDOWS && "the powershell tool is Windows only" }, () => {
+describe("MCP servers in PowerShell", { skip: !WINDOWS && "the powershell tool is Windows only" }, () => {
 	let logDir: string;
 
 	before(async () => {
@@ -284,21 +308,6 @@ describe("MCP servers' commands in PowerShell", { skip: !WINDOWS && "the powersh
 		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
 	});
 
-	test("a server named Tool does not shadow tool", async () => {
-		const testSession = await openSession({
-			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("Tool", "deferred"), mcpExtension(join(logDir, "tool.log"))],
-			tools: ["+powershell", "-bash"],
-		});
-		try {
-			await testSession.session.bindExtensions({});
-			const { output, isError } = await testSession.run("powershell", "tool --list");
-			assert.equal(isError, false, output);
-			assert.equal(output.trim(), "mcp-Tool: 2 tools. mcp-Tool --list lists them");
-		} finally {
-			await testSession.dispose();
-		}
-	});
-
 	test("a bash that Pi cannot find leaves them working in PowerShell", async () => {
 		const testSession = await openSession({
 			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("demo", "deferred"), mcpExtension(join(logDir, "demo.log"))],
@@ -307,7 +316,7 @@ describe("MCP servers' commands in PowerShell", { skip: !WINDOWS && "the powersh
 		});
 		try {
 			await testSession.session.bindExtensions({});
-			const { output, isError } = await testSession.run("powershell", "demo upper --text hi");
+			const { output, isError } = await testSession.run("powershell", "pi demo upper --text hi");
 			assert.equal(isError, false, output);
 			assert.equal(output.trim(), "HI");
 		} finally {
@@ -327,15 +336,15 @@ describe("bash and powershell both selected", { skip: !WINDOWS && "the powershel
 		await testSession?.dispose();
 	});
 
-	test("requests declare both shells, each with its own Shellmode section, and tool works in both", async () => {
+	test("requests declare both shells, each with its own Shellmode section, and pi works in both", async () => {
 		const declared = await testSession.declarations();
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "powershell"]);
 		const bash = declared.get("bash")?.description ?? "";
 		const powershell = declared.get("powershell")?.description ?? "";
 		assert.match(bash, /\n\nThis shell has .*\n[^]*^- Run independent calls in parallel with `&` and `wait`/m);
-		assert.match(powershell, /\n\nThis shell has .*\n[^]*^- A here-string piped to `tool <name> -`/m);
+		assert.match(powershell, /\n\nThis shell has .*\n[^]*^- A here-string piped to `pi <group> <tool> -`/m);
 		for (const shell of ["bash", "powershell"] as const) {
-			const { output, isError } = await testSession.run(shell, "tool probe --n 1");
+			const { output, isError } = await testSession.run(shell, "pi tools probe --n 1");
 			assert.equal(isError, false, `${shell}: ${output}`);
 			assert.equal(output.trim(), '{"n":1}', shell);
 		}

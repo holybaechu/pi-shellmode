@@ -13,7 +13,7 @@
     "url": "https://github.com/holybaechu/pi-shellmode/issues"
   },
   "type": "module",
-  "files": ["bin", "src", "README.md", "CHANGELOG.md"],
+  "files": ["src", "README.md", "CHANGELOG.md"],
   "pi": {
     "extensions": ["./src/index.ts"],
     "image": "https://raw.githubusercontent.com/holybaechu/pi-shellmode/main/docs/assets/cover.png"

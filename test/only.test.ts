@@ -1,4 +1,4 @@
-// The model sees bash alone, and `tool` reaches the tools whose declarations Shellmode hides.
+// The model sees bash alone, and `pi` reaches the tools whose declarations Shellmode hides.
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ describe("Pi's default tools, and no extension tools", () => {
 		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "read", "write"]);
 	});
 
-	test("the bash description is Pi's own, because tool has nothing to call", async () => {
+	test("the bash description is Pi's own, because pi has nothing to call", async () => {
 		const plain = await openSession({});
 		try {
 			const pis = (await plain.declarations()).get("bash")?.description;
@@ -36,7 +36,7 @@ describe("Pi's default tools, and no extension tools", () => {
 		}
 	});
 
-	test("tool refuses Pi's edit and write with exit 2, in every form, and leaves the file alone", async () => {
+	test("pi refuses Pi's edit and write with exit 2, in every form, and leaves the file alone", async () => {
 		const notes = join(testSession.cwd, "notes.txt");
 		await writeFile(notes, "alpha\n");
 		const edits = JSON.stringify([{ oldText: "alpha", newText: "omega" }]);
@@ -47,8 +47,8 @@ describe("Pi's default tools, and no extension tools", () => {
 			["write", "notes.txt <<'EOF'\nomega\nEOF"],
 		];
 		for (const [name, args] of calls) {
-			const { output } = await testSession.bash(`tool ${name} ${args}\necho "exit=$?"`);
-			assert.equal(output, `unknown tool "${name}". Run tool --list\nexit=2\n`);
+			const { output } = await testSession.bash(`pi tools ${name} ${args}\necho "exit=$?"`);
+			assert.equal(output, `unknown tool "${name}" of pi tools\nexit=2\n`);
 		}
 		assert.equal(await readFile(notes, "utf8"), "alpha\n");
 	});
@@ -82,9 +82,9 @@ describe("declare", () => {
 		assert.equal(await readFile(join(testSession.cwd, "notes.txt"), "utf8"), "omega\n");
 	});
 
-	test("a declared edit is still no tool command", async () => {
-		const { output } = await testSession.bash('tool edit --path notes.txt\necho "exit=$?"');
-		assert.equal(output, 'unknown tool "edit". Run tool --list\nexit=2\n');
+	test("a declared edit is still no tool of pi", async () => {
+		const { output } = await testSession.bash('pi tools edit --path notes.txt\necho "exit=$?"');
+		assert.equal(output, 'unknown tool "edit" of pi tools\nexit=2\n');
 	});
 });
 
@@ -109,7 +109,7 @@ function deferredTools(api: ExtensionAPI) {
 	deferred("lookup_user", "Look up a user.");
 }
 
-// Pi's default minus edit and write leaves read and bash active, and the rest adds the tools tool replaces. An allowlist
+// Pi's default minus edit and write leaves read and bash active, and the rest adds the tools pi replaces. An allowlist
 // would unregister the deferred tools.
 const PLUS_REPLACED_TOOLS = ["-edit", "-write", "+tool_search", "+codemode"];
 
@@ -136,7 +136,7 @@ describe("tools other extensions register for tool search or late", () => {
 		await testSession?.dispose();
 	});
 
-	test("requests declare bash alone, because tool replaces tool_search and codemode", async () => {
+	test("requests declare bash alone, because pi replaces tool_search and codemode", async () => {
 		const { declared } = await testSession.bash("true");
 		assert.deepEqual([...declared.keys()], ["bash"]);
 		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "codemode", "read", "tool_search"]);
@@ -146,46 +146,47 @@ describe("tools other extensions register for tool search or late", () => {
 		const { declared } = await testSession.bash("true");
 		assert.match(
 			declared.get("bash")?.description ?? "",
-			/\nTools:\n- lookup_user --id <int>: Look up a user\.\nEach namespace below is a command that works like `tool`: .*\n- tickets \(2 tools\): The ticket tracker$/,
+			/\nGroups:\n- tools \(1 tool\):\n {2}- lookup_user --id <int>: Look up a user\.\n- tickets \(2 tools\): The ticket tracker$/,
 		);
 	});
 
-	test("tool --list names the namespace's command, and a line of its list is enough to call the tool", async () => {
-		assert.equal((await testSession.bash("tool --list")).output, "lookup_user --id <int>: Look up a user.\ntickets: 2 tools. tickets --list lists them\n");
-		const { output, isError } = await testSession.bash("tickets --list | grep tickets_get");
+	test("pi --list names the groups, and a line of a group's list is enough to call the tool", async () => {
+		assert.equal((await testSession.bash("pi --list")).output, "tools: 1 tool. pi tools --list lists it\ntickets: 2 tools. pi tickets --list lists them\n");
+		const { output, isError } = await testSession.bash("pi tickets --list | grep tickets_get");
 		assert.equal(isError, false, output);
 		assert.equal(output, "tickets_get --id <int>: Look up a ticket.\n");
 		const synopsis = output.slice(0, output.indexOf(":"));
-		const called = await testSession.bash(`tickets ${synopsis.replace("<int>", "7")}`);
+		const called = await testSession.bash(`pi tickets ${synopsis.replace("<int>", "7")}`);
 		assert.equal(called.isError, false, called.output);
 		assert.equal(called.output.trim(), "tickets_get 7");
 	});
 
-	test("a bash call reaches every tool for tool --list, the namespaces whose commands it runs, and else the tools its words name", async () => {
+	test("a bash call reaches every tool for pi --list, else the tools its words name and the namespaces of the groups they name", async () => {
 		await testSession.bash("true");
 		const reach = pi.getAllTools().find((tool) => tool.name === "bash")?.reachesTools;
 		assert.ok(reach, "bash declares no reachesTools");
-		assert.equal(reach({ command: "tool --list | head" }), "all");
-		assert.deepEqual(reach({ command: "tool lookup_user --id 'x y'" }), ["tool", "lookup_user", "--id", "x", "y"]);
-		assert.deepEqual(reach({ command: "tickets --list" }), ["tickets"]);
+		assert.equal(reach({ command: "pi --list | head" }), "all");
+		assert.deepEqual(reach({ command: "pi tools lookup_user --id 'x y'" }), ["pi", "tools", "lookup_user", "--id", "x", "y"]);
+		assert.deepEqual(reach({ command: "pi tickets --list" }), ["pi", "tickets", "--list"]);
 		assert.deepEqual(reach({}), []);
-		// A command that never mentions tool or a namespace's command waits for no server, even when it names one.
+		// A command that never names pi waits for no server, even when it names one.
 		assert.deepEqual(reach({ command: "rg mcp__docs src/" }), []);
+		assert.deepEqual(reach({ command: "tickets --list" }), []);
 	});
 
 	// Last, because it activates tickets_get for the rest of the session.
-	test("a tool that tool_search loads stays out of the next request, and its command still calls it", async () => {
+	test("a tool that tool_search loads stays out of the next request, and pi still calls it", async () => {
 		const search = await testSession.call("tool_search", { query: "tickets_get", limit: 1 });
 		assert.equal(search.isError, false, search.output);
 		assert.ok(testSession.session.getActiveToolNames().includes("tickets_get"), search.output);
-		const { declared, output, isError } = await testSession.bash("tickets tickets_get --id 3");
+		const { declared, output, isError } = await testSession.bash("pi tickets tickets_get --id 3");
 		assert.equal(isError, false, output);
 		assert.equal(output.trim(), "tickets_get 3");
 		assert.deepEqual([...declared.keys()], ["bash"]);
 	});
 });
 
-describe("declare with the tools that tool replaces", () => {
+describe("declare with the tools that pi replaces", () => {
 	let testSession: TestSession;
 
 	before(async () => {
@@ -195,7 +196,7 @@ describe("declare with the tools that tool replaces", () => {
 				createCodemodeExtension(),
 				createToolSearchExtension(),
 				deferredTools,
-				// A deferred tool with the name of one `tool` leaves to the shell.
+				// A deferred tool with the name of one of the tools pi leaves to the shell.
 				(api) =>
 					api.registerTool({
 						name: "ls",
@@ -220,12 +221,12 @@ describe("declare with the tools that tool replaces", () => {
 	});
 
 	// Last, because it activates ls for the rest of the session.
-	test("a deferred tool that tool refuses stays declared once tool_search loads it", async () => {
+	test("a deferred tool that pi refuses stays declared once tool_search loads it", async () => {
 		const search = await testSession.call("tool_search", { query: "ls", limit: 1 });
 		assert.match(search.output, /^Loaded 1 tool\b[^]*\n- ls: /);
-		const { declared } = await testSession.bash("tool ls --id 1");
+		const { declared } = await testSession.bash("pi tools ls --id 1");
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "ls", "tool_search"]);
-		assert.match((await testSession.bash("tool ls --id 1")).output, /unknown tool "ls"/);
+		assert.match((await testSession.bash("pi tools ls --id 1")).output, /unknown tool "ls" of pi tools/);
 	});
 });
 
@@ -260,25 +261,25 @@ describe("guidelines of the tools the section lists", () => {
 		const { declared } = await testSession.bash("true");
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "lookup_user"]);
 		const description = declared.get("bash")?.description ?? "";
-		assert.match(description, /\n- lookup_ticket --id <int>: Look up a ticket\.\n {2}- Ticket ids are integers without a leading #\.\n- /);
+		assert.match(description, /\n {2}- lookup_ticket --id <int>: Look up a ticket\.\n {4}- Ticket ids are integers without a leading #\.\n {2}- /);
 	});
 
 	test("the section lists the extension's tools and says nothing of Pi's edit and write", async () => {
 		const description = (await testSession.declarations()).get("bash")?.description ?? "";
-		assert.match(description, /\nTools:\n- lookup_ticket --id <int>: .*\n {2}- .*\n- lookup_user --id <int>: Look up a user\.$/);
+		assert.match(description, /\nGroups:\n- tools \(2 tools\):\n {2}- lookup_ticket --id <int>: .*\n {4}- .*\n {2}- lookup_user --id <int>: Look up a user\.$/);
 		// No edit guidance, no search/replace markers, and none of Pi's edit guidelines.
 		assert.doesNotMatch(description, /\b(edit|write)\b|<{7}|>{7}/);
 	});
 
-	test("a declared extension tool stays callable through tool", async () => {
-		const { output, isError } = await testSession.bash("tool lookup_user --id 7");
+	test("a declared extension tool stays callable through pi", async () => {
+		const { output, isError } = await testSession.bash("pi tools lookup_user --id 7");
 		assert.equal(isError, false, output);
 		assert.equal(output.trim(), "lookup_user 7");
 	});
 
 	test("a declared tool's guidelines stay in the system prompt and are not repeated in the section", async () => {
 		const description = (await testSession.declarations()).get("bash")?.description ?? "";
-		assert.match(description, /\n- lookup_user --id <int>: Look up a user\.$/);
+		assert.match(description, /\n {2}- lookup_user --id <int>: Look up a user\.$/);
 		assert.doesNotMatch(description, /Look users up by numeric id/);
 		assert.match(testSession.session.systemPrompt, /Look users up by numeric id, not by login\./);
 	});

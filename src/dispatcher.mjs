@@ -1,18 +1,17 @@
-// Every Shellmode command: forwards the command, its argv (and stdin for `-`) to the shell call's bridge, and replays its
-// reply. `bin/tool` and its copies pass them as their own arguments and stdin, `bin/tool.ps1` and its copies as a
-// request file.
+// Shellmode's command: forwards the command, its argv (and stdin for `-`) to the shell call's bridge, and replays its
+// reply. The sh shim passes them as its own arguments and stdin, the PowerShell shim as a request file (src/shims.ts).
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { ENV, EXIT, readsStdin, REQUEST_FILE_FLAG } from "./protocol.mjs";
 
-// A reader that stops early, such as `tool <name> | head -1`, closes the pipe. The rest of the output has nowhere to go.
+// A reader that stops early, such as `pi <group> <tool> | head -1`, closes the pipe. The rest of the output has nowhere to go.
 for (const stream of [process.stdout, process.stderr]) {
 	stream.on("error", (error) => {
 		if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EPIPE") throw error;
 	});
 }
 
-const [first = "tool", ...rest] = process.argv.slice(2);
+const [first = "", ...rest] = process.argv.slice(2);
 const fromFile = first === REQUEST_FILE_FLAG;
 /** @type {import("./protocol.mjs").ToolInvocation} */
 const invocation = fromFile ? JSON.parse(readFileSync(rest[0] ?? "", "utf8")) : { command: first, argv: rest };

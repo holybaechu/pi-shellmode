@@ -1,10 +1,10 @@
 Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.
 
-Each command below runs the tools of one namespace, such as an MCP server, so tool calls mix with pipes, loops, and other CLIs.
-- `<command> <tool> --key value` or `--key=value`, with the flags `<command> --list` lists. `<json>` takes JSON, and a bare boolean flag means true.
-- `<command> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.
-- `<command> --json <tool> ...` prints the tool's structured output as JSON when it has one. `<command> <tool> --help` describes a tool and its flags.
-- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. A command only works while this bash call runs, so background jobs that outlive the call get 3.
+This shell has a `pi` command that runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
+- `pi <group> <tool> --key value` or `--key=value`, with the flags `pi <group> --list` lists. `<json>` takes JSON, and a bare boolean flag means true.
+- `pi <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.
+- `pi --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `pi <group> <tool> --help` describes a tool and its flags.
+- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `pi` only works while this bash call runs, so background jobs that outlive the call get 3.
 - Run independent calls in parallel with `&` and `wait`, or `xargs -P`.
-Commands:
+Groups:
 - zapier (2 tools): Echoes text back
