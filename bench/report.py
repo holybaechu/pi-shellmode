@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import random
+import re
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,12 +19,22 @@ FREEZE_SEED = 20261205
 GRADED = ("solved", "unsolved")
 
 
+def scrub(text: str) -> str:
+    """The repo root as `.`, the temp dir as `<tmp>` and the home directory as `~`, in either slash style, so no host
+    path is committed. The temp dir comes before home because Windows may spell it in 8.3 form, which home misses."""
+    for path, short in ((BENCH.parent, "."), (Path(tempfile.gettempdir()), "<tmp>"), (Path.home(), "~")):
+        pattern = r"[\\/]+".join(map(re.escape, path.as_posix().split("/")))
+        text = re.sub(r"(?<![\w.-])" + pattern + r"(?![\w.-])", short, text, flags=re.IGNORECASE if os.name == "nt" else 0)
+    return text
+
+
 def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
     key = RunKey(**run["key"])
     rec = {"task": run["name"], "source": run["source"], "split": run.get("split"), "arm": key.arm,
            "rep": key.rep, "model": key.model, "attempts": n_attempts,
            "status": (attempt.status if attempt else Status.INCOMPLETE).value,
-           "error": None if attempt and attempt.status in runs.FINAL else (attempt.reason if attempt else "never ran")}
+           "error": None if attempt and attempt.status in runs.FINAL
+                    else (scrub(attempt.reason) if attempt else "never ran")}
     trial = Path(attempt.trial_dir) if attempt and attempt.trial_dir else None
     result = harbor_io.read_json(trial / "result.json") if trial else None
     if not result:

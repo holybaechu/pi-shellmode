@@ -16,7 +16,7 @@ import harbor_io
 import runs
 import suite
 from runs import RunKey, Status, Verdict
-from shellmode_agent import AGENT_IMPORT, ANTHROPIC_URL, TOKEN_FILE_ENV, PiRunError, read_token
+from shellmode_agent import AGENT_IMPORT, ANTHROPIC_URL, TOKEN_FILE_ENV, PiRunError, TokenError, read_token
 from suite import BENCH, Task
 
 POLL_SEC = 5
@@ -212,6 +212,20 @@ class Supervisor:
         return runs.read_ledger(self.exp / "ledger.jsonl")
 
     def recover(self) -> None:
+        path = self.exp / "ledger.jsonl"
+        data = path.read_bytes() if path.is_file() else b""
+        if data and not data.endswith(b"\n"):
+            # A supervisor killed mid-write cut the last line off: end it if whole, else drop it, so the
+            # next line never lands in the middle of it. The lines before it are never rewritten.
+            end = data.rfind(b"\n") + 1
+            try:
+                json.loads(data[end:])
+            except ValueError:
+                with path.open("r+b") as ledger:
+                    ledger.truncate(end)
+            else:
+                with path.open("a", encoding="utf-8") as ledger:
+                    ledger.write("\n")
         running = self.state.get("running") or {}
         for slug, child in running.items():
             # Windows reuses PIDs: kill only a process that is still this attempt's Harbor run.
@@ -233,7 +247,13 @@ class Supervisor:
     def launch(self, key: RunKey, attempt: int) -> None:
         jobs_dir = self.exp / "attempts" / key.slug / str(attempt)
         jobs_dir.mkdir(parents=True, exist_ok=True)
-        config, env = job_config(self.plan, self.runs[key], jobs_dir)
+        try:
+            config, env = job_config(self.plan, self.runs[key], jobs_dir)
+        except (TokenError, OSError) as error:
+            self.state["halted"] = f"cannot start {key.slug}: {error}"[:300]
+            log(f"queue halted: {self.state['halted']}. Fix it, then run `resume`.")
+            self.save()
+            return
         config_path = harbor_io.write_job(config, jobs_dir / "config.json")
         output = (jobs_dir / "harbor.log").open("w", encoding="utf-8")
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
@@ -323,6 +343,7 @@ class Supervisor:
             while ready and todo and len(self.children) < self.plan.get("max_concurrent", runs.MAX_CONCURRENT):
                 key = todo.pop(0)
                 self.launch(key, len(ledger.get(key, [])) + 1)
+                ready = not self.state.get("halted")
             self.save()
             time.sleep(POLL_SEC)
         self.save()

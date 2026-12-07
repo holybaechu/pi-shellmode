@@ -234,7 +234,14 @@ def fold(lines: Iterable[dict]) -> dict[RunKey, list[Attempt]]:
 def read_ledger(path: Path) -> dict[RunKey, list[Attempt]]:
     if not path.is_file():
         return {}
-    return fold(json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if lines and not text.endswith("\n"):
+        try:
+            json.loads(lines[-1])
+        except ValueError:
+            lines.pop()  # cut off by a supervisor killed mid-write
+    return fold(json.loads(line) for line in lines if line.strip())
 
 
 def final(attempts: list[Attempt]) -> Attempt | None:

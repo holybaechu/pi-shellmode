@@ -103,6 +103,8 @@ def run_step(run: Run, argv: list[str]) -> int:
     try:
         return run(argv)
     except SystemExit as exit_:
+        if isinstance(exit_.code, str):
+            supervisor.log(f"{argv[0]}: {exit_.code}")
         return exit_.code if isinstance(exit_.code, int) else 1
     except Exception as error:
         supervisor.log(f"{argv[0]} raised {type(error).__name__}: {error}")
@@ -127,7 +129,7 @@ def experiment_step(run: Run, argv: list[str], exp: Path) -> None:
             sleep(POLL_SEC)
             continue
         if state.get("halted"):
-            raise Stopped(f"{exp.name} halted: {state['halted']}. Fix the credential, run `resume {exp.name}`, "
+            raise Stopped(f"{exp.name} halted: {state['halted']}. Fix it, run `resume {exp.name}`, "
                           "then start the chain again.")
         if not running and not left:
             return
