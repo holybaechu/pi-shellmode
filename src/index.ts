@@ -36,7 +36,7 @@ import { attachments } from "./images.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
 import { writeShims } from "./shims.ts";
-import { bashExecute, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
+import { bashExecute, findProgram, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
 
 const DISPATCHER = fileURLToPath(new URL("./dispatcher.mjs", import.meta.url));
 
@@ -122,6 +122,11 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						: message,
 				),
 			};
+		});
+
+		pi.on("session_start", (_event, ctx) => {
+			const program = activeShells().length > 0 ? findProgram(command) : undefined;
+			if (program) ctx.ui.notify(`Shellmode: in Pi's shells, ${command} runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`, "warning");
 		});
 
 		pi.on("session_shutdown", async () => {

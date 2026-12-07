@@ -58,11 +58,11 @@ export interface SessionOptions {
 	readonly shellCommandPrefix?: string;
 }
 
-/** Binds a UI that records each message extensions show with `notify`, and each error of their handlers. */
+/** Binds a UI that records each message extensions show with `notify`, as `<type>: <message>`, and each error of their handlers. */
 export async function recordUI(session: AgentSession): Promise<{ notices: string[]; errors: string[] }> {
 	const notices: string[] = [];
 	const errors: string[] = [];
-	const uiContext = { notify: (message: string) => notices.push(message) } as unknown as ExtensionUIContext;
+	const uiContext = { notify: (message: string, type = "info") => notices.push(`${type}: ${message}`) } as unknown as ExtensionUIContext;
 	await session.bindExtensions({ uiContext, onError: ({ error }) => errors.push(error) });
 	return { notices, errors };
 }

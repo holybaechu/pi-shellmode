@@ -1,14 +1,15 @@
 // Drives a real Pi session (faux model, real bash) with the extension loaded from its file path.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
-import { openSession, probeTool, type ShellResult, type TestSession } from "./session.ts";
+import { openSession, probeTool, recordUI, type ShellResult, type TestSession } from "./session.ts";
 
 const EXTENSION = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
@@ -323,5 +324,41 @@ describe("a command named epsilon", () => {
 			assert.throws(() => createShellmodeExtension({ command }), /command must be one word/, command);
 		}
 		for (const command of ["shellmode", "pi", "epsilon", "my-agent", "Pi_2", "console"]) createShellmodeExtension({ command });
+	});
+});
+
+describe("a program named like the command on PATH", () => {
+	/** What a new session with bash active notifies, with `dir` first on PATH. */
+	async function notices(dir?: string): Promise<string[]> {
+		const key = Object.keys(process.env).find((name) => name.toLowerCase() === "path") ?? "PATH";
+		const path = process.env[key];
+		if (dir) process.env[key] = `${dir}${delimiter}${path}`;
+		try {
+			const testSession = await openSession({ extensionPaths: [EXTENSION] });
+			try {
+				return (await recordUI(testSession.session)).notices;
+			} finally {
+				await testSession.dispose();
+			}
+		} finally {
+			process.env[key] = path;
+		}
+	}
+
+	test("gets a warning that names its path and the command option", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "shellmode-path-"));
+		try {
+			const program = join(dir, process.platform === "win32" ? "shellmode.cmd" : "shellmode");
+			await writeFile(program, "", { mode: 0o755 });
+			assert.deepEqual(await notices(dir), [
+				`warning: Shellmode: in Pi's shells, shellmode runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`,
+			]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("gets no warning when there is none", async () => {
+		assert.deepEqual(await notices(), []);
 	});
 });

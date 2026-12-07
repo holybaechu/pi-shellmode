@@ -2,14 +2,15 @@
 // Git Bash halves every run of backslashes in that argument and silently cuts it near 8K characters, which corrupts
 // heredocs and `shellmode <group> <tool> -` JSON. So on Windows the command goes to a script file and bash sources it.
 import { randomBytes } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	type BashSpawnContext,
 	createBashToolDefinition,
 	createPowerShellToolDefinition,
 	type ExtensionAPI,
+	getAgentDir,
 	getShellConfig,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -71,6 +72,25 @@ export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn
 /** Windows env keys are case-insensitive and usually spell it `Path`. */
 export function pathKey(env: NodeJS.ProcessEnv): string {
 	return (process.platform === "win32" && Object.keys(env).find((key) => key.toLowerCase() === "path")) || "PATH";
+}
+
+/**
+ * The first program named `name` on the PATH that Pi gives its shells: Pi's bin dir, then the process's PATH. On
+ * Windows, a name with an extension of PATHEXT or `.ps1` counts too. Reads the directories, and starts no shell.
+ */
+export function findProgram(name: string): string | undefined {
+	const dirs = [join(getAgentDir(), "bin"), ...(process.env[pathKey(process.env)] ?? "").split(delimiter)].filter(Boolean);
+	const extensions = process.platform === "win32" ? ["", ...(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";"), ".ps1"] : [""];
+	return dirs.flatMap((dir) => extensions.map((extension) => join(dir, name + extension))).find(isProgram);
+}
+
+function isProgram(path: string): boolean {
+	try {
+		accessSync(path, constants.X_OK);
+		return statSync(path).isFile();
+	} catch {
+		return false;
+	}
 }
 
 function shellQuote(text: string): string {
