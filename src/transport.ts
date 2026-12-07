@@ -150,7 +150,8 @@ function ask(names: readonly string[], query: () => CommandsQuery): CommandsQuer
 
 /** Like Pi's shell environment: the process's, with Pi's own bin dir on PATH. */
 function shellEnv(): NodeJS.ProcessEnv {
-	const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+	// Windows env keys are case-insensitive and usually spell it `Path`.
+	const pathKey = (process.platform === "win32" && Object.keys(process.env).find((key) => key.toLowerCase() === "path")) || "PATH";
 	return { ...process.env, [pathKey]: [join(getAgentDir(), "bin"), process.env[pathKey]].filter(Boolean).join(delimiter) };
 }
 
