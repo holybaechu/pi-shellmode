@@ -282,7 +282,7 @@ describe("a required parameter with a default", () => {
 			"  --query <string> (required)",
 			"  --max_results <integer> (default 10)  How many to return",
 			"  --include_spam_trash <boolean> (default false)",
-			'  --format <string> (default "full")',
+			'  --format <full|minimal> (default "full")',
 			'  --labels <array as JSON> (default ["INBOX"])',
 			"  --page <integer> (default 1)",
 		]);
@@ -318,7 +318,7 @@ describe("a flag whose schema is one simple type or null", () => {
 			"  --int <integer>",
 			"  --num <number>",
 			"  --bool <boolean>",
-			"  --status <string>",
+			"  --status <open|closed>",
 			"  --ref <string>",
 			"  --several <value as JSON>",
 			"  --object <value as JSON>",
@@ -344,6 +344,35 @@ describe("a flag whose schema is one simple type or null", () => {
 		assert.deepEqual(callArgs(parse(["probe", "--text", "null"])), { text: "null" });
 		assertUsage(parse(["probe", "--text", "t", "--limit", "null"]), /--limit expects an integer, got "null"/);
 		assertUsage(parse(["probe", "--text", "t", "--force", "null"]), /unexpected argument "null"/);
+	});
+});
+
+describe("a flag whose every alternative pins its value with enum or const", () => {
+	// TypeBox writes a union of literals as `const` branches, and a number literal as type number.
+	const $defs = { State: { type: "string", enum: ["submitted", "in_progress", "waiting_on_customer", "resolved"] } };
+	const properties = {
+		status: { anyOf: [{ type: "string", const: "open" }, { type: "string", const: "closed" }] },
+		priority: { anyOf: [{ type: "string", const: "low" }, { type: "null" }, { type: "string", const: "high" }] },
+		state: { anyOf: [{ $ref: "#/$defs/State" }, { type: "null" }], description: "Its new state" },
+		type: { anyOf: [{ type: "integer", enum: [1, 2, 3, 8] }, { type: "null" }] },
+		size: { anyOf: [{ type: "number", const: 1 }, { type: "number", const: 2 }] },
+		mode: { anyOf: [{ type: "string", const: "auto" }, { type: "string" }] },
+	};
+	const scope = only({ name: "ticket", description: "Update a ticket.", parameters: { type: "object", $defs, properties, required: ["status"] } });
+	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
+
+	test("shows its choices in --list up to the limit, and all of them in --help, and none when an alternative is open", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(list.stdout, "ticket --status <open|closed> [--priority <low|high>] [--state <str>] [--type <1|2|3|8>] [--size <1|2>] [--mode <str>]: Update a ticket.\n");
+		const help = await runCommand(parseCommand(["tools", "ticket", "--help"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
+			"  --status <open|closed> (required)",
+			"  --priority <low|high>",
+			"  --state <submitted|in_progress|waiting_on_customer|resolved>  Its new state",
+			"  --type <1|2|3|8>",
+			"  --size <1|2>",
+			"  --mode <string>",
+		]);
 	});
 });
 

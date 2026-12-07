@@ -307,7 +307,7 @@ function toolLine(tool: ToolSpec): string {
 	return `${synopsis(tool)}: ${firstLine(tool.description)}`;
 }
 
-/** Enum choices longer than this show as `<str>`. */
+/** In the section and `--list`, choices longer than this show as their type, such as `<str>`. `--help` shows them all. */
 const CHOICES_LIMIT = 40;
 
 /** `name --required <type> [--optional <type>] [--switch]`, from the tool's parameter schema. */
@@ -484,7 +484,7 @@ interface Flag {
 	readonly key: string;
 	readonly schema: PropertySchema;
 	readonly kind: FlagKind;
-	/** A string flag's enum choices. */
+	/** The values a string or number flag takes, from `enum` or `const`. */
 	readonly choices: readonly unknown[];
 	/** Whether its schema accepts null, so that `null` passes null. */
 	readonly nullable: boolean;
@@ -504,13 +504,16 @@ function flagsOf(schema: ObjectSchema): Flag[] {
 	});
 }
 
-/** The one simple type that a schema's alternatives other than null share, with a string's choices, else `json`. */
+/**
+ * The one simple type that a schema's alternatives other than null share, else `json`. A string or number has choices
+ * when each alternative pins its value with `enum` or `const`, as TypeBox writes a union of literals.
+ */
 function kindOf(schema: PropertySchema, root: object): Pick<Flag, "kind" | "choices"> {
 	const alternatives = nonNull(schema, root, new Set());
 	const [kind, ...others] = new Set(alternatives.map(({ type }) => type));
 	if (others.length > 0 || !SIMPLE_KINDS.includes(kind)) return { kind: "json", choices: [] };
-	const [only, ...more] = alternatives;
-	const choices = kind === "string" && more.length === 0 && Array.isArray(only?.enum) ? only.enum.filter((choice) => choice !== null) : [];
+	const pinned = alternatives.map((alternative) => (Array.isArray(alternative.enum) ? alternative.enum : Object.hasOwn(alternative, "const") ? [alternative.const] : undefined));
+	const choices = kind !== "boolean" && pinned.every(Array.isArray) ? [...new Set(pinned.flat())].filter((choice) => choice !== null) : [];
 	return { kind: kind as FlagKind, choices };
 }
 
@@ -602,8 +605,8 @@ function formatList(scope: CommandScope | GroupScope): string {
 }
 
 function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
-	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, required }) => {
-		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;
+	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, choices, required }) => {
+		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : choices.join("|") || kind;
 		const note = required ? " (required)" : Object.hasOwn(property, "default") ? ` (default ${JSON.stringify(property.default)})` : "";
 		// A JSON flag's own schema is the only place a hidden tool's nested arguments show. Its label names a string `type`.
 		const { description, default: _default, ...shown } = property as Record<string, unknown>;
