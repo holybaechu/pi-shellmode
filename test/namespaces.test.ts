@@ -62,6 +62,16 @@ test("a name Windows reserves for a device never becomes a command", () => {
 	});
 });
 
+test("every command starts with a letter, since PowerShell reads 123-2, 1gb and 0x10 as numbers", () => {
+	assert.deepEqual(commandsOf(["mcp-123"], [{ namespace: "mcp__123", alias: "123" }, { namespace: "1gb" }, { namespace: "0x10", alias: "0x10" }, { namespace: "_" }], [{ namespace: "__1gb" }]), {
+		mcp__123: "mcp-123-2",
+		"1gb": "namespace-1gb",
+		"0x10": "namespace-0x10",
+		_: "namespace",
+		__1gb: "namespace-1gb-2",
+	});
+});
+
 test("a namespace tries a bounded number of names, and goes without a command when the shells have them all", () => {
 	const named = registry();
 	let asked = 0;

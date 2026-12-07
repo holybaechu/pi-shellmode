@@ -6,8 +6,11 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { NamespaceName } from "./command.ts";
 
-/** One word in bash and PowerShell, and a file name everywhere. */
-const COMMAND_NAME = /^[A-Za-z0-9][\w-]*$/;
+/**
+ * One word in bash and PowerShell, and a file name everywhere. It starts with a letter, since PowerShell reads a word
+ * that starts with a digit, such as `1gb-2`, as a number.
+ */
+const COMMAND_NAME = /^[A-Za-z][\w-]*$/;
 
 /** Names no command takes, in lower case: `tool`, and the device names that Windows gives no file. */
 const RESERVED = new Set(["tool", "con", "prn", "aux", "nul", ..."123456789".split("").flatMap((digit) => [`com${digit}`, `lpt${digit}`])]);
@@ -65,11 +68,12 @@ export function createNamespaceRegistry(shims: readonly string[]): NamespaceRegi
 /**
  * The names a namespace's command may take, best first. An MCP server's namespace, such as `mcp__ci_runs`, first wants the
  * server's name as the namespace spells it, and another namespace its alias or else its own name. Then comes the
- * fallback, the namespace's name as tool names spell it with `__` turned into `-` (`mcp-ci_runs`), then the fallback
- * numbered from 2.
+ * fallback, the namespace's name as tool names spell it with `__` turned into `-` (`mcp-ci_runs`), led by `namespace-`
+ * when it would not start with a letter, then the fallback numbered from 2.
  */
 function candidates({ namespace, alias }: NamespaceName): string[] {
-	const fallback = namespace.replace(/[^A-Za-z0-9_]/g, "_").replaceAll("__", "-").replace(/^[_-]+/, "") || "namespace";
+	const spelled = namespace.replace(/[^A-Za-z0-9_]/g, "_").replaceAll("__", "-").replace(/^[_-]+/, "");
+	const fallback = /^[A-Za-z]/.test(spelled) ? spelled : ["namespace", spelled].filter(Boolean).join("-");
 	return [
 		namespace.startsWith("mcp__") ? namespace.slice("mcp__".length) : (alias ?? namespace),
 		fallback,
