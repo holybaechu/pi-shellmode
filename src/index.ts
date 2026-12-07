@@ -124,7 +124,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		// Pi prepares a run's loadouts after this, so they name the namespaces from the shells' commands.
 		pi.on("before_agent_start", async (_event, ctx) => {
 			const current = startSession();
-			if (current.listed) return;
+			// A run with no Shellmode shell names no namespace, and a later run with one waits instead.
+			if (current.listed || activeShells().length === 0) return;
 			current.listed = await current.inventory;
 			// The session ended or was replaced while it waited, and `ctx` with it.
 			if (session !== current) return;

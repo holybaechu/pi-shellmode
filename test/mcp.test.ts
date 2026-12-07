@@ -467,6 +467,19 @@ describe("a session's commands", () => {
 		}
 	});
 
+	test("keep a run with no Shellmode shell active from waiting for them, or warning", async () => {
+		const testSession = await openSession({ extensionFactories: [createShellmodeExtension()], tools: ["read", "edit"], shellCommandPrefix: STALL });
+		try {
+			const ui = await recordUI(testSession.session);
+			const started = performance.now();
+			await testSession.declarations();
+			assert.ok(performance.now() - started < 5000, "the run waited for the listing");
+			assert.deepEqual(ui, { notices: [], errors: [] });
+		} finally {
+			await testSession.dispose();
+		}
+	});
+
 	test("show no warning when the session ends while the first run waits for them", async () => {
 		let reached = () => {};
 		const waiting = new Promise<void>((resolve) => {
