@@ -15,6 +15,8 @@ from math import comb
 from pathlib import Path
 from typing import NamedTuple
 
+from report import GRADED
+
 UNKNOWN = re.compile(r'unknown (?:tool|group) "([^"]+)"')
 MISSING = re.compile(r"(?:^|[\s:])([\w.-]+): command not found|'([\w.-]+)' is not recognized|The term '([\w.-]+)' is not recognized")
 REQUIRED = re.compile(r"^\S+: missing required ", re.M)
@@ -70,7 +72,7 @@ def count(experiment: Path) -> dict[str, list[Run]]:
     results = experiment.parent.parent / "results" / experiment.name / "runs.jsonl"
     for line in results.open(encoding="utf-8"):
         run = json.loads(line)
-        if run["source"] != "automationbench":
+        if run["source"] != "automationbench" or run["status"] not in GRADED or not run.get("trial_dir"):
             continue
         trial = experiment / run["trial_dir"].split("/", 2)[2] / "agent" / "trajectory.json"
         trajectory = json.loads(trial.read_text(encoding="utf-8")) if trial.is_file() else {}
