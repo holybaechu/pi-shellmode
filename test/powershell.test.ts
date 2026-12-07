@@ -6,9 +6,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { type ExtensionAPI, getPowerShellConfig } from "@earendil-works/pi-coding-agent";
+import { createCodemodeExtension, type ExtensionAPI, getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { createShellmodeExtension } from "../src/index.ts";
-import { openSession, probeTool, type TestSession } from "./session.ts";
+import { mcpExtension, mcpServer, openSession, probeTool, type ShellResult, type TestSession } from "./session.ts";
 
 const WINDOWS = process.platform === "win32";
 
@@ -235,6 +235,40 @@ for (const edition of EDITIONS) {
 			const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
 			assert.equal(nested.length, 3);
 			for (const call of nested) assert.equal(call.parentToolCallId, id);
+		});
+	});
+
+	describe(`an MCP server's command in ${edition.name}`, { skip: edition.skip }, () => {
+		let testSession: TestSession;
+		let logDir: string;
+		let first: ShellResult;
+		let restore = async () => {};
+
+		before(async () => {
+			if (edition.hidePwsh) restore = await hidePwsh();
+			logDir = await mkdtemp(join(tmpdir(), "shellmode-mcp-"));
+			testSession = await openSession({
+				extensionFactories: [createShellmodeExtension(), createCodemodeExtension(), mcpServer("demo", "codemode"), mcpExtension(join(logDir, "mcp.log"))],
+				tools: ["+powershell", "-bash"],
+			});
+			await testSession.session.bindExtensions({});
+			first = await testSession.run("powershell", "demo upper --text hi");
+		});
+
+		after(async () => {
+			await testSession?.dispose();
+			await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
+			await restore();
+		});
+
+		test("runs the server's tools with flags and with a here-string on stdin, and lists them", async () => {
+			assert.equal(first.isError, false, first.output);
+			assert.equal(first.output.trim(), "HI");
+			const piped = await testSession.run("powershell", ["@'", JSON.stringify({ text: "é 한글 \\ 'q'" }), "'@ | demo upper -"].join("\n"));
+			assert.equal(piped.isError, false, piped.output);
+			assert.equal(piped.output.trim(), "É 한글 \\ 'Q'");
+			const list = await testSession.run("powershell", 'demo --list; demo nosuch 2> $null; "usage=$LASTEXITCODE"');
+			assert.deepEqual(list.output.trim().split(/\r?\n/), ["echo --text <str>: Echo text back", "upper --text <str>: Upper-case text", "usage=2"]);
 		});
 	});
 }
