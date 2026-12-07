@@ -13,13 +13,14 @@ for (const stream of [process.stdout, process.stderr]) {
 
 const [first = "", ...rest] = process.argv.slice(2);
 const fromFile = first === REQUEST_FILE_FLAG;
-/** @type {import("./protocol.mjs").ToolInvocation} */
-const invocation = fromFile ? JSON.parse(readFileSync(rest[0] ?? "", "utf8")) : { command: first, argv: rest };
-const { command } = invocation;
+const invocation = fromFile ? readRequest(rest[0] ?? "") : { command: first, argv: rest };
+const command = invocation?.command;
 const endpoint = process.env[ENV.socket];
 const token = process.env[ENV.token];
 
-if (!endpoint || !token) {
+if (!invocation) {
+	process.exitCode = EXIT.unavailable;
+} else if (!endpoint || !token) {
 	process.stderr.write(`${command}: no Shellmode bridge here; \`${command}\` only works inside Pi's bash and powershell tools\n`);
 	process.exitCode = EXIT.unavailable;
 } else {
@@ -33,6 +34,19 @@ if (!endpoint || !token) {
 		const reason = error instanceof Error ? error.message : String(error);
 		process.stderr.write(`${command}: Shellmode bridge unavailable (${reason}); the shell call that started this command has ended\n`);
 		process.exitCode = EXIT.unavailable;
+	}
+}
+
+/** The PowerShell shim's request, or undefined once it has said why the file cannot be read. */
+function readRequest(/** @type {string} */ path) {
+	try {
+		/** @type {import("./protocol.mjs").ToolInvocation} */
+		const { command, argv } = JSON.parse(readFileSync(path, "utf8"));
+		return { command, argv };
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		process.stderr.write(`Shellmode request file ${path} unreadable (${reason})\n`);
+		return undefined;
 	}
 }
 
