@@ -2,7 +2,7 @@
 // Git Bash halves every run of backslashes in that argument and silently cuts it near 8K characters, which corrupts
 // heredocs and `tool <name> -` JSON. So on Windows the command goes to a script file and bash sources it.
 // Also which names each shell already has as commands, so that a namespace's command never shadows one.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,6 +122,18 @@ export function commandsAmong(names: readonly string[], query: () => CommandsQue
 		);
 		child.stdin?.end(asked.input);
 	});
+}
+
+/** {@link commandsAmong}, while the process waits. */
+export function commandsAmongNow(names: readonly string[], query: () => CommandsQuery): string[] | undefined {
+	const asked = ask(names, query);
+	if (Array.isArray(asked)) return asked;
+	try {
+		const stdout = execFileSync(asked.file, asked.args, { env: shellEnv(), timeout: PROBE_TIMEOUT_MS, windowsHide: true, input: asked.input, encoding: "utf8", stdio: "pipe" });
+		return among(stdout, names);
+	} catch {
+		return undefined;
+	}
 }
 
 const PROBE_TIMEOUT_MS = 10_000;

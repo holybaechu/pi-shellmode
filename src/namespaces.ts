@@ -25,6 +25,11 @@ export interface NamespaceRegistry {
 	 * have. True when any namespace got a command.
 	 */
 	settle(namespaces: readonly NamespaceName[], existing: (names: readonly string[]) => Promise<ShellsAnswer>): Promise<boolean>;
+	/**
+	 * `settle` for a caller that cannot wait, while the shells answer. It asks once per namespace, and leaves a namespace
+	 * the shells could not answer for to `settle`.
+	 */
+	settleNow(namespaces: readonly NamespaceName[], existing: (names: readonly string[]) => ShellsAnswer): boolean;
 	/** Waits for `settle` calls in flight, then removes the shims. */
 	dispose(): Promise<void>;
 }
@@ -38,6 +43,7 @@ export function createNamespaceRegistry(shims: readonly string[]): NamespaceRegi
 	const commands = new Map<string, string>();
 	/** The commands, in lower case, since Windows and macOS find a command whatever its case. */
 	const taken = new Set<string>();
+	const askedNow = new Set<string>();
 	let dir: string | undefined;
 	let queue: Promise<unknown> = Promise.resolve();
 
@@ -84,6 +90,11 @@ export function createNamespaceRegistry(shims: readonly string[]): NamespaceRegi
 			});
 			queue = settling.catch(() => {});
 			return settling;
+		},
+		settleNow(namespaces, existing) {
+			const steps = name(namespaces.filter(({ namespace }) => !askedNow.has(namespace)));
+			for (const { namespace } of namespaces) askedNow.add(namespace);
+			for (let step = steps.next(); ; step = steps.next(existing(step.value))) if (step.done) return step.value;
 		},
 		async dispose() {
 			await queue;

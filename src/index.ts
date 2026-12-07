@@ -10,6 +10,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionFactory,
 	getPowerShellConfig,
+	type ToolNamespace,
 } from "@earendil-works/pi-coding-agent";
 import { openBridge, type Bridge } from "./bridge.ts";
 import {
@@ -32,7 +33,7 @@ import {
 import { createNamespaceRegistry, type ShellsAnswer } from "./namespaces.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
 import { ENV, EXIT } from "./protocol.mjs";
-import { bashCommands, bashExecute, commandsAmong, powershellCommands, powershellExecute, type ShellCommands, type ShellTransport } from "./transport.ts";
+import { bashCommands, bashExecute, commandsAmong, commandsAmongNow, powershellCommands, powershellExecute, type ShellCommands, type ShellTransport } from "./transport.ts";
 
 /**
  * Holds both shims: `tool` for sh, and `tool.ps1`, which PowerShell finds before the extensionless `tool`. A namespace's
@@ -96,9 +97,11 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		// A namespace's command must not shadow a command of any shell the model has when the command is named.
 		const existing = async (names: readonly string[]) =>
 			answerOfAll(await Promise.all(activeShells().map((shell) => commandsAmong(names, () => SHELLS[shell].commands(pi, names)))));
-		/** The namespaces of the tools registered now, each with its first alias. */
+		const existingNow = (shells: readonly Shell[]) => (names: readonly string[]) =>
+			answerOfAll(shells.map((shell) => commandsAmongNow(names, () => SHELLS[shell].commands(pi, names))));
+		/** The namespaces of the tools registered now. */
 		const registered = (): NamespaceName[] =>
-			pi.getAllTools().flatMap(({ exposure, namespace }) => (namespace && exposure !== "hidden" ? [{ namespace: namespace.name, alias: namespace.aliases?.[0] }] : []));
+			pi.getAllTools().flatMap(({ exposure, namespace }) => (namespace && exposure !== "hidden" ? [namespaceName(namespace)] : []));
 		/** Names the commands of new namespaces. The shell descriptions list commands, so the loadout is then prepared again. */
 		const settle = async (namespaces: readonly NamespaceName[]) => {
 			if (activeShells().length > 0 && (await registry.settle(namespaces, existing))) pi.setActiveTools(pi.getActiveTools());
@@ -140,11 +143,19 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// only when the selection (`--tools`, `defaultTools`, `setActiveTools()`) names them.
 				defaultActive: false,
 				prepareLoadout: (loadout) => {
+					const names = loadout.declared.map((tool) => tool.name);
+					const callable = shellmodeTools(loadout.callable);
+					// Pi prepares the first request's loadout after it waited for `direct` MCP servers, too late for
+					// `before_agent_start`, so a namespace that registered since gets its command here.
+					const namespaces = callable.flatMap(({ name }) => {
+						const namespace = loadout.getNamespace(name);
+						return namespace ? [namespaceName(namespace)] : [];
+					});
+					registry.settleNow(namespaces, existingNow(shells.filter((candidate) => names.includes(candidate))));
 					// Like codemode's "only": hide the direct tools, whose work `tool` or the shell does, the other tools `tool`
 					// calls, such as deferred ones tool_search loaded, and the ones `tool` replaces. Other model-only tools, the
 					// shells among them, stay declared.
-					const reached = new Set(shellmodeTools(loadout.callable).map((tool) => tool.name));
-					const names = loadout.declared.map((tool) => tool.name);
+					const reached = new Set(callable.map((tool) => tool.name));
 					const hidden = names.filter(
 						(name) => hides(name) && (loadout.getExposure(name) === "direct" || reached.has(name) || REPLACED.has(name)),
 					);
@@ -209,6 +220,10 @@ function windowsPowerShell(): boolean {
 		// No PowerShell at all: the tool fails on its own, and the section's syntax does not matter.
 		return false;
 	}
+}
+
+function namespaceName(namespace: ToolNamespace): NamespaceName {
+	return { namespace: namespace.name, alias: namespace.aliases?.[0] };
 }
 
 /** The shells' answers, merged: undefined when one of them could not tell. */
