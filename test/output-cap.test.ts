@@ -33,7 +33,7 @@ function text(result: { content: readonly ({ type: "text"; text: string } | { ty
 
 describe("capOutput", () => {
 	const cap: OutputCap = { maxLines: 10, maxBytes: 1000 };
-	const run = (output: string, rest: { isError?: boolean; details?: { fullOutputPath?: string } } = {}) =>
+	const run = (output: string, rest: { isError?: boolean; details?: { fullOutputPath?: string; fullOutputError?: string } } = {}) =>
 		capOutput(async () => ({ content: [{ type: "text", text: output }], details: rest.details, structuredContent: { output }, isError: rest.isError }), cap, "bash");
 
 	test("leaves text within both limits untouched", async () => {
@@ -111,6 +111,18 @@ describe("capOutput", () => {
 		await assert.rejects(capOutput(async () => Promise.reject(short), cap, "bash"), (error) => error === short);
 	});
 
+	test("rethrows an error Pi truncated as it is when Pi could not save the full output", async () => {
+		const piTruncated = new Error(
+			`${numbers(1001, 3000).join("\n")}\n\n[Showing lines 1001-3000 of 3000. Could not save the full output: ENOSPC: no space left on device]\n\nCommand aborted`,
+		);
+		await assert.rejects(capOutput(async () => Promise.reject(piTruncated), cap, "bash"), (error) => error === piTruncated);
+	});
+
+	test("leaves a result Pi truncated whole when Pi could not save the full output", async () => {
+		const output = numbers(1001, 3000).join("\n");
+		assert.equal(text(await run(output, { details: { fullOutputError: "ENOSPC: no space left on device" } })), output);
+	});
+
 	test("leaves the text whole when it cannot save the full output", async () => {
 		const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
 		const missing = join(tmpdir(), "no-such-dir", "deeper");
@@ -183,6 +195,15 @@ describe("the default cap through bash", () => {
 		const piFile = /^\[Showing lines 1001-3000 of 3000\. Full output: (.+)\]$/.exec(capped.tail.at(-1) ?? "")?.[1];
 		assert.ok(piFile, output);
 		assert.equal(capped.path, piFile.replaceAll("\\", "/"));
+		assert.equal(await readFile(capped.path, "utf8"), `${numbers(1, 3000).join("\n")}\n`);
+	});
+
+	test("when Pi truncated the output of a command that timed out, the marker points at the file Pi saved", async () => {
+		const { output, isError } = await testSession.call("bash", { command: "seq 1 3000; sleep 60", timeout: 3 });
+		assert.equal(isError, true, output);
+		const capped = parseCapped(output);
+		assert.match(capped.tail.at(-3) ?? "", /^\[Showing lines 1001-3000 of 3000\. Full output: /, output);
+		assert.equal(capped.tail.at(-1), "Command timed out after 3 seconds");
 		assert.equal(await readFile(capped.path, "utf8"), `${numbers(1, 3000).join("\n")}\n`);
 	});
 });
