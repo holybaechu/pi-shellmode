@@ -78,6 +78,9 @@ def oracle(args: argparse.Namespace) -> int:
         print(f"{args.source}: no candidates yet")
         return 1
     if args.only:
+        if unknown := [name for name in args.only if name not in {task.name for task in tasks}]:
+            print(f"not {args.source} candidates: {', '.join(unknown)}")
+            return 1
         tasks = [task for task in tasks if task.name in args.only]
     if unfetched(tasks):
         return 1
@@ -137,14 +140,16 @@ def print_oracle(job_dir: Path, tasks: list[Task], *, verified: bool) -> int:
                 outcome = "RAN (verification off)"
             wall = harbor_io.seconds(result.get("started_at"), result.get("finished_at"))
         failed += not outcome.startswith(("PASS", "RAN"))
-        print(f"  {task.name:45} {outcome:24} wall {wall and round(wall)}s  image {size} MB compressed  {image}")
+        wall_text = "-" if wall is None else f"{round(wall)}s"
+        size_text = "-" if size is None else size
+        print(f"  {task.name:45} {outcome:24} wall {wall_text}  image {size_text} MB compressed  {image or '-'}")
     return 1 if failed else 0
 
 
 def dry_cmd(args: argparse.Namespace) -> int:
     import dry
 
-    keys = args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]
+    keys = list(dict.fromkeys(args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]))
     tasks = [find_task(key) for key in keys]
     judge_task = find_task(args.judge_task) if args.judge_task else None
     if unfetched([*tasks, *([judge_task] if judge_task else [])]):
@@ -189,17 +194,21 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
         out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
         if ref == pack.WORKTREE:
-            diff = subprocess.run(["git", "diff", "--stat", "HEAD", "--", "src", "package.json"],
+            files = ["package.json", *json.loads((pack.REPO / "package.json").read_text(encoding="utf-8"))["files"]]
+            diff = subprocess.run(["git", "diff", "--stat", "HEAD", package.tree, "--", *files],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
             out[arm]["diff_stat"] = diff or "(no uncommitted changes to the package)"
     return out
 
 
 def token_file(args: argparse.Namespace) -> Path:
-    from shellmode_agent import read_token, token_path
+    from shellmode_agent import TokenError, read_token, token_path
 
     path = Path(args.token_file).expanduser() if args.token_file else token_path()
-    read_token(path)
+    try:
+        read_token(path)
+    except TokenError as error:
+        raise SystemExit(str(error)) from None
     return path.resolve()
 
 
@@ -243,10 +252,10 @@ def confirm(runs: list[dict], concurrent: int, yes: bool) -> bool:
 
 def calibrate(args: argparse.Namespace) -> int:
     if args.tasks:
-        tasks = [find_task(key) for key in args.tasks]
+        tasks = [find_task(key) for key in dict.fromkeys(args.tasks)]
     else:
         tasks = []
-        for source in args.sources or list(suite.SOURCES):
+        for source in dict.fromkeys(args.sources or suite.SOURCES):
             found = suite.candidates(source)
             print(f"{source}: {len(found)} candidates" + ("" if found else " (none yet; skipped)"))
             tasks += found
@@ -286,6 +295,12 @@ def ab(args: argparse.Namespace) -> int:
         print(f"{prereg}: no pre-registration. Fill in bench/preregistration.md first, as a copy.")
         return 1
     picked = pick(frozen["tasks"], args.split, args.sources)
+    if not picked:
+        print(f"no {args.split} tasks" + (f" from {', '.join(args.sources)}" if args.sources else "")
+              + " in bench/frozen.json")
+        return 1
+    if unfetched([Task(entry["source"], entry["task"]) for entry in picked]):
+        return 1
     drift = []
     for entry in picked:
         task = Task(entry["source"], entry["task"])
@@ -325,8 +340,11 @@ def experiment(name: str | None) -> Path:
     if name and Path(name).is_dir():
         return Path(name).resolve()
     if name:
+        if not (RUNS / name / "plan.json").is_file():
+            raise SystemExit(f"{name}: no such experiment under bench/runs")
         return RUNS / name
-    dirs = sorted((path for path in RUNS.glob("*") if (path / "plan.json").is_file()), key=lambda p: p.stat().st_mtime)
+    dirs = sorted((path for path in RUNS.glob("*") if (path / "plan.json").is_file()),
+                  key=lambda p: (p / "plan.json").stat().st_mtime)
     if not dirs:
         raise SystemExit("no experiments under bench/runs")
     return dirs[-1]

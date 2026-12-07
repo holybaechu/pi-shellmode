@@ -28,6 +28,7 @@ WORKTREE = "worktree"
 class Package:
     ref: str
     commit: str
+    tree: str  # what the package holds: the commit's tree, or the worktree's as a commit would hold it
     path: Path
     sha256: str
 
@@ -84,13 +85,14 @@ def _tar(entries: list[tuple[str, int, bytes]]) -> bytes:
 def pack(ref: str, out_dir: Path) -> Package:
     if ref == WORKTREE:
         commit = git("rev-parse", "HEAD").decode().strip()
-        data = _tar(_entries_at(_worktree_tree()))
+        tree = _worktree_tree()
     else:
         commit = git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
-        data = _tar(_entries_at(commit))
+        tree = git("rev-parse", f"{commit}^{{tree}}").decode().strip()
+    data = _tar(_entries_at(tree))
     digest = hashlib.sha256(data).hexdigest()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"pi-shellmode-{digest[:16]}.tar"
     if not path.exists():
         path.write_bytes(data)
-    return Package(ref=ref, commit=commit, path=path, sha256=digest)
+    return Package(ref=ref, commit=commit, tree=tree, path=path, sha256=digest)
