@@ -178,12 +178,19 @@ export function foldCase(name: string): string {
 /** Runs `file` with Pi's shell environment, and returns the lines it prints. Rejects when it fails or `signal` aborts. */
 export function linesOf({ file, args, input }: { file: string; args: readonly string[]; input?: string }, signal: AbortSignal): Promise<string[]> {
 	return new Promise((resolve, reject) => {
-		const child = execFile(file, args, { env: shellEnv(), maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) =>
-			error ? reject(error) : resolve(stdout.split(/\r?\n/)),
-		);
+		const child = execFile(file, args, { env: shellEnv(), maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+			signal.removeEventListener("abort", end);
+			if (error) reject(error);
+			else resolve(stdout.split(/\r?\n/));
+		});
 		// Git Bash's bash.exe runs bash in a process of its own, which outlives a kill of bash.exe, so on Windows an abort
-		// ends the child's whole tree. Once the child exits, its process ID may be another's.
-		const end = () => (process.platform === "win32" ? execFile(TASKKILL, ["/F", "/T", "/PID", String(child.pid)], { windowsHide: true }, () => {}) : child.kill());
+		// ends the child's whole tree. Once the child exits, its process ID may be another's, and a child that never started
+		// has none.
+		const end = () => {
+			if (child.pid === undefined) return;
+			if (process.platform === "win32") execFile(TASKKILL, ["/F", "/T", "/PID", String(child.pid)], { windowsHide: true }, () => {});
+			else child.kill();
+		};
 		signal.addEventListener("abort", end, { once: true });
 		child.once("exit", () => signal.removeEventListener("abort", end));
 		// A shell that exits before it reads its stdin closes the pipe, which must not end Pi's process.

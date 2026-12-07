@@ -1,6 +1,7 @@
 // Which names each shell already runs as commands, listed by the real shells.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import { getEventListeners } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -149,6 +150,21 @@ test("a listing that never settles ends when the signal aborts", { timeout: 20_0
 test("a shell that exits before it reads its stdin fails, and leaves Pi's process running", async () => {
 	const exits = { file: process.execPath, args: ["-e", "process.exit(3)"], input: "x".repeat(16 * 1024 * 1024) };
 	await assert.rejects(linesOf(exits, AbortSignal.timeout(10_000)));
+});
+
+test("a shell that cannot start fails, and leaves its signal as it found it", async () => {
+	const controller = new AbortController();
+	await assert.rejects(linesOf({ file: join(tmpdir(), "no-such-shell"), args: [] }, controller.signal), { code: "ENOENT" });
+	assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+	const starts = mock.method(childProcess, "execFile");
+	syncBuiltinESMExports();
+	try {
+		controller.abort();
+		assert.equal(starts.mock.callCount(), 0);
+	} finally {
+		mock.restoreAll();
+		syncBuiltinESMExports();
+	}
 });
 
 test("PowerShell has either edition's aliases, functions and keywords, and the programs on PATH, and starts no process", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
