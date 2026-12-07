@@ -248,10 +248,9 @@ def test_problems_name_each_bad_step(steps, problem):
     assert any(problem in line for line in found), found
 
 
-def test_status_shows_each_step_and_the_running_experiment(world, monkeypatch):
+def test_status_shows_each_step_and_the_running_experiment(world):
     make()
     world.run(CALIBRATE["argv"])
-    monkeypatch.setattr(supervisor, "alive", lambda pid: False)
     text = chain.status("night")
     assert "night: 0 of 3 steps done; driver not running" in text
     assert "0 current cli.py calibrate" in text

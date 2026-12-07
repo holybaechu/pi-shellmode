@@ -116,7 +116,7 @@ function ownName({ namespace, alias }: NamespaceName): string {
 /**
  * The command's scope: {@link TOOLS_GROUP} with the tools of no namespace, then the group of each namespace `names`
  * names, with its tools. The tools of a namespace without a name are in no group. `guidelinesOf` gives a tool's
- * `promptGuidelines` by Pi's name, for `--list` and `--help`.
+ * `promptGuidelines` by Pi's name, for the description section, `--list` and `--help`.
  */
 export function splitTools(
 	command: string,
@@ -217,17 +217,16 @@ function usageOf(scope: CommandScope | GroupScope): string {
 /**
  * The shell's description followed by its Shellmode section, or `base` alone when the command has no tool to call.
  * `tools` are those of {@link TOOLS_GROUP}, which the section lists. `declared` names the tools whose declarations the
- * model also sees, so the section does not repeat their guidelines. `guidelines` holds the tools' `promptGuidelines`, by
- * name. The system prompt leaves them out for undeclared tools, so the section shows those under the tool's line. Each
- * of `groups`, a namespace's group, gets one line.
+ * model also sees, so the section does not repeat their guidelines. The system prompt leaves the guidelines of
+ * undeclared tools out, so the section shows those under the tool's line. Each of `groups`, a namespace's group, gets
+ * one line.
  */
 export function describeShell(
 	syntax: ShellSyntax,
 	command: string,
 	base: string,
-	tools: readonly ToolSpec[],
+	tools: readonly CommandTool[],
 	declared: readonly string[],
-	guidelines: ReadonlyMap<string, readonly string[]>,
 	groups: readonly ToolGroup[] = [],
 ): string {
 	if (tools.length === 0 && groups.length === 0) return base;
@@ -243,7 +242,7 @@ export function describeShell(
 		...(tools.length === 0 ? [] : [`- ${TOOLS_GROUP} (${count(tools.length)}):`]),
 		...tools.flatMap((tool) => [
 			`  - ${toolLine(tool)}`,
-			...(declared.includes(tool.name) ? [] : items(guidelines.get(tool.name) ?? [], "    ")),
+			...(declared.includes(tool.name) ? [] : items(tool.guidelines ?? [], "    ")),
 		]),
 		...groups.map(({ name, description, count: tools }) => `- ${name} (${count(tools)})${description ? `: ${firstLine(description)}` : ""}`),
 	];

@@ -289,7 +289,7 @@ def ab(args: argparse.Namespace) -> int:
     drift = []
     for entry in picked:
         task = Task(entry["source"], entry["task"])
-        digest = harbor_io.task_digest(task, entry["task_digest"] if task.local_dir is None else None)
+        digest = harbor_io.task_digest(task, entry["task_digest"])
         image = harbor_io.image_digest(entry["image"]) if entry["image"] else None
         if digest != entry["task_digest"]:
             drift.append(f"{entry['task']}: task {digest} != frozen {entry['task_digest']}")
