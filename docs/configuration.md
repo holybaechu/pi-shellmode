@@ -23,5 +23,5 @@ Run it with a TypeScript loader such as `tsx`, because Node does not strip types
 
 | Option | Default | Effect |
 |---|---|---|
-| `declare` | `[]` | Tools the model still sees next to its shell, such as `edit`. Declared extension and MCP tools stay callable through `tool` too. Name `tool_search` or `codemode` here to keep them. |
+| `declare` | `[]` | Tools the model still sees next to its shell, such as `edit`. Declared tools stay callable from the shell too, through `tool` or their MCP server's command. Name `tool_search` or `codemode` here to keep them. |
 | `outputCap` | 256 lines, 10 KiB | Longer output keeps its start and end, and names a file with all of it. `false` turns the cap off. |
