@@ -335,37 +335,59 @@ describe("a command named epsilon", () => {
 });
 
 describe("a program named like the command on PATH", () => {
-	/** What a new session with bash active notifies, with `dir` first on PATH. */
-	async function notices(dir?: string): Promise<string[]> {
+	const POWERSHELL = ["+powershell", "-bash"];
+	const warning = (program: string) => `warning: Shellmode: in Pi's shells, shellmode runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`;
+
+	/**
+	 * What a new session with Pi's `tools` notifies, with a new dir first on PATH, as `entry` writes it, that holds the
+	 * empty file `file`. The notices name the dir `<dir>`.
+	 */
+	async function notices(file?: string, tools?: string[], entry = (dir: string) => dir): Promise<string[]> {
 		const key = Object.keys(process.env).find((name) => name.toLowerCase() === "path") ?? "PATH";
 		const path = process.env[key];
-		if (dir) process.env[key] = `${dir}${delimiter}${path}`;
+		const dir = await mkdtemp(join(tmpdir(), "shellmode-path-"));
 		try {
-			const testSession = await openSession({ extensionPaths: [EXTENSION] });
+			if (file) await writeFile(join(dir, file), "", { mode: 0o755 });
+			process.env[key] = `${entry(dir)}${delimiter}${path}`;
+			const testSession = await openSession({ extensionPaths: [EXTENSION], tools });
 			try {
-				return (await recordUI(testSession.session)).notices;
+				return (await recordUI(testSession.session)).notices.map((notice) => notice.replaceAll(dir, "<dir>"));
 			} finally {
 				await testSession.dispose();
 			}
 		} finally {
 			process.env[key] = path;
+			await rm(dir, { recursive: true, force: true });
 		}
 	}
 
 	test("gets a warning that names its path and the command option", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "shellmode-path-"));
-		try {
-			const program = join(dir, process.platform === "win32" ? "shellmode.cmd" : "shellmode");
-			await writeFile(program, "", { mode: 0o755 });
-			assert.deepEqual(await notices(dir), [
-				`warning: Shellmode: in Pi's shells, shellmode runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`,
-			]);
-		} finally {
-			await rm(dir, { recursive: true, force: true });
-		}
+		const file = process.platform === "win32" ? "shellmode.exe" : "shellmode";
+		assert.deepEqual(await notices(file), [warning(join("<dir>", file))]);
 	});
 
 	test("gets no warning when there is none", async () => {
 		assert.deepEqual(await notices(), []);
+	});
+
+	describe("on Windows", { skip: process.platform !== "win32" && "Windows runs a program by its extension" }, () => {
+		test("gets a warning only when an active shell runs it by the command's name: Git Bash no .ps1 or .cmd, PowerShell no file without an extension", async () => {
+			assert.deepEqual(await notices("shellmode.ps1"), []);
+			assert.deepEqual(await notices("shellmode.cmd"), []);
+			assert.deepEqual(await notices("shellmode"), [warning(join("<dir>", "shellmode"))]);
+			assert.deepEqual(await notices("shellmode.ps1", POWERSHELL), [warning(join("<dir>", "shellmode.ps1"))]);
+			assert.deepEqual(await notices("shellmode.cmd", POWERSHELL), [warning(join("<dir>", "shellmode.cmd"))]);
+			const pathext = process.env.PATHEXT;
+			process.env.PATHEXT = ".EXE;;.CMD;";
+			try {
+				assert.deepEqual(await notices("shellmode", POWERSHELL), []);
+			} finally {
+				process.env.PATHEXT = pathext;
+			}
+		});
+
+		test("gets a warning from a quoted PATH entry, which names the path without its quotes", async () => {
+			assert.deepEqual(await notices("shellmode.exe", undefined, (dir) => `"${dir}"`), [warning(join("<dir>", "shellmode.exe"))]);
+		});
 	});
 });

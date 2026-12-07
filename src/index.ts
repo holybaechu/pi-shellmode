@@ -131,7 +131,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		});
 
 		pi.on("session_start", (_event, ctx) => {
-			const program = activeShells().length > 0 ? findProgram(command) : undefined;
+			const active = activeShells();
+			const program = active.length > 0 ? findProgram(command, active) : undefined;
 			if (program) ctx.ui.notify(`Shellmode: in Pi's shells, ${command} runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`, "warning");
 		});
 

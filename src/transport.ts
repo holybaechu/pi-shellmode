@@ -14,6 +14,7 @@ import {
 	getShellConfig,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import type { Shell } from "./command.ts";
 
 export type ShellExecute = ReturnType<typeof createBashToolDefinition>["execute"];
 
@@ -74,13 +75,21 @@ export function pathKey(env: NodeJS.ProcessEnv): string {
 	return (process.platform === "win32" && Object.keys(env).find((key) => key.toLowerCase() === "path")) || "PATH";
 }
 
+/** What each shell on Windows adds to a bare name to run it. Git Bash runs no other extension of PATHEXT, and PowerShell no file without one. */
+const WINDOWS_EXTENSIONS: Record<Shell, () => string[]> = {
+	bash: () => ["", ".exe"],
+	powershell: () => [...(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean), ".ps1"],
+};
+
 /**
- * The first program named `name` on the PATH that Pi gives its shells: Pi's bin dir, then the process's PATH. On
- * Windows, a name with an extension of PATHEXT or `.ps1` counts too. Reads the directories, and starts no shell.
+ * The first program named `name` that one of `shells` would run, on the PATH that Pi gives its shells: Pi's bin dir,
+ * then the process's PATH. Reads the directories, and starts no shell.
  */
-export function findProgram(name: string): string | undefined {
-	const dirs = [join(getAgentDir(), "bin"), ...(process.env[pathKey(process.env)] ?? "").split(delimiter)].filter(Boolean);
-	const extensions = process.platform === "win32" ? ["", ...(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";"), ".ps1"] : [""];
+export function findProgram(name: string, shells: readonly Shell[]): string | undefined {
+	const windows = process.platform === "win32";
+	const path = (process.env[pathKey(process.env)] ?? "").split(delimiter).map((dir) => (windows ? dir.replace(/^"(.*)"$/, "$1") : dir));
+	const dirs = [join(getAgentDir(), "bin"), ...path].filter(Boolean);
+	const extensions = windows ? [...new Set(shells.flatMap((shell) => WINDOWS_EXTENSIONS[shell]()))] : [""];
 	return dirs.flatMap((dir) => extensions.map((extension) => join(dir, name + extension))).find(isProgram);
 }
 
