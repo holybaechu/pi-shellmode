@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { mock, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { bashCommands, linesOf, powershellCommands, type ShellCommands, takeInventory } from "../src/transport.ts";
@@ -18,6 +18,37 @@ function piWith(settings: { shellPath?: string; shellCommandPrefix?: string } = 
 const inventoryOf = (shells: Record<string, ShellCommands>, pi = piWith(), signal = AbortSignal.timeout(10_000)) => takeInventory(pi, shells, signal);
 
 const DASH = ["/bin/dash", "/usr/bin/dash"].find((path) => existsSync(path));
+
+const SHELLS: Record<string, ShellCommands> = process.platform === "win32" ? { bash: bashCommands, powershell: powershellCommands } : { bash: bashCommands };
+
+/** Runs `body` with a new directory, which `fill` fills, first on PATH. */
+async function withPathDir<T>(fill: (dir: string) => Promise<unknown>, body: () => Promise<T>): Promise<T> {
+	const dir = await mkdtemp(join(tmpdir(), "shellmode-path-"));
+	const { PATH } = process.env;
+	try {
+		await fill(dir);
+		process.env.PATH = [dir, PATH].join(delimiter);
+		return await body();
+	} finally {
+		process.env.PATH = PATH;
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+test("a directory on PATH is no command", async () => {
+	const fill = async (dir: string) => {
+		await mkdir(join(dir, "a-directory"));
+		await writeFile(join(dir, "a-program"), "#!/bin/sh\n");
+		await chmod(join(dir, "a-program"), 0o755);
+	};
+	await withPathDir(fill, async () => {
+		for (const [shell, commands] of Object.entries(SHELLS)) {
+			const { has, failures } = await inventoryOf({ [shell]: commands });
+			assert.deepEqual(failures, [], shell);
+			assert.deepEqual(["a-program", "a-directory"].map(has), [true, false], shell);
+		}
+	});
+});
 
 test("bash lists its builtins, keywords and the programs on PATH", async () => {
 	const { has, failures } = await inventoryOf({ bash: bashCommands });

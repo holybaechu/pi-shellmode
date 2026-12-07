@@ -97,9 +97,12 @@ const SH_BUILTINS = (
 	"case do done elif else esac fi for function if in select then until while"
 ).split(" ");
 
-// bash's aliases, builtins, keywords and functions, then each file in a PATH directory, which any POSIX sh lists.
-// `compgen -c` would read each file's mode, which takes Git Bash many seconds.
-const LIST_SH = "compgen -abk -A function 2>/dev/null; IFS=:; for dir in $PATH; do printf '%s\\n' \"${dir:-.}\"/*; done";
+// bash's aliases, builtins, keywords and functions, then each entry of a PATH directory but its directories, which any
+// POSIX sh lists. Only an undotted name is tested, since a dotted one is no command name: testing them all takes Git
+// Bash half a second. `compgen -c` would read each file's mode, which takes Git Bash many seconds.
+const LIST_SH =
+	"compgen -abk -A function 2>/dev/null; IFS=:; for dir in $PATH; do " +
+	"for f in \"${dir:-.}\"/*; do case ${f##*/} in *.*) ;; *) [ -d \"$f\" ] && continue ;; esac; printf '%s\\n' \"$f\"; done; done";
 
 /** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. */
 export const bashCommands: ShellCommands = {
@@ -128,7 +131,8 @@ export const powershellCommands: ShellCommands = {
 	async list() {
 		const env = shellEnv();
 		const dirs = (env[pathKey(env)] ?? "").split(delimiter).filter(Boolean);
-		return (await Promise.all(dirs.map((dir) => readdir(dir).catch(() => [])))).flat();
+		const entries = await Promise.all(dirs.map((dir) => readdir(dir, { withFileTypes: true }).catch(() => [])));
+		return entries.flat().flatMap((entry) => (entry.isDirectory() ? [] : [entry.name]));
 	},
 };
 
