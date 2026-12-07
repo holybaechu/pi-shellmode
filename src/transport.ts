@@ -98,10 +98,11 @@ const SH_BUILTINS = (
 ).split(" ");
 
 // bash's aliases, builtins, keywords and functions, then each entry of a PATH directory but its directories, which any
-// POSIX sh lists. Only an undotted name is tested, since a dotted one is no command name: testing them all takes Git
-// Bash half a second. `compgen -c` would read each file's mode, which takes Git Bash many seconds.
+// POSIX sh lists, whatever exit and glob options the command prefix set. Only an undotted name is tested, since a dotted
+// one is no command name: testing them all takes Git Bash half a second. `compgen -c` would read each file's mode,
+// which takes Git Bash many seconds.
 const LIST_SH =
-	"compgen -abk -A function 2>/dev/null; IFS=:; for dir in $PATH; do " +
+	"set +e +f; shopt -u failglob nullglob 2>/dev/null; compgen -abk -A function 2>/dev/null || :; IFS=:; for dir in $PATH; do " +
 	"for f in \"${dir:-.}\"/*; do case ${f##*/} in *.*) ;; *) [ -d \"$f\" ] && continue ;; esac; printf '%s\\n' \"$f\"; done; done";
 
 /** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. */

@@ -62,6 +62,22 @@ test("a POSIX sh such as dash lists the programs on PATH, and has its builtins a
 	assert.deepEqual(["test", "if", "node", "compgen"].map(has), [true, true, true, false]);
 });
 
+test("bash lists the programs on PATH, an empty directory first, whatever shell options the command prefix sets", async () => {
+	await withPathDir(async () => {}, async () => {
+		for (const prefix of ["set -f", "shopt -s failglob", "shopt -s nullglob", "set -eu"]) {
+			const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellCommandPrefix: prefix }));
+			assert.deepEqual(failures, [], prefix);
+			assert.equal(has("node"), true, prefix);
+		}
+	});
+});
+
+test("a POSIX sh without compgen lists the programs on PATH when the command prefix sets -e", { skip: !DASH && "no dash here" }, async () => {
+	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellPath: DASH, shellCommandPrefix: "set -e" }));
+	assert.deepEqual(failures, []);
+	assert.equal(has("node"), true);
+});
+
 test("bash lists the programs in Pi's bin dir, whatever else spells PATH", { skip: process.platform === "win32" && "Windows has one Path" }, async () => {
 	const agentDir = await mkdtemp(join(tmpdir(), "shellmode-agent-"));
 	const env = { ...process.env };
