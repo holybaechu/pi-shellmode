@@ -322,8 +322,14 @@ function synopsis(tool: ToolSpec): string {
 
 function flagSynopsis({ key, kind, choices }: Flag): string {
 	if (kind === "boolean") return `--${key}`;
-	const listed = choices.join("|");
-	return `--${key} <${listed !== "" && listed.length <= CHOICES_LIMIT ? listed : PLACEHOLDERS[kind]}>`;
+	const listed = choiceList(choices);
+	return `--${key} <${listed !== undefined && listed.length <= CHOICES_LIMIT ? listed : PLACEHOLDERS[kind]}>`;
+}
+
+/** `a|b|c`, or undefined when there are none or one would not read plainly there, as `a|b`, ``, ` a` or a newline would not. */
+function choiceList(choices: readonly unknown[]): string | undefined {
+	const words = choices.map(String);
+	return words.length > 0 && words.every((word) => /^[^\s|<>](?:[^|<>\p{Cc}]*[^\s|<>])?$/u.test(word)) ? words.join("|") : undefined;
 }
 
 const PLACEHOLDERS: Record<Exclude<FlagKind, "boolean">, string> = { string: "str", integer: "int", number: "num", json: "json" };
@@ -513,7 +519,8 @@ function kindOf(schema: PropertySchema, root: object): Pick<Flag, "kind" | "choi
 	const [kind, ...others] = new Set(alternatives.map(({ type }) => type));
 	if (others.length > 0 || !SIMPLE_KINDS.includes(kind)) return { kind: "json", choices: [] };
 	const pinned = alternatives.map((alternative) => (Array.isArray(alternative.enum) ? alternative.enum : Object.hasOwn(alternative, "const") ? [alternative.const] : undefined));
-	const choices = kind !== "boolean" && pinned.every(Array.isArray) ? [...new Set(pinned.flat())].filter((choice) => choice !== null) : [];
+	const fits = (choice: unknown) => (kind === "string" ? typeof choice === "string" : kind === "integer" ? Number.isSafeInteger(choice) : Number.isFinite(choice));
+	const choices = kind !== "boolean" && pinned.every(Array.isArray) ? [...new Set(pinned.flat())].filter(fits) : [];
 	return { kind: kind as FlagKind, choices };
 }
 
@@ -606,7 +613,8 @@ function formatList(scope: CommandScope | GroupScope): string {
 
 function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
 	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, choices, required }) => {
-		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : choices.join("|") || kind;
+		const type =
+			kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : choices.length === 0 ? kind : (choiceList(choices) ?? `${kind}, one of ${JSON.stringify(choices)}`);
 		const note = required ? " (required)" : Object.hasOwn(property, "default") ? ` (default ${JSON.stringify(property.default)})` : "";
 		// A JSON flag's own schema is the only place a hidden tool's nested arguments show. Its label names a string `type`.
 		const { description, default: _default, ...shown } = property as Record<string, unknown>;

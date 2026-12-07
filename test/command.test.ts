@@ -374,6 +374,25 @@ describe("a flag whose every alternative pins its value with enum or const", () 
 			"  --mode <string>",
 		]);
 	});
+
+	test("shows choices that would not read plainly as JSON in --help, and choices of another type not at all", async () => {
+		const odd = {
+			sep: { type: "string", enum: [",", "|", "\t"] },
+			empty: { type: "string", enum: ["", "asc"] },
+			spaced: { type: "string", enum: ["in progress", "done"] },
+			mixed: { type: "integer", enum: [1, "a", 2.5, 2] },
+		};
+		const oddScope = only({ name: "sort", description: "Sort rows.", parameters: { type: "object", properties: odd } });
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, oddScope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(list.stdout, "sort [--sep <str>] [--empty <str>] [--spaced <in progress|done>] [--mixed <1|2>]: Sort rows.\n");
+		const help = await runCommand(parseCommand(["tools", "sort", "--help"], undefined, oddScope), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
+			'  --sep <string, one of [",","|","\\t"]>',
+			'  --empty <string, one of ["","asc"]>',
+			"  --spaced <in progress|done>",
+			"  --mixed <1|2>",
+		]);
+	});
 });
 
 describe("whether a required parameter's schema accepts null", () => {
