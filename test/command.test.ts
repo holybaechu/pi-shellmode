@@ -479,6 +479,15 @@ describe("rewriteServersSection", () => {
 		assert.ok(lines.slice(1, -1).every((line) => /^- server_\d+$/.test(line)), lines.join("\n"));
 	});
 
+	test("leaves a server without a command, and what Pi says of codemode and tool_search, as Pi wrote them", () => {
+		const section = renderServersSection([server("docs", "codemode", "Product docs"), server("git", "deferred", "Git history")]) ?? "";
+		assert.equal(rewriteServersSection(section, (namespace) => (namespace === "mcp__docs" ? "docs" : undefined)), section.replace(/^- mcp__docs \(codemode\)/m, "- docs"));
+		const many = renderServersSection(Array.from({ length: 200 }, (_, index) => server(`server_${index}`, "deferred"))) ?? "";
+		const rewritten = rewriteServersSection(many, (namespace) => (namespace === "mcp__server_0" ? undefined : commandOf(namespace)));
+		assert.equal(rewritten.split("\n")[0], many.split("\n")[0]);
+		assert.match(rewritten, /\n- … \d+ more servers; find their tools with searchTools\(\)$/);
+	});
+
 	test("leaves text it does not know alone, such as a server description that quotes the section", () => {
 		const text = "Servers you can reach.\n- mcp__ci (remote): CI runs";
 		assert.equal(rewriteServersSection(text, commandOf), text);

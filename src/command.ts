@@ -240,15 +240,19 @@ export function sectionServers(section: string): NamespaceName[] {
 }
 
 /**
- * Pi's `mcp_servers` section, with each server reached through its command: what it says of `codemode` and
- * `tool_search` points at the commands instead, and each server line names its command. `commandOf` gives a namespace's
- * command. Text it does not know stays as it is. The result names no shell, so it stays the same whichever Shellmode
- * shell is active.
+ * Pi's `mcp_servers` section, with each server reached through its command: each server line names its command, and
+ * once every server has one, what it says of `codemode` and `tool_search` points at the commands instead. `commandOf`
+ * gives a namespace's command. Text it does not know stays as it is. The result names no shell, so it stays the same
+ * whichever Shellmode shell is active.
  */
 export function rewriteServersSection(section: string, commandOf: (namespace: string) => string | undefined): string {
-	return section
+	const lines = section.replace(SERVER_LINE, (line, namespace: string) => {
+		const command = commandOf(namespace);
+		return command ? `- ${command}` : line;
+	});
+	if (!sectionServers(section).every(({ namespace }) => commandOf(namespace))) return lines;
+	return lines
 		.replace(PI_REACH, " Each server below is a shell command: `<server> --list` lists its tools with their flags, `<server> <tool> --key value` runs one, and `<server> <tool> --help` describes it.")
-		.replace(SERVER_LINE, (_line, namespace: string) => `- ${commandOf(namespace) ?? namespace}`)
 		.replace(/^(- … \d+ more servers?; find their tools with) searchTools\(\)$/m, "$1 `tool --list`");
 }
 

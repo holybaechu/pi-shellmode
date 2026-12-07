@@ -440,3 +440,40 @@ describe("a session's commands", () => {
 		}
 	});
 });
+
+describe("a namespace that every name it may take shadows", () => {
+	let testSession: TestSession;
+	let dir: string;
+	const { PATH } = process.env;
+
+	before(async () => {
+		// Programs named `stuck`, `stuck-2` and on, past the last name the namespace tries.
+		dir = await mkdtemp(join(tmpdir(), "shellmode-stuck-"));
+		await mkdir(join(dir, "bin"));
+		for (const program of ["stuck", ...Array.from({ length: 200 }, (_, index) => `stuck-${index + 2}`)]) await writeFile(join(dir, "bin", program), "#!/bin/sh\n");
+		process.env.PATH = [join(dir, "bin"), PATH].join(delimiter);
+		const stuck = (pi: ExtensionAPI) =>
+			pi.registerTool({
+				name: "stuck__probe",
+				label: "probe",
+				namespace: { name: "stuck" },
+				exposure: "deferred",
+				description: "Echo n.",
+				parameters: Type.Object({ n: Type.Integer() }),
+				execute: async (_id, { n }) => ({ content: [{ type: "text", text: `stuck: ${n}` }], details: undefined }),
+			});
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), stuck], tools: ["+tool_search"] });
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+		process.env.PATH = PATH;
+		await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("gets no command, and tool_search, which still reaches its tools, stays declared", async () => {
+		const declared = await testSession.declarations();
+		assert.deepEqual([...declared.keys()].sort(), ["bash", "tool_search"]);
+		assert.doesNotMatch(declared.get("bash")?.description ?? "", /Commands:/);
+	});
+});

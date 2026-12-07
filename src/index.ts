@@ -194,12 +194,14 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					// A namespace's tools get one line together, under its command, so a large MCP server stays short.
 					const tool = splitTools(loadout.callable, (name) => loadout.getNamespace(name)?.name, named());
 					// Like codemode's "only": hide the tools that `tool` or a command runs, the direct tools whose work the shell
-					// does, and the ones `tool` replaces. A tool of a namespace without a command, and other model-only tools,
-					// the shells among them, stay declared.
+					// does, and the ones `tool` replaces once it or a command runs every tool they reach. A tool of a namespace
+					// without a command, and other model-only tools, the shells among them, stay declared.
 					const assigned = new Set([...tool.tools, ...tool.commands.flatMap(({ tools }) => tools.map((entry) => entry.tool))].map(({ name }) => name));
 					const reached = new Set(callable.map(({ name }) => name));
+					const replaced = callable.every(({ name }) => assigned.has(name) || loadout.getExposure(name) === "direct");
 					const hidden = names.filter(
-						(name) => hides(name) && (assigned.has(name) || REPLACED.has(name) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
+						(name) =>
+							hides(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
 					);
 					const declared = names.filter((name) => !hidden.includes(name));
 					const guidelines = new Map(tool.tools.map(({ name }) => [name, loadout.getPromptGuidelines(name)]));
