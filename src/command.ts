@@ -12,7 +12,7 @@ export interface ToolSpec {
 export interface CommandTool extends ToolSpec {
 	/** Pi's name for the tool, when the command shows another. */
 	readonly piName?: string;
-	/** The tool's `promptGuidelines`, which `--list` and `--help` show. */
+	/** The tool's `promptGuidelines`, which the description section, `--list` and `--help` show. */
 	readonly guidelines?: readonly string[];
 }
 
