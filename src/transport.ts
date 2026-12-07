@@ -104,7 +104,13 @@ export const bashCommands: ShellCommands = {
 	fixed: SH_BUILTINS,
 	async list(pi, signal) {
 		const settings = pi.getSettings();
-		const { shell, args, commandTransport } = getShellConfig(SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath());
+		let config: ReturnType<typeof getShellConfig>;
+		try {
+			config = getShellConfig(SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath());
+		} catch {
+			return []; // Pi finds no such shell, which then runs nothing a command could shadow.
+		}
+		const { shell, args, commandTransport } = config;
 		const script = [settings.shellCommandPrefix, LIST_SH].filter(Boolean).join("\n");
 		return linesOf(commandTransport === "stdin" ? { file: shell, args, input: script } : { file: shell, args: [...args, script] }, signal);
 	},

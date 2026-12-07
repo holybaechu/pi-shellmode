@@ -52,6 +52,12 @@ test("bash lists the programs in Pi's bin dir, whatever else spells PATH", { ski
 	}
 });
 
+test("a shell Pi cannot find runs nothing a command could shadow, so its listing does not fail", async () => {
+	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellPath: join(tmpdir(), "no-such-shell") }));
+	assert.deepEqual(failures, []);
+	assert.equal(has("node"), false);
+});
+
 test("a shell that fails to list its commands has its builtins and keywords, and says why", async () => {
 	// Node takes `-c` for its syntax check, and the script for a file it cannot find.
 	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellPath: process.execPath }));
