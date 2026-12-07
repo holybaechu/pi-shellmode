@@ -184,11 +184,8 @@ describe("parseCommand", () => {
 		assertUsage(parse(["--json"]), /^expected a tool name, got nothing\n/);
 	});
 
-	test("a tool's name without its group is a usage error that names the call, and an unknown group one that names the groups", () => {
-		assert.deepEqual(parseCommand(["upload", "--path", "a"], undefined, toolScope), {
-			kind: "usage",
-			message: 'unknown group "upload"\nGroups: tools\nDid you mean pi tools upload?',
-		});
+	test("a tool's name without its group, and an unknown group, are usage errors that name the groups", () => {
+		assert.deepEqual(parseCommand(["upload", "--path", "a"], undefined, toolScope), { kind: "usage", message: 'unknown group "upload"\nGroups: tools' });
 		assert.deepEqual(parseCommand(["zappier", "--list"], undefined, toolScope), { kind: "usage", message: 'unknown group "zappier"\nGroups: tools' });
 		assert.deepEqual(parseCommand(["Tools", "upload"], undefined, toolScope), { kind: "usage", message: 'unknown group "Tools"\nGroups: tools' });
 		assert.deepEqual(parseCommand(["x"], undefined, splitTools("pi", excluded, () => undefined, new Map())), { kind: "usage", message: 'unknown group "x"' });
@@ -623,11 +620,11 @@ describe("a namespace's group", () => {
 		assert.equal((await run(["--list"])).stdout, "tools: 1 tool. pi tools --list lists it\nzapier: 1 tool. pi zapier --list lists it\n");
 	});
 
-	test("is named, with the tools group, by an unknown group's error, which names the call a bare tool's name meant", async () => {
+	test("is named, with the tools group, by an unknown group's error, a bare tool's name among them", async () => {
 		assert.equal((await run(["zappier", "--list"])).stderr, 'unknown group "zappier"\nGroups: tools, zapier\n');
 		assert.equal((await run(["Install"])).stderr, 'unknown group "Install"\nGroups: tools, zapier\n');
-		assert.equal((await run(["probe", "--text", "t"])).stderr, 'unknown group "probe"\nGroups: tools, zapier\nDid you mean pi tools probe?\n');
-		assert.equal((await run(["--json", "upload", "-"], "{}")).stderr, 'unknown group "upload"\nGroups: tools, zapier\nDid you mean pi zapier upload?\n');
+		assert.equal((await run(["probe", "--text", "t"])).stderr, 'unknown group "probe"\nGroups: tools, zapier\n');
+		assert.equal((await run(["--json", "upload", "-"], "{}")).stderr, 'unknown group "upload"\nGroups: tools, zapier\n');
 	});
 });
 

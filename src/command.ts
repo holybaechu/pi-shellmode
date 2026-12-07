@@ -394,15 +394,10 @@ function leading(argv: readonly string[], scope: CommandScope | GroupScope, noun
 	return [json, name, rest];
 }
 
-/** The error for a first word that names no group, with the groups, and the call it meant when it names a tool. */
-function unknownGroup(name: string, { command, groups }: CommandScope): string {
+/** The error for a first word that names no group, with the groups. */
+function unknownGroup(name: string, { groups }: CommandScope): string {
 	const listed = groups.filter(({ tools }) => tools.length > 0);
-	const calls = listed.flatMap((group) => (group.tools.some((tool) => tool.name === name) ? [`${command} ${group.name} ${name}`] : []));
-	return [
-		`unknown group "${name}"`,
-		...(listed.length > 0 ? [`Groups: ${listed.map((group) => group.name).join(", ")}`] : []),
-		...(calls.length > 0 ? [`Did you mean ${calls.join(" or ")}?`] : []),
-	].join("\n");
+	return [`unknown group "${name}"`, ...(listed.length > 0 ? [`Groups: ${listed.map((group) => group.name).join(", ")}`] : [])].join("\n");
 }
 
 /**

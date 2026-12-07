@@ -147,7 +147,7 @@ test("usage errors and excluded tools exit 2", async () => {
 		["pi tools probe notes.txt", /unexpected argument "notes\.txt"/],
 		["pi tools bash --command ls", /^unknown tool "bash" of pi tools\nTools: probe$/m],
 		// A tool's name without its group, a typo, and a subcommand in the wrong case are no words of Pi's CLI.
-		["pi probe --n 1", /^unknown group "probe"\nGroups: tools\nDid you mean pi tools probe\?$/m],
+		["pi probe --n 1", /^unknown group "probe"\nGroups: tools$/m],
 		["pi zappier --list", /^unknown group "zappier"\nGroups: tools$/m],
 		["pi Install npm:x", /^unknown group "Install"\nGroups: tools$/m],
 	];

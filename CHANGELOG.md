@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - `pi` replaces `tool`, with no alias. Every call is `pi <group> <tool> --key value`: the tools of no namespace are the group `tools`, and each MCP server or other namespace is a group of its own. `pi --list` lists the groups, and `pi <group> --list` a group's tools.
-- A tool's name without its group, such as `pi get_issue`, is a usage error that names the call it meant.
+- A tool's name without its group, such as `pi get_issue`, is a usage error that lists the groups.
 - A group goes by its server's or namespace's own name, or by Pi's namespace name, such as `mcp__zapier`, when that name is `tools`, a word for Pi's CLI, or another group's.
 - `pi` hands Pi's own subcommands, such as `pi install`, and the flags it does not own, such as `pi --version`, to the next `pi` on `PATH`.
 - The `command` option gives the command another name, for an agent built on Pi.
