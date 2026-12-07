@@ -65,7 +65,6 @@ const SHELLS: Record<Shell, ShellEntry> = {
 	},
 };
 
-/** How long the shells may take to list their commands. */
 const INVENTORY_TIMEOUT_MS = 10_000;
 
 /** A session's namespace commands, and the names the shells already run, listed as it starts. */

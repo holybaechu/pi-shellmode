@@ -6,17 +6,11 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { NamespaceName } from "./command.ts";
 
-/**
- * One word in bash and PowerShell, and a file name everywhere. It starts with a letter, since PowerShell reads a word
- * that starts with a digit, such as `1gb-2`, as a number.
- */
+/** One word in bash and PowerShell, and a file name everywhere. A letter leads, as PowerShell reads `1gb-2` as a number. */
 const COMMAND_NAME = /^[A-Za-z][\w-]*$/;
 
 /** Names no command takes, in lower case: `tool`, and the device names that Windows gives no file. */
 const RESERVED = new Set(["tool", "con", "prn", "aux", "nul", ..."123456789".split("").flatMap((digit) => [`com${digit}`, `lpt${digit}`])]);
-
-/** How many numbered names a namespace tries after its fallback. */
-const NUMBERED = 100;
 
 export interface NamespaceRegistry {
 	/** The command of each namespace that has one. A namespace keeps its command for the session. */
@@ -69,14 +63,11 @@ export function createNamespaceRegistry(shims: readonly string[]): NamespaceRegi
  * The names a namespace's command may take, best first. An MCP server's namespace, such as `mcp__ci_runs`, first wants the
  * server's name as the namespace spells it, and another namespace its alias or else its own name. Then comes the
  * fallback, the namespace's name as tool names spell it with `__` turned into `-` (`mcp-ci_runs`), led by `namespace-`
- * when it would not start with a letter, then the fallback numbered from 2.
+ * when it would not start with a letter, then the fallback numbered from 2 to 101.
  */
 function candidates({ namespace, alias }: NamespaceName): string[] {
 	const spelled = namespace.replace(/[^A-Za-z0-9_]/g, "_").replaceAll("__", "-").replace(/^[_-]+/, "");
 	const fallback = /^[A-Za-z]/.test(spelled) ? spelled : ["namespace", spelled].filter(Boolean).join("-");
-	return [
-		namespace.startsWith("mcp__") ? namespace.slice("mcp__".length) : (alias ?? namespace),
-		fallback,
-		...Array.from({ length: NUMBERED }, (_, index) => `${fallback}-${index + 2}`),
-	];
+	const first = namespace.startsWith("mcp__") ? namespace.slice("mcp__".length) : (alias ?? namespace);
+	return [first, fallback, ...Array.from({ length: 100 },(_, index) => `${fallback}-${index + 2}`)];
 }

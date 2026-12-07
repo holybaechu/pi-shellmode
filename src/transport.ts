@@ -95,10 +95,8 @@ const SH_BUILTINS = (
 	"case do done elif else esac fi for function if in select then until while"
 ).split(" ");
 
-/**
- * bash's aliases, builtins, keywords and functions, then each file in a PATH directory, which any POSIX sh lists.
- * `compgen -c` would read each file's mode, which takes Git Bash many seconds.
- */
+// bash's aliases, builtins, keywords and functions, then each file in a PATH directory, which any POSIX sh lists.
+// `compgen -c` would read each file's mode, which takes Git Bash many seconds.
 const LIST_SH = "compgen -abk -A function 2>/dev/null; IFS=:; for dir in $PATH; do printf '%s\\n' \"${dir:-.}\"/*; done";
 
 /** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. */
