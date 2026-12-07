@@ -246,15 +246,15 @@ def errors(attempts: list[Attempt]) -> int:
     return sum(attempt.status is Status.ERRORED for attempt in attempts)
 
 
-def pending(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]], max_errors: int = MAX_ERRORS) -> list[RunKey]:
+def pending(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]]) -> list[RunKey]:
     out = []
     for key in plan:
         attempts = ledger.get(key, [])
-        if final(attempts) is None and errors(attempts) < max_errors:
+        if final(attempts) is None and errors(attempts) < MAX_ERRORS:
             out.append(key)
     return out
 
 
-def given_up(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]], max_errors: int = MAX_ERRORS) -> list[RunKey]:
+def given_up(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]]) -> list[RunKey]:
     return [key for key in plan
-            if final(ledger.get(key, [])) is None and errors(ledger.get(key, [])) >= max_errors]
+            if final(ledger.get(key, [])) is None and errors(ledger.get(key, [])) >= MAX_ERRORS]

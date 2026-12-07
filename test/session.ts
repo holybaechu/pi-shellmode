@@ -1,4 +1,4 @@
-// A real Pi session for tests: a faux model that issues one shell call per prompt, real shells, no discovered resources.
+// A real Pi session for tests: a faux model that issues one tool call per prompt, real shells, no discovered resources.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";

@@ -46,7 +46,7 @@ def run_job(config: dict, config_path: Path, env: dict[str, str] | None = None) 
 
 
 def trial_dirs(job_dir: Path) -> list[Path]:
-    return sorted(path.parent for path in job_dir.glob("*/result.json") if path.parent.name != job_dir.name)
+    return sorted(path.parent for path in job_dir.glob("*/result.json"))
 
 
 def read_json(path: Path) -> dict | None:

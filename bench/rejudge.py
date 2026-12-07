@@ -53,7 +53,7 @@ def kept_input(verifier: Path) -> Path | None:
 def judged_runs(recs: list[dict]) -> list[dict]:
     out = []
     for r in recs:
-        if r["source"] != "shellbench" or r["status"] not in ("solved", "unsolved") or not r.get("trial_dir"):
+        if r["source"] != "shellbench" or r["status"] not in report.GRADED or not r.get("trial_dir"):
             continue
         verifier = BENCH / r["trial_dir"] / "verifier"
         card = harbor_io.read_json(verifier / "scorecard.json") or {}

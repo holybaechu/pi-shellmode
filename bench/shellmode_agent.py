@@ -1,7 +1,7 @@
 """Harbor's Pi agent with Shellmode installed the way a user installs it.
 
 Harbor imports this as `shellmode_agent:ShellmodePi`. Kwargs:
-- shellmode: the arm label, a git ref (baseline) or "worktree" (candidate)
+- shellmode: the git ref the arm was packed from, or "worktree"
 - package: host path of the tar `pack.py` built for that arm
 - endpoint: dry runs only, the base URL that replaces Anthropic's
 
@@ -63,7 +63,7 @@ def read_token(path: Path | None = None) -> str:
 
 
 class ShellmodeOptions(PiOptions):
-    shellmode: str = Field(description="Git ref of the baseline, or 'worktree'.")
+    shellmode: str = Field(description="Git ref the arm was packed from, or 'worktree'.")
     package: str = Field(description="Host path of the extension tar built by pack.py.")
     endpoint: str | None = Field(default=None, description="Dry runs: base URL replacing Anthropic's.")
 

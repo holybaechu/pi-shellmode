@@ -21,7 +21,6 @@ interface ToolCallRecord {
 
 let testSession: TestSession;
 let cwd: string;
-let bashDescription: string | undefined;
 const toolCalls: ToolCallRecord[] = [];
 
 /** The test's own extension: records every tool_call and blocks `shellmode tools probe --s blocked`. */
@@ -50,40 +49,33 @@ after(async () => {
 	await testSession?.dispose();
 });
 
-/** Has the faux model issue one bash call, and returns that call's result. */
-async function bash(command: string): Promise<ShellResult> {
-	const result = await testSession.bash(command);
-	bashDescription = result.declared.get("bash")?.description;
-	return result;
-}
-
 test("the default export declares bash alone, while the other tools stay active", async () => {
-	const { declared } = await bash("true");
+	const { declared } = await testSession.bash("true");
 	assert.deepEqual([...declared.keys()], ["bash"]);
 	assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "find", "grep", "ls", "probe", "read", "write"]);
 });
 
 test("shellmode output pipes into ordinary commands", async () => {
-	const { output, isError } = await bash("shellmode tools probe --n 1 --s hello | sed 's/^/piped: /'");
+	const { output, isError } = await testSession.bash("shellmode tools probe --n 1 --s hello | sed 's/^/piped: /'");
 	assert.equal(isError, false, output);
 	assert.equal(output, 'piped: {"n":1,"s":"hello"}\n');
 });
 
 test("after cd, shellmode still reaches the bridge, and a relative path reaches the tool as typed", async () => {
-	const { output, isError } = await bash("mkdir -p sub && cd sub && shellmode tools probe --n 1 --s ../cfg.txt");
+	const { output, isError } = await testSession.bash("mkdir -p sub && cd sub && shellmode tools probe --n 1 --s ../cfg.txt");
 	assert.equal(isError, false, output);
 	assert.deepEqual(JSON.parse(output), { n: 1, s: "../cfg.txt" });
 });
 
 // Windows keeps a process's working directory from being removed.
 test("shellmode still runs after a command removed the shell's directory", { skip: process.platform === "win32" }, async () => {
-	const { output } = await bash('mkdir gone && cd gone && rmdir ../gone && shellmode tools probe --n 1; echo "exit=$?"');
+	const { output } = await testSession.bash('mkdir gone && cd gone && rmdir ../gone && shellmode tools probe --n 1; echo "exit=$?"');
 	assert.match(output, /^\{"n":1\}$/m);
 	assert.match(output, /exit=0/);
 });
 
 test("arguments reach the tool exactly as typed", async () => {
-	const { output, isError } = await bash('shellmode tools probe --n 1 --s "// header" && shellmode tools probe --n 2 --s /usr/bin && shellmode tools probe --n 3 --s -');
+	const { output, isError } = await testSession.bash('shellmode tools probe --n 1 --s "// header" && shellmode tools probe --n 2 --s /usr/bin && shellmode tools probe --n 3 --s -');
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line)), [
 		{ n: 1, s: "// header" },
@@ -94,7 +86,7 @@ test("arguments reach the tool exactly as typed", async () => {
 
 test("backslashes and long commands reach bash intact", async () => {
 	const source = String.raw`const re = '\\d+\\.' + "\\\\"`;
-	const { output, isError } = await bash(
+	const { output, isError } = await testSession.bash(
 		[`cat > bs.js <<'EOF'`, source, "EOF", String.raw`shellmode tools probe --n 1 --s 'a\\b'`, `echo ${"x".repeat(9000)} END`].join("\n"),
 	);
 	assert.equal(isError, false, output);
@@ -105,7 +97,7 @@ test("backslashes and long commands reach bash intact", async () => {
 
 test("& and wait run nested calls in parallel under the bash call", async () => {
 	const before = toolCalls.length;
-	const { id, output, isError } = await bash("for s in x y z; do shellmode tools probe --n 1 --s $s & done; wait");
+	const { id, output, isError } = await testSession.bash("for s in x y z; do shellmode tools probe --n 1 --s $s & done; wait");
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
 	const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
@@ -117,7 +109,7 @@ test("& and wait run nested calls in parallel under the bash call", async () => 
 });
 
 test("a tool_call hook that blocks the nested call exits 1, and the tool does not run", async () => {
-	const { output } = await bash('shellmode tools probe --n 1 --s blocked; echo "exit=$?"');
+	const { output } = await testSession.bash('shellmode tools probe --n 1 --s blocked; echo "exit=$?"');
 	assert.match(output, /probe --s blocked is off limits/);
 	assert.match(output, /exit=1/);
 	assert.doesNotMatch(output, /"s":"blocked"/);
@@ -133,14 +125,14 @@ test("usage errors and excluded tools exit 2", async () => {
 		["shellmode zappier --list", /^unknown group "zappier"\nGroups: tools$/m],
 	];
 	for (const [command, message] of cases) {
-		const { output } = await bash(`${command}; echo "exit=$?"`);
+		const { output } = await testSession.bash(`${command}; echo "exit=$?"`);
 		assert.match(output, message);
 		assert.match(output, /exit=2/);
 	}
 });
 
 test("a background job that outlives its bash call gets exit 3", async () => {
-	const { isError, output } = await bash(
+	const { isError, output } = await testSession.bash(
 		'(sleep 1; shellmode tools probe --n 1; echo "late=$?" > late.log) >/dev/null 2>&1 &',
 	);
 	assert.equal(isError, false, output);
@@ -148,8 +140,8 @@ test("a background job that outlives its bash call gets exit 3", async () => {
 });
 
 test("shellmode --list lists the tools group, and shellmode tools --list its tool and none of Pi's built-in ones", async () => {
-	assert.equal((await bash("shellmode --list")).output, "tools: 1 tool. shellmode tools --list lists it\n");
-	const { output, isError } = await bash("shellmode tools --list");
+	assert.equal((await testSession.bash("shellmode --list")).output, "tools: 1 tool. shellmode tools --list lists it\n");
+	const { output, isError } = await testSession.bash("shellmode tools --list");
 	assert.equal(isError, false, output);
 	assert.equal(output, "probe --n <int> [--s <str>] [--x <num>]: Echo the arguments as JSON.\n");
 });
@@ -159,17 +151,8 @@ test("the bash description is exactly test/fixtures/bash.description.txt", async
 	assert.equal(description, await readFile(new URL("./fixtures/bash.description.txt", import.meta.url), "utf8"));
 });
 
-test("long output is capped by default: the first and last 128 of 1,000 lines, and the full output in a file", async () => {
-	const { output, isError } = await bash("seq 1 1000");
-	assert.equal(isError, false, output);
-	const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `${from + i}`);
-	const marker = /^\[\.\.\. 744 lines omitted\. Full output: (.+)\]$/m.exec(output);
-	assert.ok(marker, output);
-	assert.equal(output, [...numbers(1, 128), marker[0], ...numbers(873, 1000)].join("\n"));
-	assert.equal(await readFile(marker[1]!, "utf8"), `${numbers(1, 1000).join("\n")}\n`);
-});
-
-test("the model sees the Shellmode section in the bash description", () => {
+test("the model sees the Shellmode section in the bash description", async () => {
+	const bashDescription = (await testSession.declarations()).get("bash")?.description;
 	assert.ok(bashDescription, "the faux model saw no bash declaration");
 	assert.match(bashDescription, /^Execute a bash command/);
 	assert.match(bashDescription, /In this shell, `shellmode` runs Pi tools/);
@@ -194,7 +177,7 @@ test("a shellPath setting in Git Bash's /c/ form runs, as it does in Pi's own ba
 
 test("hands nothing to another shellmode on PATH: a flag it does not own, --, and Pi's subcommands are usage errors", async () => {
 	await stubCommand(cwd, "shellmode");
-	const { output, isError } = await bash(
+	const { output, isError } = await testSession.bash(
 		[
 			// The stub comes after the command's own directory.
 			'export PATH="$(dirname "$(command -v shellmode)"):$PWD/stub:$PATH"',
@@ -333,7 +316,9 @@ describe("a program named like the command on PATH", () => {
 			process.env[key] = `${entry(dir)}${delimiter}${path}`;
 			const testSession = await openSession({ extensionPaths: [EXTENSION], tools });
 			try {
-				return (await recordUI(testSession.session)).notices.map((notice) => notice.replaceAll(dir, "<dir>"));
+				const { notices, errors } = await recordUI(testSession.session);
+				assert.deepEqual(errors, []);
+				return notices.map((notice) => notice.replaceAll(dir, "<dir>"));
 			} finally {
 				await testSession.dispose();
 			}

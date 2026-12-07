@@ -194,7 +194,7 @@ def test_unexplained_agent_error_is_errored(tmp_path):
 
 
 def test_watchdog_kill_is_errored(tmp_path):
-    assert classify(evidence(trial(tmp_path, reward=1.0), killed="no progress for 20 min")).status is Status.ERRORED
+    assert classify(evidence(trial(tmp_path, reward=1.0), killed="past the 90 min wall cap")).status is Status.ERRORED
 
 
 @pytest.mark.parametrize(

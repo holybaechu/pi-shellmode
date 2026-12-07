@@ -1,6 +1,6 @@
 # Contributing
 
-Install [mise](https://mise.jdx.dev) and run `mise install` to get the Node, pnpm, and uv versions that CI uses. Without mise, install Node 24 and [pnpm](https://pnpm.io/installation).
+Install [mise](https://mise.jdx.dev) and run `mise install` to get the Node, pnpm, and uv versions that CI uses. Without mise, install Node 24, [pnpm](https://pnpm.io/installation) and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 pnpm install

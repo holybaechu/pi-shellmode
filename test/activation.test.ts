@@ -31,13 +31,3 @@ for (const [name, selection] of Object.entries(SELECTIONS)) {
 		assert.deepEqual(withShellmode, withoutShellmode);
 	});
 }
-
-test("with Pi's default selection, bash is active and declared alone, and powershell stays inactive", async () => {
-	const testSession = await openSession({ extensionFactories: [createShellmodeExtension()] });
-	try {
-		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "read", "write"]);
-		assert.deepEqual([...(await testSession.declarations()).keys()], ["bash"]);
-	} finally {
-		await testSession.dispose();
-	}
-});

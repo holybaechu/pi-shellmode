@@ -19,13 +19,13 @@ import type { Shell } from "./command.ts";
 export type ShellExecute = ReturnType<typeof createBashToolDefinition>["execute"];
 
 /** Builds a shell tool override's `execute` that runs each call after `adjust` has changed its spawn. */
-export type ShellTransport = (pi: ExtensionAPI, adjust?: (spawn: BashSpawnContext) => BashSpawnContext) => ShellExecute;
+export type ShellTransport = (pi: ExtensionAPI, adjust: (spawn: BashSpawnContext) => BashSpawnContext) => ShellExecute;
 
 /**
  * An `execute` for a bash tool override: runs the call like Pi's own bash tool, with the settings' shell and
  * command prefix, after `adjust` has changed the spawn (Shellmode adds its env there).
  */
-export const bashExecute: ShellTransport = (pi, adjust = (spawn) => spawn) => async (toolCallId, params, signal, onUpdate, ctx) => {
+export const bashExecute: ShellTransport = (pi, adjust) => async (toolCallId, params, signal, onUpdate, ctx) => {
 	const script = process.platform === "win32" ? join(tmpdir(), `pi-bash-${randomBytes(8).toString("hex")}.sh`) : undefined;
 	try {
 		const settings = pi.getSettings();
@@ -60,7 +60,7 @@ const POWERSHELL_PRELUDE = "try { if ($PSStyle) { $PSStyle.OutputRendering = 'Pl
  * argument keeps backslashes, both kinds of quotes, non-ASCII text and 20,000-character commands intact in
  * PowerShell 7 and Windows PowerShell 5.1 alike (test/powershell.test.ts), so it needs no script file.
  */
-export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn) => (toolCallId, params, signal, onUpdate, ctx) =>
+export const powershellExecute: ShellTransport = (_pi, adjust) => (toolCallId, params, signal, onUpdate, ctx) =>
 	createPowerShellToolDefinition(ctx.cwd, {
 		spawnHook: (spawn) => {
 			const adjusted = adjust(spawn);
