@@ -430,6 +430,18 @@ describe("runCommand", () => {
 		assert.deepEqual(attached, [image]);
 	});
 
+	test("attaches only image parts with data, and prints any other part as JSON", async () => {
+		const attached: unknown[] = [];
+		const attach: AttachImage = (image) => {
+			attached.push(image);
+			return "[attached]";
+		};
+		const parts = [{ type: "image", data: 42, mimeType: "image/png" }, { type: "resource", resource: { uri: "file:///a.txt" } }, { type: "text", text: "t" }];
+		const reply = await runCommand(parse(["upload", "--path", "a", "--content", "b"]), async () => outcome({ content: parts }), BASH_SYNTAX, attach);
+		assert.equal(reply.stdout, '{"type":"image","data":42,"mimeType":"image/png"}\n{"type":"resource","resource":{"uri":"file:///a.txt"}}\nt\n');
+		assert.deepEqual(attached, []);
+	});
+
 	test("--json prints structuredContent when present, text otherwise", async () => {
 		const command = parseCommand(["--json", "tools", "upload", "--path", "a", "--content", "b"], undefined, toolScope);
 		const structured = await runInBash(command, async () => outcome({ content: [{ type: "text", text: "wrote a" }], structuredContent: { bytes: 1 } }));

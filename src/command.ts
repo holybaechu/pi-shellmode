@@ -58,7 +58,8 @@ export type ParsedCommand =
 export interface CallOutcome {
 	readonly isError: boolean;
 	readonly result: {
-		readonly content: ReadonlyArray<{ type: "text"; text: string } | Image>;
+		/** Text and images, and any other part a tool returns, which the command prints as JSON. */
+		readonly content: ReadonlyArray<{ readonly type: string; readonly text?: unknown; readonly data?: unknown; readonly mimeType?: unknown }>;
 		readonly structuredContent?: unknown;
 	};
 }
@@ -398,12 +399,20 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, syn
 			const text =
 				command.json && structuredContent !== undefined
 					? JSON.stringify(structuredContent)
-					: content.map((part) => (part.type === "text" ? part.text : attach(part))).join("\n");
+					: content.map((part) => partText(part, attach)).join("\n");
 			return outcome.isError
 				? { exitCode: EXIT.toolError, stdout: "", stderr: withNewline(text) }
 				: { exitCode: EXIT.ok, stdout: withNewline(text), stderr: "" };
 		}
 	}
+}
+
+/** A text part's text, the line printed in place of an image with data, or any other part as JSON. */
+function partText(part: CallOutcome["result"]["content"][number], attach: AttachImage): string {
+	const { type, text, data, mimeType } = part;
+	if (type === "text" && typeof text === "string") return text;
+	if (type === "image" && typeof data === "string" && typeof mimeType === "string") return attach({ type, data, mimeType });
+	return JSON.stringify(part);
 }
 
 interface PropertySchema {
