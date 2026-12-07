@@ -369,7 +369,7 @@ describe("runCommand", () => {
 		assert.match(plain.stdout, /--options <object as JSON>\n {2}--items/);
 	});
 
-	test("the usage teaches pi <group> <tool>, and says Pi's own subcommands and other flags run Pi's CLI", async () => {
+	test("the usage teaches pi <group> <tool>", async () => {
 		const reply = await runInBash(parseCommand(["--help"], undefined, toolScope), async () => outcome({ content: [] }));
 		assert.equal(
 			reply.stdout,
@@ -380,10 +380,17 @@ describe("runCommand", () => {
 				"  pi <group> <tool> --help        the tool's flags",
 				"  pi <group> --list               the group's tools, with their flags",
 				"  pi --list                       the groups: tools, then one per server",
-				"Pi's own subcommands, such as pi install, and other flags, such as pi --version, run the next pi on PATH.",
 				"",
 			].join("\n"),
 		);
+	});
+
+	test("a flag it does not own, and --, are usage errors", async () => {
+		for (const flag of ["--version", "--", "-x"]) {
+			const reply = await runInBash(parseCommand([flag, "install"], undefined, toolScope), async () => outcome({ content: [] }));
+			assert.equal(reply.exitCode, 2, flag);
+			assert.match(reply.stderr, new RegExp(`^expected a group name, got ${flag}\nUsage:\n`), flag);
+		}
 	});
 });
 
@@ -495,14 +502,14 @@ describe("groupNames", () => {
 		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "tickets_ns", alias: "tickets" }, { namespace: "_internal" }])), { tickets_ns: "tickets", _internal: "_internal" });
 	});
 
-	test("falls back to Pi's name for tools, a word of Pi's CLI, or a flag, and leaves a name a tool has alone", () => {
-		assert.deepEqual(Object.fromEntries(groupNames(mcp("tools", "install", "list", "auth", "--list", "-x", "zapier", "probe"))), {
+	test("falls back to Pi's name for tools or a flag, and leaves any other word, a name a tool has among them, alone", () => {
+		assert.deepEqual(Object.fromEntries(groupNames(mcp("tools", "--list", "-x", "config", "install", "list", "zapier", "probe"))), {
 			mcp__tools: "mcp__tools",
-			mcp__install: "mcp__install",
-			mcp__list: "mcp__list",
-			mcp__auth: "mcp__auth",
 			"mcp__--list": "mcp__--list",
 			"mcp__-x": "mcp__-x",
+			mcp__config: "config",
+			mcp__install: "install",
+			mcp__list: "list",
 			mcp__zapier: "zapier",
 			mcp__probe: "probe",
 		});
@@ -518,7 +525,7 @@ describe("groupNames", () => {
 	});
 
 	test("gives no group to a namespace whose own name and Pi's are both taken, or are no word", () => {
-		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "install" }, { namespace: "my tools" }, { namespace: "tools" }, { namespace: "list", alias: "--list" }])), {});
+		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "my tools" }, { namespace: "tools" }, { namespace: "-x", alias: "--list" }])), {});
 	});
 });
 
@@ -538,10 +545,6 @@ describe("splitTools", () => {
 		const scope = splitTools("pi", [...excluded, ns("mcp__fs__write")], namespaceOf, new Map([["mcp__fs", "fs"]]));
 		assert.deepEqual(namesOf(scope), []);
 		assert.deepEqual(leavesOf(scope), [["fs", [["write", "mcp__fs__write"]]]]);
-	});
-
-	test("keeps a tool named like a word of Pi's CLI, which never comes first", () => {
-		assert.deepEqual(namesOf(splitTools("pi", [ns("install"), ns("list"), upload], namespaceOf, new Map())), ["install", "list", "upload"]);
 	});
 
 	test("keeps a tool's full name when its leaf is empty or starts with -, which no command could run", () => {

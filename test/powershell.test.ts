@@ -225,28 +225,29 @@ for (const edition of EDITIONS) {
 			assert.deepEqual(probed.map((call) => call.input), [{ n: 1, s: text }]);
 		});
 
-		test("Pi's subcommands and other flags reach the next pi on PATH, with their arguments, stdin and exit code", async () => {
+		test("hands nothing to another pi on PATH: a flag it does not own, --, and Pi's subcommands are usage errors", async () => {
 			await mkdir(join(cwd, "stub"), { recursive: true });
-			// Prints its arguments, then its stdin for install, and exits 7.
-			await writeFile(join(cwd, "stub", "pi.cmd"), '@echo off\r\necho %*\r\nif "%~1"=="install" findstr "^"\r\nexit /b 7\r\n');
+			await writeFile(join(cwd, "stub", "pi.cmd"), "@echo off\r\necho stub ran\r\n");
 			const { output, isError } = await powershell(
 				[
-					// The stub comes after the command's own directory, and before any real pi.
+					// The stub comes after the command's own directory.
 					"$env:Path = (Split-Path (Get-Command pi -CommandType ExternalScript).Source) + ';' + (Join-Path $PWD stub) + ';' + $env:Path",
-					"'in' | pi install npm:x --local; \"exit=$LASTEXITCODE\"",
-					"pi --version; \"exit=$LASTEXITCODE\"",
-					"pi zappier 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
+					"pi --version 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
+					// PowerShell takes `--` itself, and the script gets the rest.
+					"pi -- --version 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
+					"'in' | pi install npm:x 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
 				].join("\n"),
 			);
 			assert.equal(isError, false, output);
-			assert.deepEqual(output.trim().split(/\r?\n/), ["install npm:x --local", "in", "exit=7", "--version", "exit=7", 'unknown group "zappier"', "Groups: tools", "exit=2"]);
-		});
-
-		test("with no other pi on PATH, a word for Pi's CLI exits 2", async () => {
-			const { output } = await powershell(
-				"$env:Path = Split-Path (Get-Command pi -CommandType ExternalScript).Source; pi install 2>&1 | ForEach-Object { \"$_\" }; \"exit=$LASTEXITCODE\"",
-			);
-			assert.deepEqual(output.trim().split(/\r?\n/), ["pi: pi install goes to Pi's CLI, and no other pi is on PATH", "exit=2"]);
+			assert.doesNotMatch(output, /stub ran/);
+			assert.deepEqual(output.match(/^(expected .*|unknown .*|exit=\d+)$/gm), [
+				"expected a group name, got --version",
+				"exit=2",
+				"expected a group name, got --version",
+				"exit=2",
+				'unknown group "install"',
+				"exit=2",
+			]);
 		});
 
 		test("the section's parallel form runs nested calls in parallel under the powershell call, from another directory", async () => {

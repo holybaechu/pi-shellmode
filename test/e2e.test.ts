@@ -146,10 +146,8 @@ test("usage errors and excluded tools exit 2", async () => {
 		["pi tools probe --nope x", /unknown flag --nope/],
 		["pi tools probe notes.txt", /unexpected argument "notes\.txt"/],
 		["pi tools bash --command ls", /^unknown tool "bash" of pi tools\nTools: probe$/m],
-		// A tool's name without its group, a typo, and a subcommand in the wrong case are no words of Pi's CLI.
 		["pi probe --n 1", /^unknown group "probe"\nGroups: tools$/m],
 		["pi zappier --list", /^unknown group "zappier"\nGroups: tools$/m],
-		["pi Install npm:x", /^unknown group "Install"\nGroups: tools$/m],
 	];
 	for (const [command, message] of cases) {
 		const { output } = await bash(`${command}; echo "exit=$?"`);
@@ -211,31 +209,33 @@ test("a shellPath setting in Git Bash's /c/ form runs, as it does in Pi's own ba
 	}
 });
 
-test("Pi's subcommands and other flags reach the next pi on PATH, with their arguments, stdin and exit code", async () => {
+test("hands nothing to another pi on PATH: a flag it does not own, --, and Pi's subcommands are usage errors", async () => {
 	await stubCommand(cwd, "pi");
 	const { output, isError } = await bash(
 		[
-			// The stub comes after the command's own directory, and before any real pi.
+			// The stub comes after the command's own directory.
 			'export PATH="$(dirname "$(command -v pi)"):$PWD/stub:$PATH"',
-			'echo in | pi install npm:x --local; echo "exit=$?"',
-			'pi --version </dev/null; echo "exit=$?"',
-			"printf 'a\\nb\\n' | xargs -n1 pi -x",
-			'echo "exit=$?"',
+			'pi --version; echo "exit=$?"',
+			'pi -- tools probe --n 1; echo "exit=$?"',
+			'echo in | pi install npm:x; echo "exit=$?"',
 		].join("\n"),
 	);
 	assert.equal(isError, false, output);
-	assert.equal(output, "install|npm:x|--local|\nin\nexit=7\n--version|\nexit=7\n-x|a|\n-x|b|\nexit=123\n");
+	assert.doesNotMatch(output, /stub ran/);
+	assert.deepEqual(output.match(/^(expected .*|unknown .*|exit=\d+)$/gm), [
+		"expected a group name, got --version",
+		"exit=2",
+		"expected a group name, got --",
+		"exit=2",
+		'unknown group "install"',
+		"exit=2",
+	]);
 });
 
-test("with no other pi on PATH, a word for Pi's CLI exits 2", async () => {
-	const { output } = await bash('here=$(dirname "$(command -v pi)")\nPATH="$here:/usr/bin:/bin" pi --version; echo "exit=$?"');
-	assert.equal(output, "pi: pi --version goes to Pi's CLI, and no other pi is on PATH\nexit=2\n");
-});
-
-/** Writes `<dir>/stub/<name>`, a program that prints its arguments, each followed by `|`, then its stdin, and exits 7. */
+/** Writes `<dir>/stub/<name>`, a program that prints `stub ran`. */
 async function stubCommand(dir: string, name: string): Promise<void> {
 	await mkdir(join(dir, "stub"), { recursive: true });
-	await writeFile(join(dir, "stub", name),"#!/bin/sh\nprintf '%s|' \"$@\"\necho\ncat\nexit 7\n", { mode: 0o755 });
+	await writeFile(join(dir, "stub", name), "#!/bin/sh\necho stub ran\n", { mode: 0o755 });
 }
 
 describe("images", () => {
@@ -309,15 +309,13 @@ describe("a command named epsilon", () => {
 		const { output, declared } = await epsilon.bash('epsilon tools probe --n 1\nepsilon --help\nepsilon zappier; echo "exit=$?"');
 		assert.match(declared.get("bash")?.description ?? "", /This shell has a `epsilon` command/);
 		assert.match(output, /^\{"n":1\}\nUsage:\n {2}epsilon \[--json\] <group> <tool> /);
-		assert.match(output, /Pi's own subcommands, such as epsilon install, and other flags, such as epsilon --version, run the next epsilon on PATH\./);
 		assert.match(output, /unknown group "zappier"\nGroups: tools\nexit=2\n$/);
 		assert.doesNotMatch(output, /\bpi\b/);
 	});
 
-	test("hands Pi's words to the next epsilon on PATH, and leaves pi alone", async () => {
-		await stubCommand(epsilon.cwd, "epsilon");
-		const { output } = await epsilon.bash('export PATH="$(dirname "$(command -v epsilon)"):$PWD/stub:$PATH"\nepsilon update --self </dev/null; echo "exit=$?"\ncase $(command -v pi) in *shellmode-bin-*) echo shadowed ;; esac');
-		assert.equal(output, "update|--self|\nexit=7\n");
+	test("leaves pi alone", async () => {
+		const { output } = await epsilon.bash('case $(command -v pi) in *shellmode-bin-*) echo shadowed ;; esac; echo done');
+		assert.equal(output, "done\n");
 	});
 
 	test("must be one word that starts with a letter, and no Windows device name", () => {

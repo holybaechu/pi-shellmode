@@ -30,16 +30,7 @@ pi zapier google_drive_find_multiple_files --title cash
 pi zapier --list
 ```
 
-`pi --list` prints one line per group: `zapier: 6 tools. pi zapier --list lists them`. A group is named as its tools spell its server's name, so the MCP server `ci-runs` is `ci_runs`. When that name is `tools`, a word for Pi's CLI, or another group's, the group goes by Pi's namespace name instead, such as `mcp__ci_runs`. A server that has not connected yet is still listed, and the first call waits for it. `pi zapier --list` and `pi zapier <tool> --help` also show each tool's usage notes.
-
-## Pi's own CLI
-
-Inside a shell call, `pi` hides Pi's own CLI, so it hands these on to the next `pi` on `PATH`, with every argument, stdin and the exit code:
-
-- Pi's subcommands: `auth`, `config`, `install`, `list`, `mcp`, `remove`, `uninstall` and `update`.
-- Every flag but `--list`, `--help` and `--json`, such as `pi --version`.
-
-Any other first word names a group, so `pi zappier --list` is a usage error that lists the groups. So is a word for Pi's CLI when no other `pi` is on `PATH`. These words are the same whatever the command's name.
+`pi --list` prints one line per group: `zapier: 6 tools. pi zapier --list lists them`. A group is named as its tools spell its server's name, so the MCP server `ci-runs` is `ci_runs`. When that name is `tools` or another group's, the group goes by Pi's namespace name instead, such as `mcp__ci_runs`. A server that has not connected yet is still listed, and the first call waits for it. `pi zapier --list` and `pi zapier <tool> --help` also show each tool's usage notes.
 
 ## Flags
 

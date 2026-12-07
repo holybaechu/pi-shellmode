@@ -18,6 +18,6 @@ pi --tools +powershell         # both
 ## PowerShell
 
 - PowerShell 7 prints plain text, without ANSI escape codes.
-- `pi`'s exit code is in `$LASTEXITCODE`, and that of Pi's own CLI when `pi` hands a call on to it.
+- `pi`'s exit code is in `$LASTEXITCODE`.
 - A command over 32,767 characters fails with `spawn ENAMETOOLONG`.
 - In Windows PowerShell 5.1, a `Start-Job` job starts in `Documents`. Begin its script block with `Set-Location -LiteralPath $using:PWD`.

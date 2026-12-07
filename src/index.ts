@@ -233,7 +233,7 @@ function foldCase(name: string): string {
 	return process.platform === "win32" || process.platform === "darwin" ? name.toLowerCase() : name;
 }
 
-/** `shimDir` holds the command's shims, first on PATH, so that the command shadows Pi's own CLI there. */
+/** `shimDir` holds the command's shims, first on PATH. */
 function shellmodeEnv({ env }: BashSpawnContext, bridge: Bridge, shimDir: string): NodeJS.ProcessEnv {
 	// Git Bash converts `Path` on start.
 	const key = pathKey(env);

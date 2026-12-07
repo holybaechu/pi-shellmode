@@ -171,20 +171,20 @@ describe("one codemode MCP server named zapier, with bash alone", () => {
 	});
 });
 
-describe("MCP servers whose own name is taken", () => {
+describe("MCP servers named tools, config, and like a tool", () => {
 	let testSession: TestSession;
 	let logDir: string;
 
 	before(async () => {
 		logDir = await mkdtemp(join(tmpdir(), "shellmode-taken-"));
-		// `tools` is the group of the tools of no namespace, `install` a word of Pi's CLI, and `probe` a tool's name.
+		// `tools` is the group of the tools of no namespace, `config` a word of Pi's CLI, and `probe` a tool's name.
 		testSession = await openSession({
 			extensionFactories: [
 				createShellmodeExtension(),
 				createToolSearchExtension(),
 				probe("probe"),
 				mcpServer("tools", "deferred"),
-				mcpServer("install", "deferred"),
+				mcpServer("config", "deferred"),
 				mcpServer("probe", "deferred"),
 				mcpExtension(join(logDir, "mcp.log")),
 			],
@@ -197,16 +197,16 @@ describe("MCP servers whose own name is taken", () => {
 		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
 	});
 
-	test("take Pi's namespace name, and a tool's name takes nothing from a server", async () => {
-		const { output, isError, system } = await testSession.bash("pi mcp__tools upper --text a && pi mcp__install upper --text b && pi probe upper --text c && pi tools probe --n 1");
+	test("tools takes Pi's namespace name, and the others keep their own", async () => {
+		const { output, isError, system } = await testSession.bash("pi mcp__tools upper --text a && pi config upper --text b && pi probe upper --text c && pi tools probe --n 1");
 		assert.equal(isError, false, output);
 		assert.equal(output, "A\nB\nC\nprobe: 1\n");
-		assert.equal(serversSection(system), `${SECTION_INTRO}\n- mcp__install: Echoes text back\n- probe: Echoes text back\n- mcp__tools: Echoes text back`);
+		assert.equal(serversSection(system), `${SECTION_INTRO}\n- config: Echoes text back\n- probe: Echoes text back\n- mcp__tools: Echoes text back`);
 		// The servers' groups list in the order they connect.
 		const [tools, ...servers] = (await testSession.bash("pi --list")).output.trim().split("\n");
 		assert.equal(tools, "tools: 1 tool. pi tools --list lists it");
 		assert.deepEqual(servers.sort(), [
-			"mcp__install: 2 tools. pi mcp__install --list lists them",
+			"config: 2 tools. pi config --list lists them",
 			"mcp__tools: 2 tools. pi mcp__tools --list lists them",
 			"probe: 2 tools. pi probe --list lists them",
 		]);
@@ -439,7 +439,7 @@ describe("a session's servers", () => {
 	});
 });
 
-describe("namespaces whose own name and namespace name are tools, or a word of Pi's CLI", () => {
+describe("a namespace whose own name and namespace name are tools", () => {
 	let testSession: TestSession;
 
 	before(async () => {
@@ -454,7 +454,7 @@ describe("namespaces whose own name and namespace name are tools, or a word of P
 				execute: async (_id, { n }) => ({ content: [{ type: "text", text: `${namespace}: ${n}` }], details: undefined }),
 			});
 		testSession = await openSession({
-			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), deferred("install"), deferred("tools")],
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), deferred("config"), deferred("tools")],
 			tools: ["+tool_search"],
 		});
 	});
@@ -463,9 +463,9 @@ describe("namespaces whose own name and namespace name are tools, or a word of P
 		await testSession?.dispose();
 	});
 
-	test("are no groups, and tool_search, which still reaches their tools, stays declared", async () => {
+	test("is no group, and tool_search, which still reaches its tools, stays declared", async () => {
 		const declared = await testSession.declarations();
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "tool_search"]);
-		assert.doesNotMatch(declared.get("bash")?.description ?? "", /Groups:/);
+		assert.match(declared.get("bash")?.description ?? "", /\nGroups:\n- config \(1 tool\)$/);
 	});
 });

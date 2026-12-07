@@ -74,17 +74,6 @@ export type CallTool = (name: string, args: Record<string, unknown>) => Promise<
 /** Takes an image of a nested call's result for the shell call's own result, and returns the line printed in its place. */
 export type AttachImage = (image: Image) => string;
 
-/**
- * The words that Pi's CLI takes as subcommands, from Pi 1.7.0: `install`, `remove`, `uninstall`, `update` and `list`
- * (dist/package-manager-cli.js, parsePackageCommand), `config` (handleConfigCommand), `auth` (dist/cli/auth-command.js)
- * and `mcp` (dist/main.js). The command hands them, and every flag it does not own, to the next program of its name on
- * PATH, so that they reach Pi's CLI. Pi's CLI takes any other word as a prompt, which the command never hands over.
- */
-export const PI_SUBCOMMANDS: readonly string[] = ["auth", "config", "install", "list", "mcp", "remove", "uninstall", "update"];
-
-/** The flags the command owns. Any other first word that starts with `-` goes to Pi's CLI. */
-export const OWN_FLAGS: readonly string[] = ["--list", "--help", "--json"];
-
 /** Pi's built-in tools. The shell reads, lists, searches and edits files itself, and the rest would recurse or nest an orchestrator. */
 const EXCLUDED = new Set(["read", "ls", "grep", "find", "edit", "write", "bash", "powershell", "codemode"]);
 
@@ -92,9 +81,9 @@ export function shellmodeTools<T extends { readonly name: string }>(tools: reado
 	return tools.filter((tool) => !EXCLUDED.has(tool.name));
 }
 
-/** Whether a namespace's group may take `name`: one word that is no flag, and neither {@link TOOLS_GROUP} nor one of Pi's subcommands. */
+/** Whether a namespace's group may take `name`: one word that is no flag, and not {@link TOOLS_GROUP}. */
 function groupName(name: string): boolean {
-	return /^\w[\w-]*$/.test(name) && name !== TOOLS_GROUP && !PI_SUBCOMMANDS.includes(name);
+	return /^\w[\w-]*$/.test(name) && name !== TOOLS_GROUP;
 }
 
 /**
@@ -238,11 +227,7 @@ function usageOf(scope: CommandScope | GroupScope): string {
 		...(top ? ([[`${command} --list`, `the groups: ${TOOLS_GROUP}, then one per server`]] satisfies [string, string][]) : []),
 	];
 	const width = Math.max(...forms.map(([form, note]) => (note ? form.length : 0))) + 4;
-	return [
-		"Usage:",
-		...forms.map(([form, note]) => `  ${note ? form.padEnd(width) + note : form}`),
-		...(top ? [`Pi's own subcommands, such as ${command} install, and other flags, such as ${command} --version, run the next ${command} on PATH.`] : []),
-	].join("\n");
+	return ["Usage:", ...forms.map(([form, note]) => `  ${note ? form.padEnd(width) + note : form}`)].join("\n");
 }
 
 /**
