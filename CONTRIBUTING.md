@@ -20,15 +20,10 @@ To check a change against real models, see [the benchmark](bench/README.md).
 Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, where the scope is optional.
 
 ```text
-feat: add a timeout flag to the tool command
+feat: add a timeout flag to the pi command
 fix(bench): stop the watchdog after the last run
 ```
 
 Name branches `type/short-description` with the same types, such as `feat/tool-timeout` or `fix/watchdog-exit`.
 
 Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
-
-## Release
-
-- Git stores `bin/tool` with mode 100755. To restore it from Windows, run `git update-index --chmod=+x bin/tool`.
-- `pnpm pack` on Windows drops the executable bit, so pack and publish from macOS or Linux.

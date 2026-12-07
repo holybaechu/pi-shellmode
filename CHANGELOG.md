@@ -2,15 +2,20 @@
 
 ## [Unreleased]
 
-- Each MCP server is a shell command, such as `zapier <tool> --key value` and `zapier --list`, instead of `tool` commands. `tool --list` ends with a line per server.
-- A server's command never shadows `tool`, another server's command in any case, or a command the shell has, and starts with a letter. It falls back to `mcp-<server>`, then numbers it. `<server> --list` and `<server> <tool> --help` show each tool's usage notes.
-- `tool` no longer calls Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
+- `pi` replaces `tool`, with no alias. Every call is `pi <group> <tool> --key value`: the tools of no namespace are the group `tools`, and each MCP server or other namespace is a group of its own. `pi --list` lists the groups, and `pi <group> --list` a group's tools.
+- A tool's name without its group, such as `pi get_issue`, is a usage error that names the call it meant.
+- A group goes by its server's or namespace's own name, or by Pi's namespace name, such as `mcp__zapier`, when that name is `tools`, a word for Pi's CLI, or another group's.
+- `pi` hands Pi's own subcommands, such as `pi install`, and the flags it does not own, such as `pi --version`, to the next `pi` on `PATH`.
+- The `command` option gives the command another name, for an agent built on Pi.
+- A required flag whose schema accepts null can be left out, in flags and on stdin, and the tool gets null.
+- Images in a nested call's result reach the model with the shell call's result, at most 4 images and 20 MiB per shell call.
+- `pi` does not call Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
 - Until a deferred or codemode MCP server connects, a session with no other tool to call gets no Shellmode section.
-- Deferred tools, such as MCP servers' tools, get one line per namespace in the shell's description.
-- `tool --list` shows each tool's flags, as the shell's description does.
-- `tool <name> --help` shows the schema of each flag that takes JSON.
-- Requests leave out `tool_search`, `codemode` and the tools `tool_search` loaded, because `tool` reaches them. `declare` keeps them.
-- Pi's `mcp_servers` system prompt section lists each server by its command instead of pointing at `tool_search` and codemode.
+- Deferred tools, such as MCP servers' tools, get one line per group in the shell's description.
+- `pi <group> --list` shows each tool's flags, as the shell's description does, and it and `pi <group> <tool> --help` show each tool's usage notes.
+- `pi <group> <tool> --help` shows the schema of each flag that takes JSON.
+- Requests leave out `tool_search`, `codemode` and the tools `tool_search` loaded, because `pi` reaches them. `declare` keeps them.
+- Pi's `mcp_servers` system prompt section lists each server by its group and says how `pi` runs it, instead of pointing at `tool_search` and codemode.
 
 ## [0.1.0]
 
