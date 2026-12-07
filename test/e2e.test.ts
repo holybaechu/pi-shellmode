@@ -23,7 +23,7 @@ let cwd: string;
 let bashDescription: string | undefined;
 const toolCalls: ToolCallRecord[] = [];
 
-/** The test's own extension: records every tool_call and blocks `pi tools probe --s blocked`. */
+/** The test's own extension: records every tool_call and blocks `shellmode tools probe --s blocked`. */
 function hooks(pi: ExtensionAPI) {
 	pi.on("tool_call", (event) => {
 		toolCalls.push({ toolName: event.toolName, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId });
@@ -74,33 +74,33 @@ test("the default export declares bash alone, while the other tools stay active"
 	assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "find", "grep", "ls", "probe", "read", "write"]);
 });
 
-test("pi output pipes into ordinary commands", async () => {
-	const { output, isError } = await bash("pi tools probe --n 1 --s hello | sed 's/^/piped: /'");
+test("shellmode output pipes into ordinary commands", async () => {
+	const { output, isError } = await bash("shellmode tools probe --n 1 --s hello | sed 's/^/piped: /'");
 	assert.equal(isError, false, output);
 	assert.equal(output, 'piped: {"n":1,"s":"hello"}\n');
 });
 
-test("pi tools <tool> - reads multiline JSON arguments from a heredoc", async () => {
-	const { output, isError } = await bash(["pi tools probe - <<'EOF'", JSON.stringify({ n: 1, s: "one\ntwo\n" }, null, 2), "EOF"].join("\n"));
+test("shellmode tools <tool> - reads multiline JSON arguments from a heredoc", async () => {
+	const { output, isError } = await bash(["shellmode tools probe - <<'EOF'", JSON.stringify({ n: 1, s: "one\ntwo\n" }, null, 2), "EOF"].join("\n"));
 	assert.equal(isError, false, output);
 	assert.deepEqual(JSON.parse(output), { n: 1, s: "one\ntwo\n" });
 });
 
-test("after cd, pi still reaches the bridge, and a relative path reaches the tool as typed", async () => {
-	const { output, isError } = await bash("mkdir -p sub && cd sub && pi tools probe --n 1 --s ../cfg.txt");
+test("after cd, shellmode still reaches the bridge, and a relative path reaches the tool as typed", async () => {
+	const { output, isError } = await bash("mkdir -p sub && cd sub && shellmode tools probe --n 1 --s ../cfg.txt");
 	assert.equal(isError, false, output);
 	assert.deepEqual(JSON.parse(output), { n: 1, s: "../cfg.txt" });
 });
 
 // Windows keeps a process's working directory from being removed.
-test("pi still runs after a command removed the shell's directory", { skip: process.platform === "win32" }, async () => {
-	const { output } = await bash('mkdir gone && cd gone && rmdir ../gone && pi tools probe --n 1; echo "exit=$?"');
+test("shellmode still runs after a command removed the shell's directory", { skip: process.platform === "win32" }, async () => {
+	const { output } = await bash('mkdir gone && cd gone && rmdir ../gone && shellmode tools probe --n 1; echo "exit=$?"');
 	assert.match(output, /^\{"n":1\}$/m);
 	assert.match(output, /exit=0/);
 });
 
 test("arguments reach the tool exactly as typed", async () => {
-	const { output, isError } = await bash('pi tools probe --n 1 --s "// header" && pi tools probe --n 2 --s /usr/bin && pi tools probe --n 3 --s - </dev/null');
+	const { output, isError } = await bash('shellmode tools probe --n 1 --s "// header" && shellmode tools probe --n 2 --s /usr/bin && shellmode tools probe --n 3 --s - </dev/null');
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line)), [
 		{ n: 1, s: "// header" },
@@ -113,7 +113,7 @@ test("backslashes and long commands reach bash intact", async () => {
 	const source = String.raw`const re = '\\d+\\.' + "\\\\"`;
 	const json = JSON.stringify({ n: 1, s: String.raw`a\\b` });
 	const { output, isError } = await bash(
-		[`cat > bs.js <<'EOF'`, source, "EOF", "pi tools probe - <<'EOF'", json, "EOF", `echo ${"x".repeat(9000)} END`].join("\n"),
+		[`cat > bs.js <<'EOF'`, source, "EOF", "shellmode tools probe - <<'EOF'", json, "EOF", `echo ${"x".repeat(9000)} END`].join("\n"),
 	);
 	assert.equal(isError, false, output);
 	assert.equal(await readFile(join(cwd, "bs.js"), "utf8"), `${source}\n`);
@@ -123,7 +123,7 @@ test("backslashes and long commands reach bash intact", async () => {
 
 test("xargs -P runs nested calls in parallel under the bash call", async () => {
 	const before = toolCalls.length;
-	const { id, output, isError } = await bash("printf 'x\\ny\\nz\\n' | xargs -P3 -I{} pi tools probe --n 1 --s {}");
+	const { id, output, isError } = await bash("printf 'x\\ny\\nz\\n' | xargs -P3 -I{} shellmode tools probe --n 1 --s {}");
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
 	const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
@@ -135,7 +135,7 @@ test("xargs -P runs nested calls in parallel under the bash call", async () => {
 });
 
 test("a tool_call hook that blocks the nested call exits 1, and the tool does not run", async () => {
-	const { output } = await bash('pi tools probe --n 1 --s blocked; echo "exit=$?"');
+	const { output } = await bash('shellmode tools probe --n 1 --s blocked; echo "exit=$?"');
 	assert.match(output, /probe --s blocked is off limits/);
 	assert.match(output, /exit=1/);
 	assert.doesNotMatch(output, /"s":"blocked"/);
@@ -143,11 +143,11 @@ test("a tool_call hook that blocks the nested call exits 1, and the tool does no
 
 test("usage errors and excluded tools exit 2", async () => {
 	const cases: [string, RegExp][] = [
-		["pi tools probe --nope x", /unknown flag --nope/],
-		["pi tools probe notes.txt", /unexpected argument "notes\.txt"/],
-		["pi tools bash --command ls", /^unknown tool "bash" of pi tools\nTools: probe$/m],
-		["pi probe --n 1", /^unknown group "probe"\nGroups: tools$/m],
-		["pi zappier --list", /^unknown group "zappier"\nGroups: tools$/m],
+		["shellmode tools probe --nope x", /unknown flag --nope/],
+		["shellmode tools probe notes.txt", /unexpected argument "notes\.txt"/],
+		["shellmode tools bash --command ls", /^unknown tool "bash" of shellmode tools\nTools: probe$/m],
+		["shellmode probe --n 1", /^unknown group "probe"\nGroups: tools$/m],
+		["shellmode zappier --list", /^unknown group "zappier"\nGroups: tools$/m],
 	];
 	for (const [command, message] of cases) {
 		const { output } = await bash(`${command}; echo "exit=$?"`);
@@ -158,15 +158,15 @@ test("usage errors and excluded tools exit 2", async () => {
 
 test("a background job that outlives its bash call gets exit 3", async () => {
 	const { isError, output } = await bash(
-		'(sleep 1; pi tools probe --n 1; echo "late=$?" > late.log) >/dev/null 2>&1 &',
+		'(sleep 1; shellmode tools probe --n 1; echo "late=$?" > late.log) >/dev/null 2>&1 &',
 	);
 	assert.equal(isError, false, output);
 	assert.equal((await waitForFile(join(cwd, "late.log"), 10_000)).trim(), "late=3");
 });
 
-test("pi --list lists the tools group, and pi tools --list its tool and none of Pi's built-in ones", async () => {
-	assert.equal((await bash("pi --list")).output, "tools: 1 tool. pi tools --list lists it\n");
-	const { output, isError } = await bash("pi tools --list");
+test("shellmode --list lists the tools group, and shellmode tools --list its tool and none of Pi's built-in ones", async () => {
+	assert.equal((await bash("shellmode --list")).output, "tools: 1 tool. shellmode tools --list lists it\n");
+	const { output, isError } = await bash("shellmode tools --list");
 	assert.equal(isError, false, output);
 	assert.equal(output, "probe --n <int> [--s <str>] [--x <num>]: Echo the arguments as JSON.\n");
 });
@@ -189,7 +189,7 @@ test("long output is capped by default: the first and last 128 of 1,000 lines, a
 test("the model sees the Shellmode section in the bash description", () => {
 	assert.ok(bashDescription, "the faux model saw no bash declaration");
 	assert.match(bashDescription, /^Execute a bash command/);
-	assert.match(bashDescription, /This shell has a `pi` command/);
+	assert.match(bashDescription, /This shell has a `shellmode` command/);
 	assert.match(bashDescription, /\nGroups:\n- tools \(1 tool\):\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
 	// Nothing about Pi's file tools: no edit guidance and no search/replace markers.
 	assert.doesNotMatch(bashDescription, /\b(edit|write)\b|<{7}|>{7}/);
@@ -209,15 +209,15 @@ test("a shellPath setting in Git Bash's /c/ form runs, as it does in Pi's own ba
 	}
 });
 
-test("hands nothing to another pi on PATH: a flag it does not own, --, and Pi's subcommands are usage errors", async () => {
-	await stubCommand(cwd, "pi");
+test("hands nothing to another shellmode on PATH: a flag it does not own, --, and Pi's subcommands are usage errors", async () => {
+	await stubCommand(cwd, "shellmode");
 	const { output, isError } = await bash(
 		[
 			// The stub comes after the command's own directory.
-			'export PATH="$(dirname "$(command -v pi)"):$PWD/stub:$PATH"',
-			'pi --version; echo "exit=$?"',
-			'pi -- tools probe --n 1; echo "exit=$?"',
-			'echo in | pi install npm:x; echo "exit=$?"',
+			'export PATH="$(dirname "$(command -v shellmode)"):$PWD/stub:$PATH"',
+			'shellmode --version; echo "exit=$?"',
+			'shellmode -- tools probe --n 1; echo "exit=$?"',
+			'echo in | shellmode install npm:x; echo "exit=$?"',
 		].join("\n"),
 	);
 	assert.equal(isError, false, output);
@@ -265,14 +265,14 @@ describe("images", () => {
 	});
 
 	test("a nested call's image reaches the model in the next request, after the shell call's text", async () => {
-		const result = await images.bash("pi tools snap");
+		const result = await images.bash("shellmode tools snap");
 		assert.equal(result.isError, false, result.output);
 		assert.equal(result.output, "a picture\n[image 1 attached: image/png]\n");
 		assert.deepEqual(parts(result), ["text", "image image/png"]);
 	});
 
 	test("a shell call attaches 4 images, and the line of each one past them says it is left out", async () => {
-		const result = await images.bash("for i in 1 2 3 4 5; do pi tools snap | tail -1; done");
+		const result = await images.bash("for i in 1 2 3 4 5; do shellmode tools snap | tail -1; done");
 		assert.equal(
 			result.output,
 			[1, 2, 3, 4].map((n) => `[image ${n} attached: image/png]\n`).join("") + "[image omitted: image/png; a shell call attaches at most 4 images and 20 MiB]\n",
@@ -281,14 +281,14 @@ describe("images", () => {
 	});
 
 	test("a shell call that fails keeps its images", async () => {
-		const result = await images.bash("pi tools snap; exit 1");
+		const result = await images.bash("shellmode tools snap; exit 1");
 		assert.equal(result.isError, true);
 		assert.match(result.output, /\[image 1 attached: image\/png\][\s\S]*exited with code 1/);
 		assert.deepEqual(parts(result), ["text", "image image/png"]);
 	});
 
 	test("the output cap leaves the images alone", async () => {
-		const result = await images.bash("pi tools snap; seq 1 1000");
+		const result = await images.bash("shellmode tools snap; seq 1 1000");
 		assert.match(result.output, /^a picture\n\[image 1 attached: image\/png\]\n[\s\S]*lines omitted/);
 		assert.deepEqual(parts(result), ["text", "image image/png"]);
 	});
@@ -310,11 +310,11 @@ describe("a command named epsilon", () => {
 		assert.match(declared.get("bash")?.description ?? "", /This shell has a `epsilon` command/);
 		assert.match(output, /^\{"n":1\}\nUsage:\n {2}epsilon \[--json\] <group> <tool> /);
 		assert.match(output, /unknown group "zappier"\nGroups: tools\nexit=2\n$/);
-		assert.doesNotMatch(output, /\bpi\b/);
+		assert.doesNotMatch(output, /\bshellmode\b/);
 	});
 
-	test("leaves pi alone", async () => {
-		const { output } = await epsilon.bash('case $(command -v pi) in *shellmode-bin-*) echo shadowed ;; esac; echo done');
+	test("puts no shellmode on PATH", async () => {
+		const { output } = await epsilon.bash('case $(command -v shellmode) in *shellmode-bin-*) echo shadowed ;; esac; echo done');
 		assert.equal(output, "done\n");
 	});
 
@@ -322,6 +322,6 @@ describe("a command named epsilon", () => {
 		for (const command of ["", "1pi", "pi tool", "p.i", "con", "COM1", "nul"]) {
 			assert.throws(() => createShellmodeExtension({ command }), /command must be one word/, command);
 		}
-		for (const command of ["pi", "epsilon", "my-agent", "Pi_2", "console"]) createShellmodeExtension({ command });
+		for (const command of ["shellmode", "pi", "epsilon", "my-agent", "Pi_2", "console"]) createShellmodeExtension({ command });
 	});
 });

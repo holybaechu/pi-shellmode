@@ -43,7 +43,7 @@ export interface CommandScope {
 
 /** One group's tools, as `<command> <group>` runs them. */
 export interface GroupScope {
-	/** What the model types before a tool's name, such as `pi zapier`. */
+	/** What the model types before a tool's name, such as `shellmode zapier`. */
 	readonly command: string;
 	readonly tools: readonly CommandTool[];
 }
@@ -176,7 +176,7 @@ export interface ShellSyntax {
 	readonly shell: Shell;
 	/** What tool calls mix with. */
 	readonly mixes: string;
-	/** The section's `<call> -` form, before its colon, where `call` is `pi <group> <tool>`. */
+	/** The section's `<call> -` form, before its colon, where `call` is `shellmode <group> <tool>`. */
 	jsonForm(call: string): string;
 	/** Says where the exit code is, before the codes. */
 	readonly exitCode: string;

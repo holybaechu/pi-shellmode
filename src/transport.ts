@@ -1,6 +1,6 @@
 // How each shell override hands its command to the shell. Pi hands bash its command as a `-c` argument. On Windows,
 // Git Bash halves every run of backslashes in that argument and silently cuts it near 8K characters, which corrupts
-// heredocs and `pi <group> <tool> -` JSON. So on Windows the command goes to a script file and bash sources it.
+// heredocs and `shellmode <group> <tool> -` JSON. So on Windows the command goes to a script file and bash sources it.
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

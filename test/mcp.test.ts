@@ -1,4 +1,4 @@
-// Pi's MCP extension with real stdio servers: each server runs through the command, such as `pi demo upper --text hi`.
+// Pi's MCP extension with real stdio servers: each server runs through the command, such as `shellmode demo upper --text hi`.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { createShellmodeExtension } from "../src/index.ts";
 import { mcpExtension, mcpServer, openSession, type ShellResult, type TestSession } from "./session.ts";
 
 const SECTION_INTRO =
-	"MCP servers whose tools are not declared to you. Each server below is a group of the `pi` shell command: `pi <server> --list` lists its tools with their flags, `pi <server> <tool> --key value` runs one, and `pi <server> <tool> --help` describes it.";
+	"MCP servers whose tools are not declared to you. Each server below is a group of the `shellmode` shell command: `shellmode <server> --list` lists its tools with their flags, `shellmode <server> <tool> --key value` runs one, and `shellmode <server> <tool> --help` describes it.";
 
 /** The `mcp_servers` section of a request's system prompt. */
 function serversSection(system: string): string | undefined {
@@ -74,7 +74,7 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			});
 			// The MCP extension starts its servers once the session binds its extensions.
 			await testSession.session.bindExtensions({});
-			first = await testSession.bash("pi demo upper --text hi");
+			first = await testSession.bash("shellmode demo upper --text hi");
 		});
 
 		after(async () => {
@@ -82,12 +82,12 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
 		});
 
-		test("pi <server> runs its tools, and the first call waits for the server to connect", async () => {
+		test("shellmode <server> runs its tools, and the first call waits for the server to connect", async () => {
 			assert.equal(connectedAtFirstCall, false);
 			assert.doesNotMatch(first.declared.get("bash")?.description ?? "", /demo/);
 			assert.equal(first.isError, false, first.output);
 			assert.equal(first.output, "HI\n");
-			const { output, isError } = await testSession.bash("pi demo echo --text hi");
+			const { output, isError } = await testSession.bash("shellmode demo echo --text hi");
 			assert.equal(isError, false, output);
 			assert.equal(output, "echo: hi\n");
 		});
@@ -95,7 +95,7 @@ for (const exposure of ["deferred", "codemode"] as const) {
 		test("requests declare bash alone, whose description gives the server one line", async () => {
 			const { declared } = await testSession.bash("true");
 			assert.deepEqual([...declared.keys()], ["bash"]);
-			assert.match(declared.get("bash")?.description ?? "", /\n\nThis shell has a `pi` command [^]*\nGroups:\n- demo \(2 tools\): Echoes text back$/);
+			assert.match(declared.get("bash")?.description ?? "", /\n\nThis shell has a `shellmode` command [^]*\nGroups:\n- demo \(2 tools\): Echoes text back$/);
 		});
 
 		test("the mcp_servers section the model receives names the server, from the first request on", async () => {
@@ -103,28 +103,28 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			for (const prompt of [first.system, system]) assert.equal(serversSection(prompt), `${SECTION_INTRO}\n- demo: Echoes text back`);
 		});
 
-		test("pi <server> --list lists the server's tools by their own names, and --help names the server", async () => {
-			const list = await testSession.bash("pi demo --list");
+		test("shellmode <server> --list lists the server's tools by their own names, and --help names the server", async () => {
+			const list = await testSession.bash("shellmode demo --list");
 			assert.equal(list.output, "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n");
-			const usage = await testSession.bash("pi demo --help");
-			assert.match(usage.output, /^Usage:\n {2}pi demo \[--json\] <tool> \[--key value \| --key=value\]\.\.\.\n/);
-			const help = await testSession.bash("pi demo upper --help");
+			const usage = await testSession.bash("shellmode demo --help");
+			assert.match(usage.output, /^Usage:\n {2}shellmode demo \[--json\] <tool> \[--key value \| --key=value\]\.\.\.\n/);
+			const help = await testSession.bash("shellmode demo upper --help");
 			assert.equal(
 				help.output,
-				"Upper-case text\n\nUsage: pi demo [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `pi demo upper - <<'EOF'`\n",
+				"Upper-case text\n\nUsage: shellmode demo [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `shellmode demo upper - <<'EOF'`\n",
 			);
 		});
 
-		test("pi <server> <tool> - reads every argument as JSON on stdin", async () => {
-			const { output, isError } = await testSession.bash(`pi demo upper - <<'EOF'\n{"text": "a \\"quoted\\" word"}\nEOF`);
+		test("shellmode <server> <tool> - reads every argument as JSON on stdin", async () => {
+			const { output, isError } = await testSession.bash(`shellmode demo upper - <<'EOF'\n{"text": "a \\"quoted\\" word"}\nEOF`);
 			assert.equal(isError, false, output);
 			assert.equal(output, 'A "QUOTED" WORD\n');
 		});
 
-		test("pi --list lists the server's group, and Pi's full tool name is no group", async () => {
-			const list = await testSession.bash("pi --list");
-			assert.equal(list.output, "demo: 2 tools. pi demo --list lists them\n");
-			const { output } = await testSession.bash('pi mcp__demo__upper --text hi\necho "exit=$?"');
+		test("shellmode --list lists the server's group, and Pi's full tool name is no group", async () => {
+			const list = await testSession.bash("shellmode --list");
+			assert.equal(list.output, "demo: 2 tools. shellmode demo --list lists them\n");
+			const { output } = await testSession.bash('shellmode mcp__demo__upper --text hi\necho "exit=$?"');
 			assert.equal(output, 'unknown group "mcp__demo__upper"\nGroups: demo\nexit=2\n');
 		});
 	});
@@ -152,13 +152,13 @@ describe("one codemode MCP server named zapier, with bash alone", () => {
 		const description = await readFile(new URL("./fixtures/zapier.bash.description.txt", import.meta.url), "utf8");
 		const section = `${SECTION_INTRO}\n- zapier: Echoes text back`;
 		const calls = [
-			["pi zapier --list", "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n"],
+			["shellmode zapier --list", "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n"],
 			[
-				"pi zapier upper --help",
-				"Upper-case text\n\nUsage: pi zapier [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `pi zapier upper - <<'EOF'`\n",
+				"shellmode zapier upper --help",
+				"Upper-case text\n\nUsage: shellmode zapier [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `shellmode zapier upper - <<'EOF'`\n",
 			],
-			["pi zapier upper --text hi", "HI\n"],
-			["pi --list", "zapier: 2 tools. pi zapier --list lists them\n"],
+			["shellmode zapier upper --text hi", "HI\n"],
+			["shellmode --list", "zapier: 2 tools. shellmode zapier --list lists them\n"],
 		] as const;
 		for (const [index, [command, output]] of calls.entries()) {
 			const result = await testSession.bash(command);
@@ -198,17 +198,17 @@ describe("MCP servers named tools, config, and like a tool", () => {
 	});
 
 	test("tools takes Pi's namespace name, and the others keep their own", async () => {
-		const { output, isError, system } = await testSession.bash("pi mcp__tools upper --text a && pi config upper --text b && pi probe upper --text c && pi tools probe --n 1");
+		const { output, isError, system } = await testSession.bash("shellmode mcp__tools upper --text a && shellmode config upper --text b && shellmode probe upper --text c && shellmode tools probe --n 1");
 		assert.equal(isError, false, output);
 		assert.equal(output, "A\nB\nC\nprobe: 1\n");
 		assert.equal(serversSection(system), `${SECTION_INTRO}\n- config: Echoes text back\n- probe: Echoes text back\n- mcp__tools: Echoes text back`);
 		// The servers' groups list in the order they connect.
-		const [tools, ...servers] = (await testSession.bash("pi --list")).output.trim().split("\n");
-		assert.equal(tools, "tools: 1 tool. pi tools --list lists it");
+		const [tools, ...servers] = (await testSession.bash("shellmode --list")).output.trim().split("\n");
+		assert.equal(tools, "tools: 1 tool. shellmode tools --list lists it");
 		assert.deepEqual(servers.sort(), [
-			"config: 2 tools. pi config --list lists them",
-			"mcp__tools: 2 tools. pi mcp__tools --list lists them",
-			"probe: 2 tools. pi probe --list lists them",
+			"config: 2 tools. shellmode config --list lists them",
+			"mcp__tools: 2 tools. shellmode mcp__tools --list lists them",
+			"probe: 2 tools. shellmode probe --list lists them",
 		]);
 	});
 });
@@ -247,7 +247,7 @@ describe("an MCP server at direct exposure", () => {
 	});
 
 	test("the first request's bash description gives the server one line, and does not declare its tools", async () => {
-		const { output, isError, declared } = await testSession.bash("pi demo upper --text hi");
+		const { output, isError, declared } = await testSession.bash("shellmode demo upper --text hi");
 		assert.equal(isError, false, output);
 		assert.equal(output, "HI\n");
 		assert.deepEqual([...declared.keys()], ["bash"]);
@@ -273,7 +273,7 @@ describe("the command typed in another case", { skip: !["win32", "darwin"].inclu
 	});
 
 	test("runs the server's tools, and its first call waits for the server to connect", async () => {
-		const { output, isError } = await testSession.bash("PI demo upper --text hi");
+		const { output, isError } = await testSession.bash("SHELLMODE demo upper --text hi");
 		assert.equal(isError, false, output);
 		assert.equal(output, "HI\n");
 	});
@@ -331,9 +331,9 @@ describe("a namespace that registers while a shell call runs", () => {
 	});
 
 	test("is a server from then on, in that call too", async () => {
-		const { output } = await testSession.bash("sleep 1; pi late --list");
+		const { output } = await testSession.bash("sleep 1; shellmode late --list");
 		assert.equal(output, "probe --n <int>: Echo n.\n");
-		const next = await testSession.bash("pi late probe --n 1");
+		const next = await testSession.bash("shellmode late probe --n 1");
 		assert.equal(next.output, "late__probe: 1\n");
 	});
 });
@@ -350,24 +350,24 @@ describe("namespaces of extension tools", () => {
 	});
 
 	test("a namespace is a server under its own name, and a hidden tool's guidelines show in its --list and --help", async () => {
-		const { output, isError, declared } = await testSession.bash("pi _internal probe --n 1");
+		const { output, isError, declared } = await testSession.bash("shellmode _internal probe --n 1");
 		assert.equal(isError, false, output);
 		assert.equal(output, "probe: 1\n");
 		assert.deepEqual([...declared.keys()], ["bash"]);
 		assert.match(declared.get("bash")?.description ?? "", /\nGroups:\n- _internal \(1 tool\): Internal tools\n- docs \(2 tools\): Searches the docs$/);
-		const list = await testSession.bash("pi _internal --list");
+		const list = await testSession.bash("shellmode _internal --list");
 		assert.equal(list.output, "probe --n <int>: Echo n.\n  - Pass n as a whole number.\n");
-		const help = await testSession.bash("pi _internal probe --help");
+		const help = await testSession.bash("shellmode _internal probe --help");
 		assert.equal(
 			help.output,
-			"Echo n.\n- Pass n as a whole number.\n\nUsage: pi _internal [--json] probe [flags]\nFlags:\n  --n <integer> (required)\nOr pass every argument as one JSON object on stdin: `pi _internal probe - <<'EOF'`\n",
+			"Echo n.\n- Pass n as a whole number.\n\nUsage: shellmode _internal [--json] probe [flags]\nFlags:\n  --n <integer> (required)\nOr pass every argument as one JSON object on stdin: `shellmode _internal probe - <<'EOF'`\n",
 		);
 	});
 
 	test("two tools that share a name in their namespace keep their full names, and each runs itself", async () => {
-		const list = await testSession.bash("pi docs --list");
+		const list = await testSession.bash("shellmode docs --list");
 		assert.equal(list.output, "docs__search --q <str>: Search by query.\nsearch --n <int>: Search by number.\n");
-		const { output, isError } = await testSession.bash("pi docs docs__search --q x && pi docs search --n 2");
+		const { output, isError } = await testSession.bash("shellmode docs docs__search --q x && shellmode docs search --n 2");
 		assert.equal(isError, false, output);
 		assert.equal(output, "docs__search: x\nsearch: 2\n");
 	});
@@ -390,7 +390,7 @@ describe("a session's servers", () => {
 			assert.match(declared.get("bash")?.description ?? "", /\n- late \(1 tool\): Late tools$/);
 			assert.equal(processes.started(), 0);
 			// What the watch sees: a shell call starts its shell.
-			assert.equal((await testSession.bash("pi late probe --n 1")).output, "late__probe: 1\n");
+			assert.equal((await testSession.bash("shellmode late probe --n 1")).output, "late__probe: 1\n");
 			assert.ok(processes.started() > 0);
 		} finally {
 			processes.restore();
@@ -426,7 +426,7 @@ describe("a session's servers", () => {
 			const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools] });
 			await testSession.declarations();
 			assert.deepEqual(await shimDirs(), []);
-			await testSession.bash("pi docs search --n 1");
+			await testSession.bash("shellmode docs search --n 1");
 			assert.equal((await shimDirs()).length, 1);
 			await testSession.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 			assert.deepEqual(await shimDirs(), []);

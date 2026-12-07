@@ -12,12 +12,12 @@ pi --tools +powershell         # both
 ## Git Bash
 
 - Shellmode runs each command from a script file, because Git Bash halves backslashes in a `-c` argument and cuts it near 8K characters.
-- `pi` turns off Git Bash's path rewriting, so arguments such as `"// header"` and `/d/x` arrive as typed.
-- WSL's `bash.exe` cannot run `pi`, because WSL passes none of Shellmode's environment variables into Linux.
+- `shellmode` turns off Git Bash's path rewriting, so arguments such as `"// header"` and `/d/x` arrive as typed.
+- WSL's `bash.exe` cannot run `shellmode`, because WSL passes none of Shellmode's environment variables into Linux.
 
 ## PowerShell
 
 - PowerShell 7 prints plain text, without ANSI escape codes.
-- `pi`'s exit code is in `$LASTEXITCODE`.
+- `shellmode`'s exit code is in `$LASTEXITCODE`.
 - A command over 32,767 characters fails with `spawn ENAMETOOLONG`.
 - In Windows PowerShell 5.1, a `Start-Job` job starts in `Documents`. Begin its script block with `Set-Location -LiteralPath $using:PWD`.

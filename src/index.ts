@@ -1,7 +1,7 @@
-// Shellmode: Pi's shell tools gain one command, `pi` unless the `command` option names another, that runs other Pi
-// tools through `ctx.executeTool()`: `pi tools <tool>` for a tool of no namespace, and `pi <group> <tool>` for a tool
-// namespace, such as an MCP server. Each shell call owns its bridge. The overrides are `model-only`, so no command can
-// ever reach a shell itself.
+// Shellmode: Pi's shell tools gain one command, `shellmode` unless the `command` option names another, that runs
+// other Pi tools through `ctx.executeTool()`: `shellmode tools <tool>` for a tool of no namespace, and
+// `shellmode <group> <tool>` for a tool namespace, such as an MCP server. Each shell call owns its bridge. The overrides
+// are `model-only`, so no command can ever reach a shell itself.
 import { rm } from "node:fs/promises";
 import { delimiter, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,7 +60,7 @@ const SHELLS: Record<Shell, ShellEntry> = {
 	},
 };
 
-/** Tools that the command replaces: `pi --list` finds what `tool_search` loads, and `pi` calls what codemode scripts call. */
+/** Tools that the command replaces: `shellmode --list` finds what `tool_search` loads, and `shellmode` calls what codemode scripts call. */
 const REPLACED = new Set(["tool_search", "codemode"]);
 
 /** One shell word that starts with a letter, as PowerShell reads `1gb-2` as a number, and a file name everywhere. */
@@ -70,7 +70,7 @@ const COMMAND_NAME = /^[A-Za-z][\w-]*$/;
 const DEVICES = new Set(["con", "prn", "aux", "nul", ..."123456789".split("").flatMap((digit) => [`com${digit}`, `lpt${digit}`])]);
 
 /**
- * `command` names the command that runs the other tools: `pi` when left out.
+ * `command` names the command that runs the other tools: `shellmode` when left out.
  * Requests declare the active shell tools and the tools named in `declare`, and leave out Pi's file tools, whose work the
  * shell does, and the tools the command calls or replaces. Every tool stays active, so the command reaches the tools it
  * calls whether hidden or declared. A name that matches no active tool does nothing.
@@ -85,7 +85,7 @@ export interface ShellmodeOptions {
 
 /** Overrides each shell tool Pi provides here. Which of them are active stays Pi's selection. */
 export function createShellmodeExtension(options: ShellmodeOptions = {}): ExtensionFactory {
-	const command = options.command ?? "pi";
+	const command = options.command ?? "shellmode";
 	if (!COMMAND_NAME.test(command) || DEVICES.has(command.toLowerCase())) {
 		throw new Error(`Shellmode: command must be one word of letters, digits, _ and - that starts with a letter, and no Windows device name, got ${JSON.stringify(command)}`);
 	}
@@ -168,9 +168,9 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						hiddenDeclarations: hidden,
 					};
 				},
-				// Like codemode: every tool for `pi --list`, else the words of the command and the namespaces of the
+				// Like codemode: every tool for `shellmode --list`, else the words of the command and the namespaces of the
 				// groups they name, so that extensions that register tools late, such as MCP servers still connecting,
-				// finish the ones a call names first. A command that never names `pi` reaches nothing, so ordinary shell
+				// finish the ones a call names first. A command that never names `shellmode` reaches nothing, so ordinary shell
 				// work never waits for them.
 				reachesTools: ({ command: text }) => {
 					if (typeof text !== "string") return [];
@@ -187,7 +187,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const bridge = await openBridge(({ argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
-						// The model sees no hidden tool declared, so its guidelines show in `pi <group> --list` and `pi <group> <tool> --help`.
+						// The model sees no hidden tool declared, so its guidelines show in `shellmode <group> --list` and `shellmode <group> <tool> --help`.
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
 						return runCommand(parseCommand(argv, stdin, scope), call, syntaxOf(shell), images.attach);

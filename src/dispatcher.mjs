@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { ENV, EXIT, readsStdin, REQUEST_FILE_FLAG } from "./protocol.mjs";
 
-// A reader that stops early, such as `pi <group> <tool> | head -1`, closes the pipe. The rest of the output has nowhere to go.
+// A reader that stops early, such as `shellmode <group> <tool> | head -1`, closes the pipe. The rest of the output has nowhere to go.
 for (const stream of [process.stdout, process.stderr]) {
 	stream.on("error", (error) => {
 		if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EPIPE") throw error;
