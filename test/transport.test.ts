@@ -100,6 +100,19 @@ test("bash lists the programs in Pi's bin dir, whatever else spells PATH", { ski
 	}
 });
 
+test("with an empty PATHEXT, a program on PATH is a command without its .exe, as Windows runs it", { skip: process.platform !== "win32" && "Windows runs a program without its extension" }, async () => {
+	const { PATHEXT } = process.env;
+	process.env.PATHEXT = "";
+	try {
+		// A copy of the module that loads now, as Pi's process would with this environment.
+		const fresh: typeof import("../src/transport.ts") = await import(`../src/transport.ts?pathext=${Date.now()}`);
+		const shells = { bash: fresh.bashCommands, powershell: fresh.powershellCommands };
+		for (const [shell, commands] of Object.entries(shells)) assert.equal((await fresh.takeInventory(piWith(), { [shell]: commands }, AbortSignal.timeout(10_000))).has("node"), true, shell);
+	} finally {
+		process.env.PATHEXT = PATHEXT;
+	}
+});
+
 test("a shell Pi cannot find runs nothing a command could shadow, so its listing does not fail", async () => {
 	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellPath: join(tmpdir(), "no-such-shell") }));
 	assert.deepEqual(failures, []);

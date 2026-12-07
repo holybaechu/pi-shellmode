@@ -161,7 +161,7 @@ export async function takeInventory(pi: ExtensionAPI, shells: Readonly<Record<st
 }
 
 /** A program's file extensions that Windows runs it without, and PowerShell's scripts. */
-const RUNNABLE = new Set([".ps1", ...(process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean)]);
+const RUNNABLE = new Set([".ps1", ...(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean)]);
 
 /** The names a listed entry gives: its last path segment, and on Windows that without an extension it runs without. */
 function commandNames(entry: string): string[] {
