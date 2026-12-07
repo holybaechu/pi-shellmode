@@ -152,16 +152,17 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						return namespace ? [namespaceName(namespace)] : [];
 					});
 					registry.settleNow(namespaces, existingNow(shells.filter((candidate) => names.includes(candidate))));
-					// Like codemode's "only": hide the direct tools, whose work `tool` or the shell does, the other tools `tool`
-					// calls, such as deferred ones tool_search loaded, and the ones `tool` replaces. Other model-only tools, the
-					// shells among them, stay declared.
-					const reached = new Set(callable.map((tool) => tool.name));
-					const hidden = names.filter(
-						(name) => hides(name) && (loadout.getExposure(name) === "direct" || reached.has(name) || REPLACED.has(name)),
-					);
-					const declared = names.filter((name) => !hidden.includes(name));
 					// A namespace's tools get one line together, under its command, so a large MCP server stays short.
 					const tool = splitTools(loadout.callable, (name) => loadout.getNamespace(name)?.name, registry.commands);
+					// Like codemode's "only": hide the tools that `tool` or a command runs, the direct tools whose work the shell
+					// does, and the ones `tool` replaces. A tool of a namespace without a command, and other model-only tools,
+					// the shells among them, stay declared.
+					const assigned = new Set([...tool.tools, ...tool.commands.flatMap(({ tools }) => tools.map((entry) => entry.tool))].map(({ name }) => name));
+					const reached = new Set(callable.map(({ name }) => name));
+					const hidden = names.filter(
+						(name) => hides(name) && (assigned.has(name) || REPLACED.has(name) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
+					);
+					const declared = names.filter((name) => !hidden.includes(name));
 					const guidelines = new Map(tool.tools.map(({ name }) => [name, loadout.getPromptGuidelines(name)]));
 					const groups = tool.commands.flatMap(({ command, tools }): ToolGroup[] =>
 						tools[0] ? [{ name: command, description: loadout.getNamespace(tools[0].tool.name)?.description, count: tools.length }] : [],
