@@ -50,7 +50,7 @@ def task_ratios(costs: Mapping[str, ArmCosts]) -> dict[str, float]:
     return ratios
 
 
-def sign_flip_p(values: Sequence[float], *, seed: int = 0) -> tuple[float, bool]:
+def sign_flip_p(values: Sequence[float]) -> tuple[float, bool]:
     n = len(values)
     if n == 0:
         raise ValueError("no tasks")
@@ -62,15 +62,15 @@ def sign_flip_p(values: Sequence[float], *, seed: int = 0) -> tuple[float, bool]
         for x in values:
             subset_sums += [s + x for s in subset_sums]
         return sum(1 for s in subset_sums if extreme(total - 2 * s)) / len(subset_sums), True
-    rng = random.Random(seed)
+    rng = random.Random(0)
     hits = sum(1 for _ in range(RANDOM_FLIPS) if extreme(sum(x if rng.random() < 0.5 else -x for x in values)))
     return (1 + hits) / (RANDOM_FLIPS + 1), False
 
 
-def primary(costs: Mapping[str, ArmCosts], *, seed: int = 0) -> Primary:
+def primary(costs: Mapping[str, ArmCosts]) -> Primary:
     ratios = task_ratios(costs)
     logs = [math.log(ratio) for ratio in ratios.values()]
-    p, exact = sign_flip_p(logs, seed=seed)
+    p, exact = sign_flip_p(logs)
     return Primary(ratios=ratios, r=math.exp(statistics.fmean(logs)), p=p, exact=exact)
 
 

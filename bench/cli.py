@@ -210,9 +210,9 @@ def token_file(args: argparse.Namespace) -> Path:
 
 
 def estimate(runs_by_source: dict[str, int], concurrent: int) -> str:
-    minutes = sum(EST_WALL_MIN_PER_RUN.get(source, 15) * n for source, n in runs_by_source.items()) / concurrent
+    minutes = sum(EST_WALL_MIN_PER_RUN[source] * n for source, n in runs_by_source.items()) / concurrent
     return f"about {minutes / 60:.1f} h at -n {concurrent} (rough: " + ", ".join(
-        f"{n} {source} x ~{EST_WALL_MIN_PER_RUN.get(source, 15)} min" for source, n in runs_by_source.items()) + ")"
+        f"{n} {source} x ~{EST_WALL_MIN_PER_RUN[source]} min" for source, n in runs_by_source.items()) + ")"
 
 
 def start(exp: Path, plan: dict) -> int:

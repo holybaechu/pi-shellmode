@@ -1,6 +1,6 @@
 """Words that would tell the model it is being measured.
 
-`python bench/telltale.py <file or dir>...` prints every hit in text files, with context.
+`python bench/telltale.py <file or dir>...` prints each text file's hit count and its first five hits, with context.
 """
 
 from __future__ import annotations

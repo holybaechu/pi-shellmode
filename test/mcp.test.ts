@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, mock, test } from "node:test";
-import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI, type ToolExposure } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
 import { mcpExtension, mcpServer, openSession, type ShellResult, type TestSession } from "./session.ts";
@@ -34,12 +34,13 @@ function watchProcesses() {
 }
 
 /** A tool of no namespace, or of `namespace`, that echoes n. */
-function probe(name: string, namespace?: { name: string; aliases?: string[]; description?: string }) {
+function probe(name: string, namespace?: { name: string; aliases?: string[]; description?: string }, exposure?: ToolExposure) {
 	return (pi: ExtensionAPI) =>
 		pi.registerTool({
 			name,
 			label: "probe",
 			namespace,
+			exposure,
 			description: "Echo n.",
 			parameters: Type.Object({ n: Type.Integer() }),
 			execute: async (_id, { n }) => ({ content: [{ type: "text", text: `${name}: ${n}` }], details: undefined }),
@@ -499,18 +500,8 @@ describe("a namespace whose own name and namespace name are tools", () => {
 	let testSession: TestSession;
 
 	before(async () => {
-		const deferred = (namespace: string) => (pi: ExtensionAPI) =>
-			pi.registerTool({
-				name: `${namespace}__probe`,
-				label: "probe",
-				namespace: { name: namespace },
-				exposure: "deferred",
-				description: "Echo n.",
-				parameters: Type.Object({ n: Type.Integer() }),
-				execute: async (_id, { n }) => ({ content: [{ type: "text", text: `${namespace}: ${n}` }], details: undefined }),
-			});
 		testSession = await openSession({
-			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), deferred("config"), deferred("tools")],
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), probe("config__probe", { name: "config" }, "deferred"), probe("tools__probe", { name: "tools" }, "deferred")],
 			tools: ["+tool_search"],
 		});
 	});

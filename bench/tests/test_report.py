@@ -5,8 +5,8 @@ SELECTIONS = {"a": Selection({"heldout": 3, "dev": 2}, max_agent_sec=600),
               "b": Selection({"long": 2}, max_cost_usd=3.0)}
 
 
-def rec(source, task, status="solved", agent_sec=300, cost_usd=1.0, **extra):
-    return {"source": source, "task": task, "status": status, "agent_sec": agent_sec, "cost_usd": cost_usd, **extra}
+def rec(source, task, status="solved", agent_sec=300, cost_usd=1.0):
+    return {"source": source, "task": task, "status": status, "agent_sec": agent_sec, "cost_usd": cost_usd}
 
 
 def calibration(n=8):

@@ -11,6 +11,7 @@ from pathlib import Path
 import harbor_io
 import suite
 from pack import Package
+from runs import MAX_CONCURRENT
 from shellmode_agent import AGENT_IMPORT, TOKEN_FILE_ENV
 from stub import USAGE, Stub, fingerprint
 from suite import Task
@@ -234,7 +235,7 @@ def run(tasks: list[Task], packages: list[Package], model: str, root: Path, judg
     token = fake_token()
     token_file = write_token(root / "token", token)
     jobs = [(task, package) for task in tasks for package in packages]
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT) as pool:
         futures = [pool.submit(run_agent, task, package, model, root, token_file, token) for task, package in jobs]
         outcomes = [future.result() for future in futures]
     if judge_task is not None:
