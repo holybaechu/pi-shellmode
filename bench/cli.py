@@ -34,11 +34,6 @@ def stamp() -> str:
     return time.strftime("%Y%m%d-%H%M%S")
 
 
-def tasks_for(sources: list[str]) -> list[Task]:
-    config = suite.load()
-    return [task for source in sources for task in suite.candidates(source, config)]
-
-
 def find_task(key: str) -> Task:
     source, _, name = key.partition(":")
     for task in suite.candidates(source):
@@ -78,7 +73,7 @@ def fetch(args: argparse.Namespace) -> int:
 
 
 def oracle(args: argparse.Namespace) -> int:
-    tasks = tasks_for([args.source])
+    tasks = suite.candidates(args.source)
     if not tasks:
         print(f"{args.source}: no candidates yet")
         return 1
@@ -252,7 +247,7 @@ def calibrate(args: argparse.Namespace) -> int:
     else:
         tasks = []
         for source in args.sources or list(suite.SOURCES):
-            found = tasks_for([source])
+            found = suite.candidates(source)
             print(f"{source}: {len(found)} candidates" + ("" if found else " (none yet; skipped)"))
             tasks += found
     if unfetched(tasks):

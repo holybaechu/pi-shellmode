@@ -249,7 +249,7 @@ def test_problems_name_each_bad_step(steps, problem):
 
 
 def test_status_shows_each_step_and_the_running_experiment(world, monkeypatch):
-    directory = make()
+    make()
     world.run(CALIBRATE["argv"])
     monkeypatch.setattr(supervisor, "alive", lambda pid: False)
     text = chain.status("night")
