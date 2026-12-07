@@ -90,11 +90,12 @@ export interface CommandInventory {
 	readonly failures: readonly string[];
 }
 
-/** POSIX sh's special and intrinsic builtins, the ones bash and dash add, such as `test`, and its reserved words. */
+/** POSIX sh's special and intrinsic builtins and its reserved words, and the builtins and keywords that bash 5 and dash add. */
 const SH_BUILTINS = (
 	"break continue eval exec exit export readonly return set shift times trap unset " +
 	"alias bg cd command false fc fg getopts hash jobs kill newgrp pwd read true type ulimit umask unalias wait echo local printf test " +
-	"case do done elif else esac fi for function if in select then until while"
+	"bind builtin caller compgen complete compopt declare dirs disown enable help history let logout mapfile popd pushd readarray shopt " +
+	"source suspend typeset case do done elif else esac fi for function if in select then until while coproc time"
 ).split(" ");
 
 // bash's aliases, builtins, keywords and functions, then each entry of a PATH directory but its directories, which any

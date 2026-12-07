@@ -60,7 +60,7 @@ test("bash lists its builtins, keywords and the programs on PATH", async () => {
 test("a POSIX sh such as dash lists the programs on PATH, and has its builtins and keywords", { skip: !DASH && "no dash here" }, async () => {
 	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellPath: DASH }));
 	assert.deepEqual(failures, []);
-	assert.deepEqual(["test", "if", "node", "compgen"].map(has), [true, true, true, false]);
+	assert.deepEqual(["test", "if", "node"].map(has), [true, true, true]);
 });
 
 test("bash lists the programs on PATH, an empty directory first, whatever shell options the command prefix sets", async () => {
@@ -127,6 +127,19 @@ test("a shell that fails to list its commands has its builtins and keywords, and
 	assert.match(failures[0] ?? "", /^bash: /);
 });
 
+test("a bash that fails to list its commands still has each of bash 5's builtins and keywords", async () => {
+	// `compgen -bk` in bash 5.2 and 5.3, but for `!`, `.`, `:`, `[`, `[[`, `]]`, `{` and `}`, which no command takes.
+	const bash5 = (
+		"alias bg bind break builtin caller case cd command compgen complete compopt continue coproc declare dirs disown do done echo elif else " +
+		"enable esac eval exec exit export false fc fg fi for function getopts hash help history if in jobs kill let local logout mapfile popd " +
+		"printf pushd pwd read readarray readonly return select set shift shopt source suspend test then time times trap true type typeset " +
+		"ulimit umask unalias unset until wait while"
+	).split(" ");
+	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellPath: process.execPath }));
+	assert.equal(failures.length, 1);
+	assert.deepEqual(bash5.filter((name) => !has(name)), []);
+});
+
 test("a shell that does not answer in time is stopped, and has its builtins and keywords", { timeout: 20_000 }, async () => {
 	// The shell writes its process ID, which Git Bash's `bin/bash.exe` hides behind the bash it starts, then never ends.
 	const dir = await mkdtemp(join(tmpdir(), "shellmode-stuck-"));
@@ -135,7 +148,7 @@ test("a shell that does not answer in time is stopped, and has its builtins and 
 	let pid = Number.NaN;
 	try {
 		const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellCommandPrefix: prefix }), AbortSignal.timeout(1000));
-		assert.deepEqual(["if", "compgen"].map(has), [true, false]);
+		assert.deepEqual(["if", "node"].map(has), [true, false]);
 		assert.match(failures[0] ?? "", /^bash: /);
 		pid = Number(await readFile(pidFile, "utf8"));
 		for (let tries = 0; alive(pid) && tries < 50; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
