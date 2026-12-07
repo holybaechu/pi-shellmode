@@ -244,6 +244,36 @@ describe("a required parameter whose schema accepts null", () => {
 	});
 });
 
+describe("whether a required parameter's schema accepts null", () => {
+	const $defs = { Maybe: { type: ["string", "null"] }, Loop: { anyOf: [{ type: "null" }, { $ref: "#/$defs/Loop" }] }, Self: { $ref: "#/$defs/Self" } };
+	const accepts = {
+		ref: { $ref: "#/$defs/Maybe" },
+		definitions: { $ref: "#/definitions/Maybe" },
+		allOf: { allOf: [{ type: ["string", "null"] }, { $ref: "#/$defs/Maybe" }] },
+		loop: { $ref: "#/$defs/Loop" },
+		nullableEnum: { type: "string", nullable: true, enum: ["a", null] },
+	};
+	const rejects = {
+		enumWithoutNull: { type: ["string", "null"], enum: ["a", "b"] },
+		typeWithoutNull: { type: "string", enum: ["a", null] },
+		constNotNull: { type: ["string", "null"], const: "a" },
+		allOfNotNull: { allOf: [{ type: ["string", "null"] }, { type: "string" }] },
+		selfRef: { $ref: "#/$defs/Self" },
+		remoteRef: { $ref: "https://example.com/maybe.json" },
+		anything: {},
+	};
+	const parameters = { type: "object", $defs, definitions: { Maybe: $defs.Maybe }, properties: { ...accepts, ...rejects }, required: [...Object.keys(accepts), ...Object.keys(rejects)] };
+	const scope = only({ name: "find", description: "Find a record.", parameters });
+	const parseFind = (argv: string[], stdin?: string) => parseCommand(["tools", "find", ...argv], stdin, scope);
+
+	test("is null when left out only when every keyword allows null, one says so, and its $refs agree", () => {
+		const message = `find: missing required ${Object.keys(rejects).map((key) => `--${key}`).join(", ")}`;
+		assert.deepEqual(parseFind([]), { kind: "usage", message });
+		const given = Object.fromEntries(Object.keys(rejects).map((key) => [key, "a"]));
+		assert.deepEqual(callArgs(parseFind(["-"], JSON.stringify(given))), { ...given, ...Object.fromEntries(Object.keys(accepts).map((key) => [key, null])) });
+	});
+});
+
 describe("readsStdin", () => {
 	test("is true for shellmode <group> <tool> -, with or without --json on either side of the group", () => {
 		const argvs = [

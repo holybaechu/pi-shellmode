@@ -363,7 +363,7 @@ function parseGroupCommand(argv: readonly string[], stdin: string | undefined, s
 	if ("error" in parsed) return usage(parsed.error);
 
 	const absent = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
-	const missing = absent.filter((key) => !acceptsNull(properties[key]));
+	const missing = absent.filter((key) => !acceptsNull(properties[key], schema));
 	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.map((key) => `--${key}`).join(", ")}`);
 	return { kind: "call", tool, args: { ...parsed.args, ...Object.fromEntries(absent.map((key) => [key, null])) }, json };
 }
@@ -417,6 +417,8 @@ interface PropertySchema {
 	const?: unknown;
 	anyOf?: readonly PropertySchema[];
 	oneOf?: readonly PropertySchema[];
+	allOf?: readonly PropertySchema[];
+	$ref?: string;
 	nullable?: boolean;
 	description?: string;
 }
@@ -426,23 +428,52 @@ interface ObjectSchema {
 	required?: readonly string[];
 }
 
-/** Whether `schema` accepts null: its type, `nullable`, `const`, `enum`, or an `anyOf` or `oneOf` branch says so. */
-function acceptsNull(schema: PropertySchema | undefined): boolean {
-	if (typeof schema !== "object" || schema === null) return false;
-	const { type, nullable, enum: choices, anyOf = [], oneOf = [] } = schema;
-	return (
-		type === "null" ||
-		(Array.isArray(type) && type.includes("null")) ||
-		nullable === true ||
-		(Object.hasOwn(schema, "const") && schema.const === null) ||
-		(Array.isArray(choices) && choices.includes(null)) ||
-		[...anyOf, ...oneOf].some(acceptsNull)
-	);
+/** Whether `schema` accepts null. Its local `$ref`s point into `root`, the tool's parameter schema. */
+function acceptsNull(schema: unknown, root: object): boolean {
+	return nullity(schema, root, new Set()) === "accepts";
+}
+
+/** What a schema says of null: a keyword rejects it, or one accepts it and none rejects it, or none speaks of it, as in `{}`. */
+type Nullity = "rejects" | "accepts" | "silent";
+
+/** Every keyword must allow null, and of `anyOf` and `oneOf` one branch must. `seen` holds the `$ref`s followed. */
+function nullity(schema: unknown, root: object, seen: ReadonlySet<string>): Nullity {
+	if (typeof schema !== "object" || schema === null) return "silent";
+	const { type, nullable, enum: choices, anyOf, oneOf, allOf, $ref } = schema as PropertySchema;
+	const said: Nullity[] = [];
+	const says = (accepts: boolean) => said.push(accepts ? "accepts" : "rejects");
+	if (type !== undefined) says(nullable === true || type === "null" || (Array.isArray(type) && type.includes("null")));
+	else if (nullable === true) says(true);
+	if (Array.isArray(choices)) says(choices.includes(null));
+	if (Object.hasOwn(schema, "const")) says((schema as PropertySchema).const === null);
+	for (const branches of [anyOf, oneOf]) if (Array.isArray(branches)) said.push(some(branches.map((branch) => nullity(branch, root, seen))));
+	if (Array.isArray(allOf)) said.push(every(allOf.map((branch) => nullity(branch, root, seen))));
+	if (typeof $ref === "string" && !seen.has($ref)) said.push(nullity(resolveRef($ref, root), root, new Set([...seen, $ref])));
+	return every(said);
+}
+
+function every(said: readonly Nullity[]): Nullity {
+	return said.includes("rejects") ? "rejects" : said.includes("accepts") ? "accepts" : "silent";
+}
+
+function some(said: readonly Nullity[]): Nullity {
+	return said.includes("accepts") ? "accepts" : said.includes("silent") ? "silent" : "rejects";
+}
+
+/** What a local `$ref`, such as `#/$defs/Status` or `#/definitions/Status`, points at in `root`. */
+function resolveRef(ref: string, root: object): unknown {
+	if (!ref.startsWith("#/")) return undefined;
+	return ref
+		.slice(2)
+		.split("/")
+		.map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
+		.reduce<unknown>((node, key) => (typeof node === "object" && node !== null && Object.hasOwn(node, key) ? (node as Record<string, unknown>)[key] : undefined), root);
 }
 
 /** The flags a call must give: the required ones whose schema does not accept null, which the call sends when left out. */
-function requiredFlags({ properties = {}, required = [] }: ObjectSchema): string[] {
-	return required.filter((key) => !acceptsNull(properties[key]));
+function requiredFlags(schema: ObjectSchema): string[] {
+	const { properties = {}, required = [] } = schema;
+	return required.filter((key) => !acceptsNull(properties[key], schema));
 }
 
 type FlagKind = "string" | "integer" | "number" | "boolean" | "json";
