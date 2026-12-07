@@ -64,3 +64,5 @@ Each server's command gets one line too, after a sentence that says how to use t
 Each namespace below is a command that works like `tool`: `<command> --list` lists its tools with their flags, and `<command> <tool> --key value` runs one.
 - zapier (6 tools): Zapier actions
 ```
+
+When `tool` itself has nothing to call, the section teaches `<command> <tool>` instead of `tool <name>` and ends with `Commands:` and the same lines.

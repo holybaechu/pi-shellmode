@@ -348,11 +348,23 @@ describe("describeShell with bash syntax", () => {
 		]);
 	});
 
-	test("writes the section when only namespaces have tools", () => {
+	test("teaches the namespaces' commands, not `tool`, when only namespaces have tools", () => {
 		const description = describeShell(BASH_SYNTAX, "Run a command.", [], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
-		assert.match(description, /^Run a command\.\n\nThis shell has a `tool` command/);
-		assert.doesNotMatch(description, /Tools:/);
-		assert.match(description, /\nEach namespace below is a command .*\n- ci \(2 tools\)$/);
+		assert.equal(
+			description,
+			[
+				"Run a command.",
+				"",
+				"Each command below runs the tools of one namespace, such as an MCP server, so tool calls mix with pipes, loops, and other CLIs.",
+				"- `<command> <tool> --key value` or `--key=value`, with the flags `<command> --list` lists. `<json>` takes JSON, and a bare boolean flag means true.",
+				"- `<command> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.",
+				"- `<command> --json <tool> ...` prints the tool's structured output as JSON when it has one. `<command> <tool> --help` describes a tool and its flags.",
+				"- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. A command only works while this bash call runs, so background jobs that outlive the call get 3.",
+				"- Run independent calls in parallel with `&` and `wait`, or `xargs -P`.",
+				"Commands:",
+				"- ci (2 tools)",
+			].join("\n"),
+		);
 	});
 });
 
@@ -436,7 +448,7 @@ describe("rewriteServersSection", () => {
 		assert.equal(
 			rewriteServersSection(section, (namespace) => (namespace === "mcp__git" ? "mcp-git" : commandOf(namespace))),
 			[
-				"MCP servers whose tools are not declared to you. Each server below is a shell command: `<server> --list` lists its tools with their flags, and `<server> <tool> --key value` runs one.",
+				"MCP servers whose tools are not declared to you. Each server below is a shell command: `<server> --list` lists its tools with their flags, `<server> <tool> --key value` runs one, and `<server> <tool> --help` describes it.",
 				"- docs: Product docs",
 				"- mcp-git: Git history",
 			].join("\n"),
@@ -446,7 +458,7 @@ describe("rewriteServersSection", () => {
 	test("finds the servers past the section's limit with tool --list", () => {
 		const servers = Array.from({ length: 200 }, (_, index) => server(`server_${index}`, "deferred"));
 		const lines = rewriteServersSection(renderServersSection(servers) ?? "", commandOf).split("\n");
-		assert.match(lines[0]!, /`<server> <tool> --key value` runs one\.$/);
+		assert.match(lines[0]!, /`<server> <tool> --help` describes it\.$/);
 		assert.match(lines.at(-1)!, /^- … \d+ more servers; find their tools with `tool --list`$/);
 		assert.ok(lines.slice(1, -1).every((line) => /^- server_\d+$/.test(line)), lines.join("\n"));
 	});

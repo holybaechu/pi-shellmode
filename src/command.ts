@@ -102,8 +102,8 @@ export interface ShellSyntax {
 	readonly shell: Shell;
 	/** What tool calls mix with. */
 	readonly mixes: string;
-	/** The section's `tool <name> -` form, before its colon. */
-	readonly jsonForm: string;
+	/** The section's `<call> -` form, before its colon, where `call` is `tool <name>` or `<command> <tool>`. */
+	jsonForm(call: string): string;
 	/** Says where the exit code is, before the codes. */
 	readonly exitCode: string;
 	/** What can outlive the shell call. */
@@ -117,7 +117,7 @@ export interface ShellSyntax {
 export const BASH_SYNTAX: ShellSyntax = {
 	shell: "bash",
 	mixes: "pipes, loops, and other CLIs",
-	jsonForm: "`tool <name> - <<'EOF'` followed by one JSON object of all arguments and `EOF`",
+	jsonForm: (call) => `\`${call} - <<'EOF'\` followed by one JSON object of all arguments and \`EOF\``,
 	exitCode: "Exit codes:",
 	jobs: "background jobs",
 	parallel: "`&` and `wait`, or `xargs -P`",
@@ -128,7 +128,7 @@ export const BASH_SYNTAX: ShellSyntax = {
 export const PWSH_SYNTAX: ShellSyntax = {
 	shell: "powershell",
 	mixes: "pipelines, loops, and other commands",
-	jsonForm: "A here-string piped to `tool <name> -`, holding one JSON object of all arguments",
+	jsonForm: (call) => `A here-string piped to \`${call} -\`, holding one JSON object of all arguments`,
 	exitCode: "`$LASTEXITCODE` holds the exit code:",
 	jobs: "jobs",
 	parallel: "`ForEach-Object -Parallel`",
@@ -168,22 +168,29 @@ export function describeShell(
 	groups: readonly ToolGroup[] = [],
 ): string {
 	if (tools.length === 0 && groups.length === 0) return base;
+	// With tools of its own, the section teaches `tool`, and the namespaces' commands work alike. Without, it teaches them.
+	const own = tools.length > 0;
+	const [call, json] = own ? ["tool <name>", "tool --json <name>"] : ["<command> <tool>", "<command> --json <tool>"];
 	const lines = [
-		`This shell has a \`tool\` command that runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
-		"- `tool <name> --key value` or `--key=value`, with the flags each tool lists below. `<json>` takes JSON, and a bare boolean flag means true.",
-		`- ${syntax.jsonForm}: use it for nested values. It cannot be mixed with flags.`,
-		"- `tool --json <name> ...` prints the tool's structured output as JSON when it has one. `tool <name> --help` describes a tool and its flags.",
-		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`tool\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
+		own
+			? `This shell has a \`tool\` command that runs Pi tools, so tool calls mix with ${syntax.mixes}.`
+			: `Each command below runs the tools of one namespace, such as an MCP server, so tool calls mix with ${syntax.mixes}.`,
+		`- \`${call} --key value\` or \`--key=value\`, with the flags ${own ? "each tool lists below" : "`<command> --list` lists"}. \`<json>\` takes JSON, and a bare boolean flag means true.`,
+		`- ${syntax.jsonForm(call)}: use it for nested values. It cannot be mixed with flags.`,
+		`- \`${json} ...\` prints the tool's structured output as JSON when it has one. \`${call} --help\` describes a tool and its flags.`,
+		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. ${own ? "`tool` only works" : "A command only works"} while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
-		...(tools.length > 0 ? ["Tools:"] : []),
+		...(own ? ["Tools:"] : []),
 		...tools.flatMap((tool) => [
 			`- ${toolLine(tool)}`,
 			...(declared.includes(tool.name) ? [] : (guidelines.get(tool.name) ?? []))
 				.flatMap((guideline) => (guideline.trim() ? [`  - ${guideline.trim()}`] : [])),
 		]),
-		...(groups.length > 0
-			? ["Each namespace below is a command that works like `tool`: `<command> --list` lists its tools with their flags, and `<command> <tool> --key value` runs one."]
-			: []),
+		...(groups.length === 0
+			? []
+			: own
+				? ["Each namespace below is a command that works like `tool`: `<command> --list` lists its tools with their flags, and `<command> <tool> --key value` runs one."]
+				: ["Commands:"]),
 		...groups.map(({ name, description, count }) => `- ${name} (${count} tool${count === 1 ? "" : "s"})${description ? `: ${firstLine(description)}` : ""}`),
 	];
 	return `${base}\n\n${lines.join("\n")}`;
@@ -208,7 +215,7 @@ export function sectionServers(section: string): NamespaceName[] {
  */
 export function rewriteServersSection(section: string, commandOf: (namespace: string) => string | undefined): string {
 	return section
-		.replace(PI_REACH, " Each server below is a shell command: `<server> --list` lists its tools with their flags, and `<server> <tool> --key value` runs one.")
+		.replace(PI_REACH, " Each server below is a shell command: `<server> --list` lists its tools with their flags, `<server> <tool> --key value` runs one, and `<server> <tool> --help` describes it.")
 		.replace(SERVER_LINE, (_line, namespace: string) => `- ${commandOf(namespace) ?? namespace}`)
 		.replace(/^(- … \d+ more servers?; find their tools with) searchTools\(\)$/m, "$1 `tool --list`");
 }

@@ -9,7 +9,7 @@ import { createShellmodeExtension } from "../src/index.ts";
 import { mcpExtension, mcpServer, openSession, type ShellResult, type TestSession } from "./session.ts";
 
 const SECTION_INTRO =
-	"MCP servers whose tools are not declared to you. Each server below is a shell command: `<server> --list` lists its tools with their flags, and `<server> <tool> --key value` runs one.";
+	"MCP servers whose tools are not declared to you. Each server below is a shell command: `<server> --list` lists its tools with their flags, `<server> <tool> --key value` runs one, and `<server> <tool> --help` describes it.";
 
 /** The `mcp_servers` section of a request's system prompt. */
 function serversSection(system: string): string | undefined {
@@ -67,7 +67,7 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			assert.deepEqual([...declared.keys()], ["bash"]);
 			assert.match(
 				declared.get("bash")?.description ?? "",
-				/\nEach namespace below is a command that works like `tool`: `<command> --list` lists its tools with their flags, and `<command> <tool> --key value` runs one\.\n- demo \(2 tools\): Echoes text back$/,
+				/\n\nEach command below runs the tools of one namespace, such as an MCP server, [^]*\nCommands:\n- demo \(2 tools\): Echoes text back$/,
 			);
 		});
 
