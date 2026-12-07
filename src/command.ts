@@ -164,7 +164,6 @@ function leafName(name: string, namespace: string): string {
 
 /** A namespace's group, which the section shows as one line. */
 export interface ToolGroup {
-	/** The group's name. */
 	readonly name: string;
 	readonly description?: string;
 	readonly count: number;

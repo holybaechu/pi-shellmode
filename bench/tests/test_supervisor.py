@@ -102,7 +102,7 @@ def test_a_refused_credential_halts_the_queue(sup):
     assert "credential refused" in sup.state["halted"]
 
 
-def test_the_watchdog_ends_a_run_past_its_wall_cap_as_errored(sup, monkeypatch):
+def test_the_watchdog_ends_a_run_past_its_wall_cap_as_errored(sup):
     attempt(sup, reward=1.0)
     sup.children[KEY]["proc"].returncode = None
     sup.watch()
