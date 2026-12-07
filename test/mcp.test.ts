@@ -495,6 +495,22 @@ describe("a session's commands", () => {
 		}
 	});
 
+	test("start no process while no Shellmode shell is active, and come once a run has one", async () => {
+		const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools], defaultTools: ["read", "edit"] });
+		const processes = watchProcesses();
+		try {
+			await recordUI(testSession.session);
+			await testSession.declarations();
+			assert.equal(processes.started(), 0);
+			testSession.session.setActiveToolsByName([...testSession.session.getActiveToolNames(), "bash"]);
+			const declared = await testSession.declarations();
+			assert.match(declared.get("bash")?.description ?? "", /\nCommands:\n- internal \(1 tool\): Internal tools\n- docs \(2 tools\): Searches the docs$/);
+		} finally {
+			processes.restore();
+			await testSession.dispose();
+		}
+	});
+
 	test("show no warning when the session ends while the first run waits for them", async () => {
 		let reached = () => {};
 		const waiting = new Promise<void>((resolve) => {

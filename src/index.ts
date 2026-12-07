@@ -104,7 +104,10 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 			return shells.filter((shell) => active.includes(shell));
 		};
 
-		/** The session's commands, from its first `session_start` or `before_agent_start` to its `session_shutdown`. */
+		/**
+		 * The session's commands, from its first `session_start` or `before_agent_start` with a Shellmode shell active to its
+		 * `session_shutdown`. The listing asks every shell, so names hold when another shell turns on later.
+		 */
 		let session: SessionCommands | undefined;
 		const startSession = () => {
 			if (session) return session;
@@ -119,13 +122,15 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		};
 		const named = (): ReadonlyMap<string, string> => session?.registry.commands ?? new Map();
 
-		pi.on("session_start", () => void startSession());
+		pi.on("session_start", () => {
+			if (activeShells().length > 0) startSession();
+		});
 
 		// Pi prepares a run's loadouts after this, so they name the namespaces from the shells' commands.
 		pi.on("before_agent_start", async (_event, ctx) => {
-			const current = startSession();
 			// A run with no Shellmode shell names no namespace, and a later run with one waits instead.
-			if (current.listed || activeShells().length === 0) return;
+			if (session?.listed || activeShells().length === 0) return;
+			const current = startSession();
 			current.listed = await current.inventory;
 			// The session ended or was replaced while it waited, and `ctx` with it.
 			if (session !== current) return;
