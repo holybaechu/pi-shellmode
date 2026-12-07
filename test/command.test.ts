@@ -388,6 +388,16 @@ describe("splitTools", () => {
 		assert.deepEqual(namespaceScope(tool.commands[0]!).tools.map(({ name }) => name), ["write"]);
 	});
 
+	test("keeps a tool's full name when its leaf is empty or starts with -, which no command could run", () => {
+		const tool = splitTools([ns("mcp__ci__"), ns("mcp__ci__-x"), ns("mcp__ci__run")], namespaceOf, new Map([["mcp__ci", "ci"]]));
+		assert.deepEqual(namespaceScope(tool.commands[0]!).tools.map(({ name }) => name), ["mcp__ci__", "mcp__ci__-x", "run"]);
+	});
+
+	test("ends when two tools have the same name", () => {
+		const tool = splitTools([ns("mcp__ci__run"), ns("mcp__ci__run")], namespaceOf, new Map([["mcp__ci", "ci"]]));
+		assert.deepEqual(namespaceScope(tool.commands[0]!).tools.map(({ name }) => name), ["mcp__ci__run", "mcp__ci__run"]);
+	});
+
 	test("gives a namespace without a command no command, and a command without tools an empty one", () => {
 		const tool = splitTools([ns("mcp__wiki__read")], namespaceOf, new Map([["mcp__ci", "ci"]]));
 		assert.deepEqual(tool.tools, []);

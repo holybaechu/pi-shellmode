@@ -95,13 +95,21 @@ export function namespaceScope({ command, tools }: NamespaceCommand, guidelinesO
 	return { command, tools: tools.map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name) })), commands: [] };
 }
 
-/** Each tool of `namespace` under its leaf name. Tools whose leaves are the same keep their full names, so no name runs two tools. */
+/**
+ * Each tool of `namespace` under its leaf name. Tools whose leaves are the same keep their full names, so no name runs two
+ * tools, and so does a tool whose leaf is empty or reads as a flag.
+ */
 function leaves(tools: readonly ToolSpec[], namespace: string): NamespaceCommand["tools"] {
-	const named = tools.map((tool) => ({ leaf: leafName(tool.name, namespace), tool }));
+	const named = tools.map((tool) => {
+		const leaf = leafName(tool.name, namespace);
+		return { leaf: leaf === "" || leaf.startsWith("-") ? tool.name : leaf, tool };
+	});
+	// Each pass gives at least one more tool its full name, which it then keeps, or ends.
 	for (;;) {
 		const shared = new Set(named.map(({ leaf }) => leaf).filter((leaf, index, all) => all.indexOf(leaf) !== index));
-		if (shared.size === 0) return named;
-		for (const entry of named) if (shared.has(entry.leaf)) entry.leaf = entry.tool.name;
+		const renamed = named.filter(({ leaf, tool }) => shared.has(leaf) && leaf !== tool.name);
+		if (renamed.length === 0) return named;
+		for (const entry of renamed) entry.leaf = entry.tool.name;
 	}
 }
 
