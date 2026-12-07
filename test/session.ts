@@ -1,6 +1,7 @@
 // A real Pi session for tests: a faux model that issues one shell call per prompt, real shells, no discovered resources.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -189,6 +190,19 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 			await rm(root, { recursive: true, force: true, maxRetries: 5 });
 		},
 	};
+}
+
+/** The text of the file at `path` once it exists and is not blank, such as one a background job writes. */
+export async function waitForFile(path: string, timeoutMs: number): Promise<string> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (existsSync(path)) {
+			const text = await readFile(path, "utf8");
+			if (text.trim() !== "") return text;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	throw new Error(`${path} did not appear within ${timeoutMs}ms`);
 }
 
 /** Replays the transcript's tool declarations, as the provider receives them. */

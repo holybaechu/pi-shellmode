@@ -1,6 +1,5 @@
 // Drives a real Pi session (faux model, real bash) with the extension loaded from its file path.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -9,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
-import { openSession, probeTool, recordUI, type ShellResult, type TestSession } from "./session.ts";
+import { openSession, probeTool, recordUI, type ShellResult, type TestSession, waitForFile } from "./session.ts";
 
 const EXTENSION = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
@@ -55,18 +54,6 @@ async function bash(command: string): Promise<ShellResult> {
 	const result = await testSession.bash(command);
 	bashDescription = result.declared.get("bash")?.description;
 	return result;
-}
-
-async function waitForFile(path: string, timeoutMs: number): Promise<string> {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		if (existsSync(path)) {
-			const text = await readFile(path, "utf8");
-			if (text.trim() !== "") return text;
-		}
-		await new Promise((resolve) => setTimeout(resolve, 100));
-	}
-	throw new Error(`${path} did not appear within ${timeoutMs}ms`);
 }
 
 test("the default export declares bash alone, while the other tools stay active", async () => {

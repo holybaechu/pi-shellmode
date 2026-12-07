@@ -61,6 +61,8 @@ const toolScope = splitTools("shellmode", tools, () => undefined, new Map());
 const toolsOf = (scope: CommandScope): readonly CommandTool[] => scope.groups.find(({ name }) => name === "tools")?.tools ?? [];
 const only = (...scoped: ToolSpec[]): CommandScope => ({ command: "shellmode", groups: [{ name: "tools", tools: scoped }] });
 const noImages: AttachImage = () => "";
+/** A tool that returns nothing, for commands whose call does not matter. */
+const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 
 /** Parses `shellmode tools <argv>`. */
 function parse(argv: string[]): ParsedCommand {
@@ -215,12 +217,12 @@ describe("a required parameter whose schema accepts null", () => {
 	});
 
 	test("shows as optional in --list and --help", async () => {
-		const list = await runCommand(parseCommand(["tools", "--list"], scope), async () => ({ isError: false, result: { content: [] } }), noImages);
+		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
 		assert.equal(
 			list.stdout,
 			"find --title <str> --either <json> [--typed <str>] [--anyOf <str>] [--oneOf <int>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
 		);
-		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), noImages);
+		const help = await runCommand(parseFind(["--help"]), nothing, noImages);
 		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>( \(required\))?/gm), [
 			"  --typed <string>",
 			"  --anyOf <string>",
@@ -263,7 +265,6 @@ describe("a required parameter with a default", () => {
 	});
 
 	test("is optional in --list, and --help shows each default", async () => {
-		const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
 		assert.equal(list.stdout, "find_email --query <str> [--max_results <int>] [--include_spam_trash] [--format <full|minimal>] [--labels <json>] [--page <int>]: Find email.\n");
 		const help = await runCommand(parseFind(["--help"]), nothing, noImages);
@@ -293,7 +294,6 @@ describe("a flag whose schema is one simple type or null", () => {
 	};
 	const scope = only({ name: "zap", description: "Find in Zapier.", parameters: { type: "object", $defs, properties } });
 	const parseZap = (argv: string[]) => parseCommand(["tools", "zap", ...argv], scope);
-	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 
 	test("shows that type in --list and --help, and <json> for objects, arrays and several types", async () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
@@ -347,7 +347,6 @@ describe("a flag whose every alternative pins its value with enum or const", () 
 		mode: { anyOf: [{ type: "string", const: "auto" }, { type: "string" }] },
 	};
 	const scope = only({ name: "ticket", description: "Update a ticket.", parameters: { type: "object", $defs, properties, required: ["status"] } });
-	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 
 	test("shows its choices in --list up to the limit, and all of them in --help, and none when an alternative is open", async () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
@@ -474,7 +473,7 @@ describe("runCommand", () => {
 	});
 
 	test("shellmode tools --list prints each tool's flags and first description line, without excluded tools", async () => {
-		const reply = await run(parse(["--list"]), async () => outcome({ content: [] }));
+		const reply = await run(parse(["--list"]), nothing);
 		assert.equal(
 			reply.stdout,
 			[
@@ -486,12 +485,12 @@ describe("runCommand", () => {
 	});
 
 	test("shellmode --list prints one line per group that has tools", async () => {
-		const reply = await run(parseCommand(["--list"], toolScope), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["--list"], toolScope), nothing);
 		assert.equal(reply.stdout, "tools: 2 tools. shellmode tools --list lists them\n");
 	});
 
 	test("<tool> --help lists flags from the schema", async () => {
-		const reply = await run(parse(["probe", "--help"]), async () => outcome({ content: [] }));
+		const reply = await run(parse(["probe", "--help"]), nothing);
 		assert.match(reply.stdout, /--text <string> \(required\) {2}Some text/);
 		assert.match(reply.stdout, /--count <number>\n/);
 		assert.match(reply.stdout, /--options <object as JSON>/);
@@ -507,22 +506,22 @@ describe("runCommand", () => {
 			required: ["recordId", "direction"],
 		};
 		const lookup: ToolSpec = { name: "lookup", description: "Look a record up.", parameters: { type: "object", properties: { query } } };
-		const reply = await run(parseCommand(["tools", "lookup", "--help"], only(lookup)), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["tools", "lookup", "--help"], only(lookup)), nothing);
 		const { description: _description, ...shape } = query;
 		assert.match(reply.stdout, /\n {2}--query <object as JSON> {2}What to find\n {6}(.*)\n/);
 		assert.deepEqual(JSON.parse(/\n {6}(.*)\n/.exec(reply.stdout)?.[1] ?? ""), shape);
-		const plain = await run(parse(["probe", "--help"]), async () => outcome({ content: [] }));
+		const plain = await run(parse(["probe", "--help"]), nothing);
 		assert.match(plain.stdout, /--options <object as JSON>\n {2}--items/);
 	});
 
 	test("<tool> --help keeps a JSON flag's type when it is a list of types", async () => {
 		const id: ToolSpec = { name: "get", description: "Get a record.", parameters: { type: "object", properties: { id: { type: ["string", "integer"], description: "Its id" } } } };
-		const reply = await run(parseCommand(["tools", "get", "--help"], only(id)), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["tools", "get", "--help"], only(id)), nothing);
 		assert.match(reply.stdout, /\n {2}--id <value as JSON> {2}Its id\n {6}\{"type":\["string","integer"\]\}\n/);
 	});
 
 	test("the usage teaches shellmode <group> <tool>", async () => {
-		const reply = await run(parseCommand(["--help"], toolScope), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["--help"], toolScope), nothing);
 		assert.equal(
 			reply.stdout,
 			[
@@ -538,7 +537,7 @@ describe("runCommand", () => {
 
 	test("a flag it does not own, and --, are usage errors", async () => {
 		for (const flag of ["--version", "--", "-x"]) {
-			const reply = await run(parseCommand([flag, "install"], toolScope), async () => outcome({ content: [] }));
+			const reply = await run(parseCommand([flag, "install"], toolScope), nothing);
 			assert.equal(reply.exitCode, 2, flag);
 			assert.match(reply.stderr, new RegExp(`^expected a group name, got ${flag}\nUsage:\n`), flag);
 		}

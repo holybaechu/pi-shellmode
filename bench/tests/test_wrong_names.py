@@ -32,7 +32,7 @@ def test_refused_calls_count_each_missing_required_line():
     assert missing_required({"steps": [step(text), step("missing required in prose does not count")]}) == 2
 
 
-def test_pi_s_unknown_group_counts():
+def test_an_unknown_group_counts():
     text = 'unknown group "google_drive_find_multiple_files"\nGroups: tools, zapier'
     assert wrong_names({"steps": [step(text)]}) == ["google_drive_find_multiple_files"]
 

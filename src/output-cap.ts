@@ -39,7 +39,7 @@ export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap,
  * Caps each text of a tool result's `content`. `saved` is the file that already holds the full output, if the tool saved
  * one. Otherwise an over-long text is saved to `pi-<tool>-<random hex>.log` in the temp dir.
  */
-export function capContent(content: Content, cap: OutputCap, tool: string, saved: string | undefined): Promise<Content> {
+function capContent(content: Content, cap: OutputCap, tool: string, saved: string | undefined): Promise<Content> {
 	return Promise.all(content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, saved) } : part)));
 }
 

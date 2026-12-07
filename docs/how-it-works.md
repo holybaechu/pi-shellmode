@@ -64,3 +64,4 @@ The exit code, the structured output and the images do not change. The `outputCa
 | `src/images.ts` | The images a shell call attaches |
 | `src/output-cap.ts` | The output cap |
 | `src/dispatcher.mjs` | The client the shims run, in plain JS because Node does not strip types under `node_modules` |
+| `src/protocol.mjs` | The environment variables, exit codes and request and reply shapes that the extension and the client share |

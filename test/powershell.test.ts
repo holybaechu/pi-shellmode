@@ -8,7 +8,7 @@ import { delimiter, join, win32 } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI, getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { createShellmodeExtension } from "../src/index.ts";
-import { mcpExtension, mcpServer, openSession, probeTool, type ShellResult, type TestSession } from "./session.ts";
+import { mcpExtension, mcpServer, openSession, probeTool, type ShellResult, type TestSession, waitForFile } from "./session.ts";
 
 const WINDOWS = process.platform === "win32";
 
@@ -74,18 +74,6 @@ async function hidePwsh(): Promise<() => Promise<void>> {
 		process.env.ProgramFiles = ProgramFiles;
 		await rm(empty, { recursive: true, force: true });
 	};
-}
-
-async function waitForFile(path: string, timeoutMs: number): Promise<string> {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		if (existsSync(path)) {
-			const text = await readFile(path, "utf8");
-			if (text.trim() !== "") return text;
-		}
-		await new Promise((resolve) => setTimeout(resolve, 100));
-	}
-	throw new Error(`${path} did not appear within ${timeoutMs}ms`);
 }
 
 for (const edition of EDITIONS) {

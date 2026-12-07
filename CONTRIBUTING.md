@@ -7,6 +7,7 @@ pnpm install
 pnpm run pi         # Pi with the extension loaded from src/
 pnpm run typecheck
 pnpm test           # unit tests, and sessions with a faux model in bash, PowerShell 7 and Windows PowerShell 5.1
+uv run --project bench pytest bench   # the benchmark's own tests
 ```
 
 To use your checkout as an installed package, run `pi install ./path/to/pi-shellmode`.

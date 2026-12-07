@@ -196,17 +196,17 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
         out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
         if ref == pack.WORKTREE:
-            diff = subprocess.run(["git", "diff", "--stat", "HEAD", "--", "bin", "src", "package.json"],
+            diff = subprocess.run(["git", "diff", "--stat", "HEAD", "--", "src", "package.json"],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
             out[arm]["diff_stat"] = diff or "(no uncommitted changes to the package)"
     return out
 
 
 def token_file(args: argparse.Namespace) -> Path:
-    from shellmode_agent import check_token, token_path
+    from shellmode_agent import read_token, token_path
 
     path = Path(args.token_file).expanduser() if args.token_file else token_path()
-    check_token(path)
+    read_token(path)
     return path.resolve()
 
 
