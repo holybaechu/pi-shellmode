@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,10 +67,31 @@ test("a shell that fails to list its commands has its builtins and keywords, and
 });
 
 test("a shell that does not answer in time is stopped, and has its builtins and keywords", { timeout: 20_000 }, async () => {
-	const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellCommandPrefix: "while :; do :; done" }), AbortSignal.timeout(500));
-	assert.deepEqual(["if", "compgen"].map(has), [true, false]);
-	assert.match(failures[0] ?? "", /^bash: /);
+	// The shell writes its process ID, which Git Bash's `bin/bash.exe` hides behind the bash it starts, then never ends.
+	const dir = await mkdtemp(join(tmpdir(), "shellmode-stuck-"));
+	const pidFile = join(dir, "pid").replaceAll("\\", "/");
+	const prefix = `{ cat /proc/$$/winpid 2>/dev/null || echo $$; } > "${pidFile}"; while :; do :; done`;
+	let pid = Number.NaN;
+	try {
+		const { has, failures } = await inventoryOf({ bash: bashCommands }, piWith({ shellCommandPrefix: prefix }), AbortSignal.timeout(1000));
+		assert.deepEqual(["if", "compgen"].map(has), [true, false]);
+		assert.match(failures[0] ?? "", /^bash: /);
+		pid = Number(await readFile(pidFile, "utf8"));
+		for (let tries = 0; alive(pid) && tries < 50; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+		assert.equal(alive(pid), false);
+	} finally {
+		if (alive(pid)) process.kill(pid, "SIGKILL");
+		await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+	}
 });
+
+function alive(pid: number): boolean {
+	try {
+		return Number.isInteger(pid) && process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+}
 
 test("a listing that never settles ends when the signal aborts", { timeout: 20_000 }, async () => {
 	const { has, failures } = await inventoryOf({ stuck: { fixed: ["stuck-builtin"], list: () => new Promise(() => {}) } }, piWith(), AbortSignal.timeout(200));
