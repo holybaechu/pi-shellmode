@@ -129,10 +129,10 @@ for (const edition of EDITIONS) {
 			const description = (await testSession.declarations()).get("powershell")?.description ?? "";
 			assert.match(description, /^Execute a PowerShell command/);
 			assert.match(description, /\n\nIn this shell, `shellmode` runs Pi tools/);
-			assert.match(description, /`\$LASTEXITCODE` holds the exit code/);
+			assert.match(description, /`shellmode` works only while this powershell call runs\./);
 			assert.ok(description.includes(`- Run independent calls in parallel with ${edition.parallel.cmdlet}.\n`), description);
 			assert.match(description, /\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
-			assert.doesNotMatch(description, /<<'EOF'|this bash call|xargs/);
+			assert.doesNotMatch(description, /this bash call|`&` and `wait`/);
 		});
 
 		test(`the powershell description is exactly test/fixtures/${edition.executable}.description.txt`, async () => {

@@ -115,9 +115,9 @@ test("backslashes and long commands reach bash intact", async () => {
 	assert.match(output, /x END\s*$/);
 });
 
-test("xargs -P runs nested calls in parallel under the bash call", async () => {
+test("& and wait run nested calls in parallel under the bash call", async () => {
 	const before = toolCalls.length;
-	const { id, output, isError } = await bash("printf 'x\\ny\\nz\\n' | xargs -P3 -I{} shellmode tools probe --n 1 --s {}");
+	const { id, output, isError } = await bash("for s in x y z; do shellmode tools probe --n 1 --s $s & done; wait");
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
 	const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");

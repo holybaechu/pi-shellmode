@@ -549,7 +549,7 @@ describe("describeShell with bash syntax", () => {
 	test("appends the Shellmode section, which lists the tools of the tools group", () => {
 		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"], NO_GUIDELINES);
 		assert.match(description, /^Run a command\.\n\nIn this shell, `shellmode` runs Pi tools/);
-		assert.match(description, /\n- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists below\./);
+		assert.match(description, /\n- `shellmode <group> <tool> --key value`, with the flags each tool lists below\./);
 		assert.match(description, /\nGroups:\n- tools \(2 tools\):\n {2}- probe --text <str> .*: Exercise every flag type\.\n {2}- upload --path <str> --content <str>: Upload a file\.$/);
 		assert.doesNotMatch(description, /^ *- (read|edit|write)\b/m);
 	});
@@ -559,7 +559,7 @@ describe("describeShell with bash syntax", () => {
 		assert.doesNotMatch(description, /`shellmode\b|\bshellmode </);
 		assert.match(
 			description,
-			/In this shell, `epsilon` runs Pi tools[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` only works/,
+			/In this shell, `epsilon` runs Pi tools[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon <group> <tool> --help`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` works only/,
 		);
 	});
 
@@ -612,7 +612,7 @@ describe("describeShell with bash syntax", () => {
 	test("gives each namespace's group one line after the tools group, with its count and description", () => {
 		const groups = [{ name: "ci", description: "CI for this repository\nGitHub Actions", count: 5 }, { name: "wiki", count: 1 }];
 		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [upload], ["bash"], NO_GUIDELINES, groups);
-		assert.match(description, /\n- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`\./);
+		assert.match(description, /\n- `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`\./);
 		assert.deepEqual(description.split("\n").slice(-5), [
 			"Groups:",
 			"- tools (1 tool):",
@@ -630,10 +630,10 @@ describe("describeShell with bash syntax", () => {
 				"Run a command.",
 				"",
 				"In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
-				"- `shellmode <group> <tool> --key value` or `--key=value`, with the flags `shellmode <group> --list` lists. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.",
-				"- `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.",
-				"- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `shellmode` only works while this bash call runs, so background jobs that outlive the call get 3.",
-				"- Run independent calls in parallel with `&` and `wait`, or `xargs -P`.",
+				"- `shellmode <group> <tool> --key value`, with the flags `shellmode <group> --list` lists. `<json>` flags take JSON.",
+				"- `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.",
+				"- Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.",
+				"- Run independent calls in parallel with `&` and `wait`.",
 				"Groups:",
 				"- ci (2 tools)",
 			].join("\n"),
@@ -830,11 +830,12 @@ describe("rewriteServersSection", () => {
 });
 
 describe("describeShell with PowerShell syntax", () => {
-	test("writes the section in PowerShell: $LASTEXITCODE, and no bash syntax", () => {
+	test("writes the section in PowerShell's words, with no bash syntax", () => {
 		const description = describeShell(PWSH_SYNTAX, "shellmode", "Run a command.", [upload], ["powershell"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
-		assert.match(description, /`\$LASTEXITCODE` holds the exit code: 0 ok, .* while this powershell call runs/);
+		assert.match(description, /tool calls mix with pipelines, loops, and other commands\.\n/);
+		assert.match(description, /\n- Errors go to stderr with a nonzero exit code\. `shellmode` works only while this powershell call runs\.\n/);
 		assert.match(description, /^Groups:\n- tools \(1 tool\):$/m);
-		assert.doesNotMatch(description, /<<'EOF'|^EOF$|this bash call|xargs|`&` and `wait`|grep/m);
+		assert.doesNotMatch(description, /this bash call|`&` and `wait`|other CLIs/);
 	});
 
 	test("names the parallel form of the PowerShell that runs", () => {
@@ -844,6 +845,6 @@ describe("describeShell with PowerShell syntax", () => {
 			parallel(WINDOWS_POWERSHELL_SYNTAX),
 			"`Start-Job` and `Receive-Job -Wait`. A job starts in Documents, so begin its script block with `Set-Location -LiteralPath $using:PWD`",
 		);
-		assert.equal(parallel(BASH_SYNTAX), "`&` and `wait`, or `xargs -P`");
+		assert.equal(parallel(BASH_SYNTAX), "`&` and `wait`");
 	});
 });

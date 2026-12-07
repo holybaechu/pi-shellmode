@@ -14,6 +14,7 @@
 - `shellmode` does not call Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
 - Until a deferred or codemode MCP server connects, a session with no other tool to call gets no Shellmode section.
 - Deferred tools, such as MCP servers' tools, get one line per group in the shell's description.
+- The Shellmode section of each shell's description is shorter. It drops `--key=value`, bare booleans, `null`, the exit codes and background jobs, which all work as before, and bash's `xargs -P`.
 - `shellmode <group> --list` shows each tool's flags, as the shell's description does, and it and `shellmode <group> <tool> --help` show each tool's usage notes.
 - `shellmode <group> <tool> --help` shows the schema of each flag that takes JSON.
 - Requests leave out `tool_search`, `codemode` and the tools `tool_search` loaded, because `shellmode` reaches them. `declare` keeps them.

@@ -178,10 +178,6 @@ export interface ShellSyntax {
 	readonly shell: Shell;
 	/** What tool calls mix with. */
 	readonly mixes: string;
-	/** Says where the exit code is, before the codes. */
-	readonly exitCode: string;
-	/** What can outlive the shell call. */
-	readonly jobs: string;
 	/** How to run independent calls in parallel. */
 	readonly parallel: string;
 }
@@ -189,17 +185,13 @@ export interface ShellSyntax {
 export const BASH_SYNTAX: ShellSyntax = {
 	shell: "bash",
 	mixes: "pipes, loops, and other CLIs",
-	exitCode: "Exit codes:",
-	jobs: "background jobs",
-	parallel: "`&` and `wait`, or `xargs -P`",
+	parallel: "`&` and `wait`",
 };
 
 /** PowerShell 7, `pwsh.exe`, which Pi prefers. */
 export const PWSH_SYNTAX: ShellSyntax = {
 	shell: "powershell",
 	mixes: "pipelines, loops, and other commands",
-	exitCode: "`$LASTEXITCODE` holds the exit code:",
-	jobs: "jobs",
 	parallel: "`ForEach-Object -Parallel`",
 };
 
@@ -244,9 +236,9 @@ export function describeShell(
 	const flags = tools.length === 0 ? `\`${command} <group> --list\` lists` : groups.length === 0 ? "each tool lists below" : `each tool lists, below or in \`${command} <group> --list\``;
 	const lines = [
 		`In this shell, \`${command}\` runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
-		`- \`${call} --key value\` or \`--key=value\`, with the flags ${flags}. \`<json>\` takes JSON, a bare boolean flag means true, and \`null\` means null where allowed.`,
-		`- \`${command} --json <group> <tool> ...\` prints the tool's structured output as JSON when it has one. \`${call} --help\` describes a tool and its flags.`,
-		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`${command}\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
+		`- \`${call} --key value\`, with the flags ${flags}. \`<json>\` flags take JSON.`,
+		`- \`${call} --help\` describes a tool. \`${command} --json <group> <tool> ...\` prints its structured output as JSON.`,
+		`- Errors go to stderr with a nonzero exit code. \`${command}\` works only while this ${syntax.shell} call runs.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
 		"Groups:",
 		...(tools.length === 0 ? [] : [`- ${TOOLS_GROUP} (${count(tools.length)}):`]),

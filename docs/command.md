@@ -58,10 +58,10 @@ Shellmode adds a section to each shell's description. With one extension tool, `
 
 ```text
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
-- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.
-- `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.
-- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `shellmode` only works while this bash call runs, so background jobs that outlive the call get 3.
-- Run independent calls in parallel with `&` and `wait`, or `xargs -P`.
+- `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` flags take JSON.
+- `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.
+- Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.
+- Run independent calls in parallel with `&` and `wait`.
 Groups:
 - tools (1 tool):
   - get_issue --number <int> [--comments]: Get an issue from the tracker.
