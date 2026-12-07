@@ -21,7 +21,7 @@ zapier google_drive_find_multiple_files --title cash
 zapier --list
 ```
 
-Its tools are not `tool` commands, and `tool --list` ends with one line per server: `zapier: 6 tools. zapier --list lists them`. The command is the server's name as its tool names spell it, so `ci-runs` gets `ci_runs`. A server named like a command the shell already has, such as `test`, or like another server's command in any case, gets `mcp-test` instead, and `mcp-test-2` when that is taken too. A server that has not connected yet still has its command, and the first call waits for it. `zapier <tool> --help` also shows the tool's usage notes.
+Its tools are not `tool` commands, and `tool --list` ends with one line per server: `zapier: 6 tools. zapier --list lists them`. The command is the server's name as its tool names spell it, so `ci-runs` gets `ci_runs`. A server named like a command the shell already has, such as `test`, or like another server's command in any case, gets `mcp-test` instead, and `mcp-test-2` when that is taken too. A command starts with a letter, so a server named `1gb` gets `mcp-1gb`. A server that has not connected yet still has its command, and the first call waits for it. `zapier --list` and `zapier <tool> --help` also show each tool's usage notes.
 
 ## Flags
 
