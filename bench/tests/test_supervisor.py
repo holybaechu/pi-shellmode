@@ -158,7 +158,7 @@ def test_status_reports_counts_and_the_pause(sup, monkeypatch):
     sup.finish(KEY)
     sup.save()
     monkeypatch.setattr(supervisor, "alive", lambda pid: False)
-    text = supervisor.status(Path(sup.exp))
+    text = supervisor.status(sup.exp)
     assert "done      0" in text
     assert "remaining 1" in text
     assert "paused until" in text
