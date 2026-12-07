@@ -208,7 +208,6 @@ class Attempt:
     status: Status = Status.INCOMPLETE
     reason: str = ""
     trial_dir: str | None = None
-    reset_at: float | None = None
 
 
 def start_line(key: RunKey, n: int, at: float) -> dict:
@@ -228,7 +227,7 @@ def fold(lines: Iterable[dict]) -> dict[RunKey, list[Attempt]]:
         attempt = attempts.setdefault(key, {}).setdefault(line["attempt"], Attempt(key, line["attempt"]))
         if line["event"] == "end":
             attempt.status = Status(line["status"])
-            attempt.reason, attempt.trial_dir, attempt.reset_at = line["reason"], line["trial_dir"], line["reset_at"]
+            attempt.reason, attempt.trial_dir = line["reason"], line["trial_dir"]
     return {key: [by_n[n] for n in sorted(by_n)] for key, by_n in attempts.items()}
 
 

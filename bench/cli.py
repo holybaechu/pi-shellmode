@@ -14,8 +14,8 @@ from collections import Counter
 from pathlib import Path
 
 import harbor_io
+import pack
 import suite
-from pack import WORKTREE
 from runs import MAX_CONCURRENT, Arm
 from suite import BENCH, Task
 
@@ -145,7 +145,6 @@ def print_oracle(job_dir: Path, tasks: list[Task], *, verified: bool) -> int:
 
 def dry_cmd(args: argparse.Namespace) -> int:
     import dry
-    import pack
 
     keys = args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]
     tasks = [find_task(key) for key in keys]
@@ -187,8 +186,6 @@ def sha256_file(path: Path) -> str:
 
 
 def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
-    import pack
-
     out = {}
     for arm, ref in arms.items():
         package = pack.pack(ref, exp / "packages")
@@ -551,7 +548,7 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser("ab", help="baseline ref against a candidate ref, in the background")
     command.add_argument("--baseline", required=True, help="git ref")
-    command.add_argument("--candidate", default=WORKTREE, help="git ref; default the working tree")
+    command.add_argument("--candidate", default=pack.WORKTREE, help="git ref; default the working tree")
     command.add_argument("--split", required=True, choices=suite.SPLITS)
     command.add_argument("--sources", nargs="*", choices=suite.SOURCES, help="only these sources' tasks; default all")
     command.add_argument("--reps", type=int, default=3)
