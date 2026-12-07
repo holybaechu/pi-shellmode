@@ -20,10 +20,11 @@ test("leaves out an image past the byte limit, and still attaches a smaller one 
 	assert.equal(images.close().length, 2);
 });
 
-test("a nested call that finishes after the shell call ends attaches nothing", () => {
+test("a nested call that finishes after the shell call ends attaches nothing, and its line says why", () => {
 	const images = attachments();
 	images.attach(image(1));
 	const attached = images.close();
-	assert.equal(images.attach(image(1)), "[image omitted: image/png; a shell call attaches at most 4 images and 20 MiB]");
+	assert.equal(images.attach(image(1)), "[image omitted: image/png; it arrived after the shell call ended]");
 	assert.equal(attached.length, 1);
+	assert.equal(images.close().length, 1);
 });

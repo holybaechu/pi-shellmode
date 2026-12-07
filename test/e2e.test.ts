@@ -288,6 +288,13 @@ describe("images", () => {
 		assert.deepEqual(parts(result), ["text", "image image/png"]);
 	});
 
+	test("a shell call that times out keeps its images", async () => {
+		const result = await images.call("bash", { command: "shellmode tools snap; sleep 30", timeout: 1 });
+		assert.equal(result.isError, true);
+		assert.match(result.output, /\[image 1 attached: image\/png\][\s\S]*timed out after 1 second/);
+		assert.deepEqual(parts(result), ["text", "image image/png"]);
+	});
+
 	test("the output cap leaves the images alone", async () => {
 		const result = await images.bash("shellmode tools snap; seq 1 1000");
 		assert.match(result.output, /^a picture\n\[image 1 attached: image\/png\]\n[\s\S]*lines omitted/);
