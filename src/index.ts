@@ -178,10 +178,12 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// command reaches nothing, so ordinary shell work never waits for them.
 				reachesTools: ({ command }) => {
 					if (typeof command !== "string") return [];
-					if (/\btool\s+--list\b/.test(command)) return "all";
+					const folded = foldCase(command);
+					if (/\btool\s+--list\b/.test(folded)) return "all";
 					const words = new Set(command.match(/[\w-]+/g));
-					const namespaces = [...registry.commands].flatMap(([namespace, name]) => (words.has(name) ? [namespace] : []));
-					return /\btool\b/.test(command) ? [...words, ...namespaces] : namespaces;
+					const foldedWords = new Set(folded.match(/[\w-]+/g));
+					const namespaces = [...registry.commands].flatMap(([namespace, name]) => (foldedWords.has(foldCase(name)) ? [namespace] : []));
+					return /\btool\b/.test(folded) ? [...words, ...namespaces] : namespaces;
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					// Names any namespace that registered since the request, so `tool --list` lists its command.
@@ -191,8 +193,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const namespaces = new Map(pi.getAllTools().flatMap(({ name, namespace }) => (namespace ? [[name, namespace.name]] : [])));
 						const tool = splitTools(ctx.tools, (name) => namespaces.get(name), commands);
-						const namespaced = tool.commands.find((candidate) => candidate.command === command);
-						const scope = command === "tool" ? tool : namespaced && namespaceScope(namespaced);
+						const namespaced = tool.commands.find((candidate) => foldCase(candidate.command) === foldCase(command));
+						const scope = foldCase(command) === "tool" ? tool : namespaced && namespaceScope(namespaced);
 						if (!scope) return Promise.resolve({ exitCode: EXIT.usage, stdout: "", stderr: `${command}: not a command of this shell call\n` });
 						const piNames = new Map(namespaced?.tools.map(({ leaf, tool }) => [leaf, tool.name]));
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(piNames.get(name) ?? name, args, { signal: nestedSignal });
@@ -221,6 +223,11 @@ function windowsPowerShell(): boolean {
 		// No PowerShell at all: the tool fails on its own, and the section's syntax does not matter.
 		return false;
 	}
+}
+
+/** A command's name as the shells match it: Windows and macOS find a command whatever the case it is typed in. */
+function foldCase(name: string): string {
+	return process.platform === "win32" || process.platform === "darwin" ? name.toLowerCase() : name;
 }
 
 function namespaceName(namespace: ToolNamespace): NamespaceName {
