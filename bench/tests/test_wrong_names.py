@@ -1,4 +1,4 @@
-from wrong_names import fisher_one_sided, missing_required, wrong_names
+from wrong_names import fisher_one_sided, missing_required, not_json, wrong_names
 
 
 def step(text: str) -> dict:
@@ -35,3 +35,8 @@ def test_refused_calls_count_each_missing_required_line():
 def test_pi_s_unknown_group_counts():
     text = 'unknown group "google_drive_find_multiple_files"\nGroups: tools, zapier'
     assert wrong_names({"steps": [step(text)]}) == ["google_drive_find_multiple_files"]
+
+
+def test_refused_calls_count_each_flag_value_that_was_not_json():
+    text = "find_files: --title expects JSON, got cash\nfind_files: --title expects JSON, got cash\n\nCommand exited with code 2"
+    assert not_json({"steps": [step(text), step("it expects JSON, got nothing")]}) == 2
