@@ -273,7 +273,7 @@ describe("a server's command typed in another case", { skip: !["win32", "darwin"
 	before(async () => {
 		logDir = await mkdtemp(join(tmpdir(), "shellmode-case-"));
 		testSession = await openSession({
-			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("demo", "deferred", 500), mcpExtension(join(logDir, "mcp.log"))],
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("demo", "deferred", 2000), mcpExtension(join(logDir, "mcp.log"))],
 		});
 		await testSession.session.bindExtensions({});
 	});
