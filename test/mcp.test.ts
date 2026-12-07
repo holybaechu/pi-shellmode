@@ -262,6 +262,42 @@ function namespacedTools(pi: ExtensionAPI) {
 	});
 }
 
+describe("a namespace that registers while a shell call runs", () => {
+	let testSession: TestSession;
+
+	before(async () => {
+		const late = (pi: ExtensionAPI) => {
+			let registered = false;
+			pi.on("tool_call", () => {
+				if (registered) return;
+				registered = true;
+				setTimeout(() => {
+					pi.registerTool({
+						name: "late__probe",
+						label: "probe",
+						namespace: { name: "late" },
+						description: "Echo n.",
+						parameters: Type.Object({ n: Type.Integer() }),
+						execute: async (_id, { n }) => ({ content: [{ type: "text", text: `late: ${n}` }], details: undefined }),
+					});
+				}, 200);
+			});
+		};
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension(), late] });
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+	});
+
+	test("is no command of that call, which tool --list agrees with, and is one of the next call", async () => {
+		const { output } = await testSession.bash("sleep 1; tool --list; late --list 2>/dev/null || echo no late here");
+		assert.equal(output, "no late here\n");
+		const next = await testSession.bash("late probe --n 1");
+		assert.equal(next.output, "late: 1\n");
+	});
+});
+
 describe("namespaces of extension tools", () => {
 	let testSession: TestSession;
 
