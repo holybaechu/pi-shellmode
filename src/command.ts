@@ -173,42 +173,34 @@ export interface ToolGroup {
 /** The shell tools Shellmode overrides. */
 export type Shell = "bash" | "powershell";
 
-/** How the Shellmode section and `<command> <group> <tool> --help` write one shell's code. */
+/** How the Shellmode section writes one shell's code. */
 export interface ShellSyntax {
 	readonly shell: Shell;
 	/** What tool calls mix with. */
 	readonly mixes: string;
-	/** The section's `<call> -` form, before its colon, where `call` is `shellmode <group> <tool>`. */
-	jsonForm(call: string): string;
 	/** Says where the exit code is, before the codes. */
 	readonly exitCode: string;
 	/** What can outlive the shell call. */
 	readonly jobs: string;
 	/** How to run independent calls in parallel. */
 	readonly parallel: string;
-	/** `command` with text on its stdin, in a line of prose: an inline code span, or prose around one. */
-	stdin(command: string): string;
 }
 
 export const BASH_SYNTAX: ShellSyntax = {
 	shell: "bash",
 	mixes: "pipes, loops, and other CLIs",
-	jsonForm: (call) => `\`${call} - <<'EOF'\` followed by one JSON object of all arguments and \`EOF\``,
 	exitCode: "Exit codes:",
 	jobs: "background jobs",
 	parallel: "`&` and `wait`, or `xargs -P`",
-	stdin: (command) => `\`${command} <<'EOF'\``,
 };
 
 /** PowerShell 7, `pwsh.exe`, which Pi prefers. */
 export const PWSH_SYNTAX: ShellSyntax = {
 	shell: "powershell",
 	mixes: "pipelines, loops, and other commands",
-	jsonForm: (call) => `A here-string piped to \`${call} -\`, holding one JSON object of all arguments`,
 	exitCode: "`$LASTEXITCODE` holds the exit code:",
 	jobs: "jobs",
 	parallel: "`ForEach-Object -Parallel`",
-	stdin: (command) => `a here-string piped to \`${command}\``,
 };
 
 /** Windows PowerShell 5.1, which Pi starts when it finds no PowerShell 7. It has no `ForEach-Object -Parallel`. */
@@ -223,7 +215,6 @@ function usageOf(scope: CommandScope | GroupScope): string {
 	const group = top ? "<group> " : "";
 	const forms: [string, string][] = [
 		[`${command} [--json] ${group}<tool> [--key value | --key=value]...`, ""],
-		[`${command} [--json] ${group}<tool> -`, "all arguments as one JSON object on stdin"],
 		[`${command} ${group}<tool> --help`, "the tool's flags"],
 		[`${command} ${group}--list`, "the group's tools, with their flags"],
 		...(top ? ([[`${command} --list`, `the groups: ${TOOLS_GROUP}, then one per server`]] satisfies [string, string][]) : []),
@@ -254,7 +245,6 @@ export function describeShell(
 	const lines = [
 		`In this shell, \`${command}\` runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
 		`- \`${call} --key value\` or \`--key=value\`, with the flags ${flags}. \`<json>\` takes JSON, a bare boolean flag means true, and \`null\` means null where allowed.`,
-		`- ${syntax.jsonForm(call)}: use it for nested values. It cannot be mixed with flags.`,
 		`- \`${command} --json <group> <tool> ...\` prints the tool's structured output as JSON when it has one. \`${call} --help\` describes a tool and its flags.`,
 		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`${command}\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
@@ -337,19 +327,19 @@ const PLACEHOLDERS: Record<Exclude<FlagKind, "boolean">, string> = { string: "st
 /**
  * Parses the command's argv, `[--json] <group> [--json] <tool> ...`, against its groups. Pure: no call happens here.
  */
-export function parseCommand(argv: readonly string[], stdin: string | undefined, scope: CommandScope): ParsedCommand {
+export function parseCommand(argv: readonly string[], scope: CommandScope): ParsedCommand {
 	const { command, groups } = scope;
 	const words = leading(argv, scope, "group");
 	if (!Array.isArray(words)) return words;
 	const [json, name, rest] = words;
 	const group = groups.find((candidate) => candidate.name === name);
 	if (!group) return usage(unknownGroup(name, scope));
-	const parsed = parseGroupCommand(rest, stdin, { command: `${command} ${group.name}`, tools: group.tools });
+	const parsed = parseGroupCommand(rest, { command: `${command} ${group.name}`, tools: group.tools });
 	return parsed.kind === "call" ? { ...parsed, json: parsed.json || json } : parsed;
 }
 
 /** Parses `[--json] <tool> ...` against one group's tools. A required argument left out gets its flag's `fill`. */
-function parseGroupCommand(argv: readonly string[], stdin: string | undefined, scope: GroupScope): ParsedCommand {
+function parseGroupCommand(argv: readonly string[], scope: GroupScope): ParsedCommand {
 	const { command, tools } = scope;
 	const words = leading(argv, scope, "tool");
 	if (!Array.isArray(words)) return words;
@@ -360,7 +350,7 @@ function parseGroupCommand(argv: readonly string[], stdin: string | undefined, s
 
 	const schema = tool.parameters as ObjectSchema;
 	const flags = flagsOf(schema);
-	const parsed = rest.length === 1 && rest[0] === "-" ? parseStdinArgs(stdin) : parseFlags(rest, command, tool.name, flags);
+	const parsed = parseFlags(rest, command, tool.name, flags);
 	if ("error" in parsed) return usage(parsed.error);
 
 	const absent = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
@@ -389,16 +379,16 @@ function unknownGroup(name: string, { groups }: CommandScope): string {
 
 /**
  * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool, and
- * `attach` each image of its result. Help shows stdin in the shell's syntax.
+ * `attach` each image of its result.
  */
-export async function runCommand(command: ParsedCommand, callTool: CallTool, syntax: ShellSyntax, attach: AttachImage): Promise<BridgeReply> {
+export async function runCommand(command: ParsedCommand, callTool: CallTool, attach: AttachImage): Promise<BridgeReply> {
 	switch (command.kind) {
 		case "usage":
 			return { exitCode: EXIT.usage, stdout: "", stderr: withNewline(command.message) };
 		case "list":
 			return { exitCode: EXIT.ok, stdout: withNewline(formatList(command.scope)), stderr: "" };
 		case "help":
-			return { exitCode: EXIT.ok, stdout: withNewline(command.tool ? formatHelp(command.tool, syntax, command.scope.command) : usageOf(command.scope)), stderr: "" };
+			return { exitCode: EXIT.ok, stdout: withNewline(command.tool ? formatHelp(command.tool, command.scope.command) : usageOf(command.scope)), stderr: "" };
 		case "call": {
 			const outcome = await callTool(command.tool.piName ?? command.tool.name, command.args);
 			const { content, structuredContent } = outcome.result;
@@ -536,23 +526,10 @@ function nonNull(schema: unknown, root: object, seen: ReadonlySet<string>): Prop
 	return Object.hasOwn(schema, "const") && (schema as PropertySchema).const === null ? [] : [schema];
 }
 
-type ArgsResult = { args: Record<string, unknown> } | { error: string };
-
-function parseStdinArgs(stdin: string | undefined): ArgsResult {
-	try {
-		const args: unknown = JSON.parse(stdin ?? "");
-		if (typeof args === "object" && args !== null && !Array.isArray(args)) return { args: args as Record<string, unknown> };
-		return { error: "stdin must hold one JSON object of arguments" };
-	} catch (error) {
-		return { error: `stdin is not valid JSON: ${(error as Error).message}` };
-	}
-}
-
-function parseFlags(rest: readonly string[], command: string, toolName: string, flags: readonly Flag[]): ArgsResult {
+function parseFlags(rest: readonly string[], command: string, toolName: string, flags: readonly Flag[]): { args: Record<string, unknown> } | { error: string } {
 	const args: Record<string, unknown> = {};
 	for (let i = 0; i < rest.length; i++) {
 		const token = rest[i]!;
-		if (token === "-") return { error: "`-` reads all arguments as JSON from stdin and cannot be mixed with flags" };
 		if (!token.startsWith("--")) return { error: `unexpected argument "${token}"; pass arguments as --key value` };
 		const eq = token.indexOf("=");
 		const key = token.slice(2, eq === -1 ? undefined : eq);
@@ -611,7 +588,7 @@ function formatList(scope: CommandScope | GroupScope): string {
 	return lines.join("\n");
 }
 
-function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
+function formatHelp(tool: CommandTool, command: string): string {
 	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, choices, required }) => {
 		const type =
 			kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : choices.length === 0 ? kind : (choiceList(choices) ?? `${kind}, one of ${JSON.stringify(choices)}`);
@@ -627,7 +604,6 @@ function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): st
 		"",
 		`Usage: ${command} [--json] ${tool.name}${flags.length > 0 ? " [flags]" : ""}`,
 		...(flags.length > 0 ? ["Flags:", ...flags] : []),
-		`Or pass every argument as one JSON object on stdin: ${syntax.stdin(`${command} ${tool.name} -`)}`,
 	].join("\n");
 }
 

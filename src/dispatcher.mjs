@@ -1,8 +1,8 @@
-// Shellmode's command: forwards the command, its argv (and stdin for `-`) to the shell call's bridge, and replays its
-// reply. The sh shim passes them as its own arguments and stdin, the PowerShell shim as a request file (src/shims.ts).
+// Shellmode's command: forwards the command and its argv to the shell call's bridge, and replays its reply. The sh shim
+// passes them as its own arguments, the PowerShell shim as a request file (src/shims.ts).
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
-import { ENV, EXIT, readsStdin, REQUEST_FILE_FLAG } from "./protocol.mjs";
+import { ENV, EXIT, REQUEST_FILE_FLAG } from "./protocol.mjs";
 
 // A reader that stops early, such as `shellmode <group> <tool> | head -1`, closes the pipe. The rest of the output has nowhere to go.
 for (const stream of [process.stdout, process.stderr]) {
@@ -23,7 +23,6 @@ if (!endpoint || !token) {
 	process.stderr.write(`${command}: no Shellmode bridge here; \`${command}\` only works inside Pi's bash and powershell tools\n`);
 	process.exitCode = EXIT.unavailable;
 } else {
-	if (!fromFile && readsStdin(invocation.argv)) invocation.stdin = await readStdin();
 	try {
 		/** @type {import("./protocol.mjs").BridgeReply} */
 		const reply = JSON.parse(await send(endpoint, JSON.stringify({ token, ...invocation })));
@@ -35,12 +34,6 @@ if (!endpoint || !token) {
 		process.stderr.write(`${command}: Shellmode bridge unavailable (${reason}); the shell call that started this command has ended\n`);
 		process.exitCode = EXIT.unavailable;
 	}
-}
-
-async function readStdin() {
-	const chunks = [];
-	for await (const chunk of process.stdin) chunks.push(chunk);
-	return Buffer.concat(chunks).toString("utf8");
 }
 
 function send(/** @type {string} */ path, /** @type {string} */ line) {

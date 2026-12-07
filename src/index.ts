@@ -196,13 +196,13 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					const dir = (shimDir ??= writeShims(command));
 					const images = attachments();
-					const bridge = await openBridge(({ argv, stdin }, bridgeSignal) => {
+					const bridge = await openBridge(({ argv }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
 						// The model sees no hidden tool declared, so its guidelines show in `shellmode <group> --list` and `shellmode <group> <tool> --help`.
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
-						return runCommand(parseCommand(argv, stdin, scope), call, syntaxOf(shell), images.attach);
+						return runCommand(parseCommand(argv, scope), call, images.attach);
 					});
 					try {
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));

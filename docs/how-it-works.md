@@ -11,7 +11,7 @@ sequenceDiagram
     O->>O: open a bridge with a random token
     O->>S: run the command, with the shims first on PATH
     S->>T: shellmode fetch fetch --url https://deno.com
-    T->>O: token, command, argv and stdin, over the bridge
+    T->>O: token, command and argv, over the bridge
     O->>P: ctx.executeTool("mcp__fetch__fetch", { url: "https://deno.com" })
     P-->>O: the result, after hooks and permission checks
     O-->>T: exit code, stdout and stderr
