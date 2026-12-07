@@ -31,11 +31,13 @@ export async function openBridge(handler: BridgeHandler): Promise<Bridge> {
 	const sockets = new Set<Socket>();
 
 	const answer = async (line: string, signal: AbortSignal): Promise<BridgeReply> => {
-		const request = JSON.parse(line) as BridgeRequest;
+		const request = JSON.parse(line) as Omit<BridgeRequest, "command"> & Partial<Pick<BridgeRequest, "command">>;
+		// A request without a command is `tool`'s, as the dispatcher's is without arguments.
+		const command = request.command ?? "tool";
 		if (signal.aborted || request.token !== token) {
-			return { exitCode: EXIT.unavailable, stdout: "", stderr: `${request.command}: Shellmode bridge rejected the call\n` };
+			return { exitCode: EXIT.unavailable, stdout: "", stderr: `${command}: Shellmode bridge rejected the call\n` };
 		}
-		return handler({ command: request.command, argv: request.argv, stdin: request.stdin }, signal);
+		return handler({ command, argv: request.argv, stdin: request.stdin }, signal);
 	};
 
 	const server = createServer((socket) => {

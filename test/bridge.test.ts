@@ -127,3 +127,17 @@ test("a command whose call the bridge rejects names itself", { timeout: 10_000 }
 		await bridge.close();
 	}
 });
+
+test("a rejected request without a command is tool's", { timeout: 10_000 }, async () => {
+	const { bridge } = await bridgeWith(async () => OK);
+	try {
+		const socket = connect(bridge.endpoint);
+		socket.setEncoding("utf8");
+		socket.write(`${JSON.stringify({ token: "not the token", argv: ["--list"] })}\n`);
+		let reply = "";
+		for await (const chunk of socket) reply += chunk;
+		assert.deepEqual(JSON.parse(reply), { exitCode: EXIT.unavailable, stdout: "", stderr: "tool: Shellmode bridge rejected the call\n" });
+	} finally {
+		await bridge.close();
+	}
+});
