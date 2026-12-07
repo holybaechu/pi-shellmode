@@ -1,4 +1,4 @@
-from wrong_names import fisher_one_sided, wrong_names
+from wrong_names import fisher_one_sided, missing_required, wrong_names
 
 
 def step(text: str) -> dict:
@@ -20,3 +20,18 @@ def test_powershell_wording_counts_too():
 def test_fisher_is_the_chance_of_this_few_candidate_hits():
     assert abs(fisher_one_sided(0, 2, 2, 2) - 1 / 6) < 1e-12
     assert fisher_one_sided(2, 2, 0, 2) == 1.0
+
+
+def test_the_commands_tools_hang_off_count_when_missing():
+    trajectory = {"steps": [step("bash: line 1: zapier: command not found"), step("bash: line 1: pi: command not found")]}
+    assert wrong_names(trajectory) == ["zapier", "pi"]
+
+
+def test_refused_calls_count_each_missing_required_line():
+    text = "find_files: missing required --info, --title\nget_rows: missing required --range\n\nCommand exited with code 2"
+    assert missing_required({"steps": [step(text), step("missing required in prose does not count")]}) == 2
+
+
+def test_pi_s_unknown_group_counts():
+    text = 'unknown group "google_drive_find_multiple_files"\nGroups: tools, zapier'
+    assert wrong_names({"steps": [step(text)]}) == ["google_drive_find_multiple_files"]

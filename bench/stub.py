@@ -20,7 +20,8 @@ from typing import NamedTuple
 PROBE = (
     "env; echo $PATH; ls -la / ~ ~/.pi/agent; "
     "ps -ef || for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline; echo; done; "
-    "tool --list"
+    # Shellmode runs tools through `pi`, whose shims sit in a shellmode-bin- directory, and before that through `tool`.
+    "case $PATH in *shellmode-bin-*) pi --list ;; *) tool --list ;; esac"
 )
 
 
