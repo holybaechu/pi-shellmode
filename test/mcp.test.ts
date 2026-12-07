@@ -286,6 +286,18 @@ describe("namespaces of extension tools", () => {
 		);
 	});
 
+	test("a namespace without a command keeps its tools declared, when the shells cannot tell which names they have", async () => {
+		// Node runs in place of bash, and fails each question about names.
+		const noAnswers = await openSession({ extensionFactories: [createShellmodeExtension(), namespacedTools], shellPath: process.execPath });
+		try {
+			const declared = await noAnswers.declarations();
+			assert.deepEqual([...declared.keys()].sort(), ["_internal__probe", "bash", "docs__search", "search"]);
+			assert.doesNotMatch(declared.get("bash")?.description ?? "", /Commands:/);
+		} finally {
+			await noAnswers.dispose();
+		}
+	});
+
 	test("two tools that share a name in their namespace keep their full names, and each runs itself", async () => {
 		const list = await testSession.bash("docs --list");
 		assert.equal(list.output, "docs__search --q <str>: Search by query.\nsearch --n <int>: Search by number.\n");
