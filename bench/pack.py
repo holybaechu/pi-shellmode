@@ -52,14 +52,15 @@ def _worktree_tree() -> str:
     """The tree a commit of the package's files would hold now, untracked files included.
 
     `git add -A` into a copy of the index applies clean filters and line endings as a commit does, and
-    keeps the modes the index records. The real index is never touched.
+    keeps the modes the index records. The real index is never touched. The copy keeps its mtime, so git still
+    rehashes a file edited in the second the index was written, rather than trust its unchanged size.
     """
     files = ["package.json", *json.loads((REPO / "package.json").read_text(encoding="utf-8"))["files"]]
     index = Path(git("rev-parse", "--path-format=absolute", "--git-path", "index").decode().strip())
     with tempfile.TemporaryDirectory() as scratch:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
         if index.is_file():
-            shutil.copyfile(index, env["GIT_INDEX_FILE"])
+            shutil.copy2(index, env["GIT_INDEX_FILE"])
         present = [path for path in files if (REPO / path).exists() or git("ls-files", "--", path, env=env)]
         git("add", "-A", "--", *present, env=env)
         return git("write-tree", env=env).decode().strip()
