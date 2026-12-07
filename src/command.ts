@@ -251,7 +251,7 @@ export function describeShell(
 	const flags = tools.length === 0 ? `\`${command} <group> --list\` lists` : groups.length === 0 ? "each tool lists below" : `each tool lists, below or in \`${command} <group> --list\``;
 	const lines = [
 		`This shell has a \`${command}\` command that runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
-		`- \`${call} --key value\` or \`--key=value\`, with the flags ${flags}. \`<json>\` takes JSON, and a bare boolean flag means true.`,
+		`- \`${call} --key value\` or \`--key=value\`, with the flags ${flags}. \`<json>\` takes JSON, a bare boolean flag means true, and \`null\` means null where allowed.`,
 		`- ${syntax.jsonForm(call)}: use it for nested values. It cannot be mixed with flags.`,
 		`- \`${command} --json <group> <tool> ...\` prints the tool's structured output as JSON when it has one. \`${call} --help\` describes a tool and its flags.`,
 		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`${command}\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
@@ -310,22 +310,18 @@ const CHOICES_LIMIT = 40;
 
 /** `name --required <type> [--optional <type>] [--switch]`, from the tool's parameter schema. */
 function synopsis(tool: ToolSpec): string {
-	const schema = tool.parameters as ObjectSchema;
-	const required = new Set(requiredFlags(schema));
-	const flags = Object.entries(schema.properties ?? {});
+	const flags = flagsOf(tool.parameters as ObjectSchema);
 	return [
 		tool.name,
-		...flags.filter(([key]) => required.has(key)).map(([key, property]) => flagSynopsis(key, property)),
-		...flags.filter(([key]) => !required.has(key)).map(([key, property]) => `[${flagSynopsis(key, property)}]`),
+		...flags.filter(({ required }) => required).map(flagSynopsis),
+		...flags.filter(({ required }) => !required).map((flag) => `[${flagSynopsis(flag)}]`),
 	].join(" ");
 }
 
-function flagSynopsis(key: string, property: PropertySchema): string {
-	const kind = flagKind(property);
+function flagSynopsis({ key, kind, choices }: Flag): string {
 	if (kind === "boolean") return `--${key}`;
-	const choices = kind === "string" && Array.isArray(property.enum) && property.enum.length > 0 ? property.enum.join("|") : "";
-	const placeholder = choices !== "" && choices.length <= CHOICES_LIMIT ? choices : PLACEHOLDERS[kind];
-	return `--${key} <${placeholder}>`;
+	const listed = choices.join("|");
+	return `--${key} <${listed !== "" && listed.length <= CHOICES_LIMIT ? listed : PLACEHOLDERS[kind]}>`;
 }
 
 const PLACEHOLDERS: Record<Exclude<FlagKind, "boolean">, string> = { string: "str", integer: "int", number: "num", json: "json" };
@@ -358,12 +354,12 @@ function parseGroupCommand(argv: readonly string[], stdin: string | undefined, s
 	if (rest.length === 1 && rest[0] === "--help") return { kind: "help", scope, tool };
 
 	const schema = tool.parameters as ObjectSchema;
-	const properties = schema.properties ?? {};
-	const parsed = rest.length === 1 && rest[0] === "-" ? parseStdinArgs(stdin) : parseFlags(rest, command, tool.name, properties);
+	const flags = flagsOf(schema);
+	const parsed = rest.length === 1 && rest[0] === "-" ? parseStdinArgs(stdin) : parseFlags(rest, command, tool.name, flags);
 	if ("error" in parsed) return usage(parsed.error);
 
 	const absent = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
-	const missing = absent.filter((key) => !acceptsNull(properties[key], schema));
+	const missing = absent.filter((key) => !flags.find((flag) => flag.key === key)?.nullable);
 	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.map((key) => `--${key}`).join(", ")}`);
 	return { kind: "call", tool, args: { ...parsed.args, ...Object.fromEntries(absent.map((key) => [key, null])) }, json };
 }
@@ -470,30 +466,55 @@ function resolveRef(ref: string, root: object): unknown {
 		.reduce<unknown>((node, key) => (typeof node === "object" && node !== null && Object.hasOwn(node, key) ? (node as Record<string, unknown>)[key] : undefined), root);
 }
 
-/** The flags a call must give: the required ones whose schema does not accept null, which the call sends when left out. */
-function requiredFlags(schema: ObjectSchema): string[] {
-	const { properties = {}, required = [] } = schema;
-	return required.filter((key) => !acceptsNull(properties[key], schema));
-}
-
 type FlagKind = "string" | "integer" | "number" | "boolean" | "json";
 
-type ArgsResult = { args: Record<string, unknown> } | { error: string };
+const SIMPLE_KINDS: readonly unknown[] = ["string", "integer", "number", "boolean"] satisfies FlagKind[];
 
-function flagKind(schema: PropertySchema): FlagKind {
-	switch (schema.type) {
-		case "string":
-			return "string";
-		case "integer":
-			return "integer";
-		case "number":
-			return "number";
-		case "boolean":
-			return "boolean";
-		default:
-			return "json";
-	}
+/** A tool's parameter as the command reads it from a flag. */
+interface Flag {
+	readonly key: string;
+	readonly schema: PropertySchema;
+	readonly kind: FlagKind;
+	/** A string flag's enum choices. */
+	readonly choices: readonly unknown[];
+	/** Whether its schema accepts null, so that `null` passes null. */
+	readonly nullable: boolean;
+	/** Whether a call must give it: it is required, and its schema accepts no null, which a call that leaves it out sends. */
+	readonly required: boolean;
 }
+
+/** The flags of a tool's parameter schema, in its order. */
+function flagsOf(schema: ObjectSchema): Flag[] {
+	const required = new Set(schema.required ?? []);
+	return Object.entries(schema.properties ?? {}).map(([key, property]) => {
+		const nullable = acceptsNull(property, schema);
+		return { key, schema: property, ...kindOf(property, schema), nullable, required: required.has(key) && !nullable };
+	});
+}
+
+/** The one simple type that a schema's alternatives other than null share, with a string's choices, else `json`. */
+function kindOf(schema: PropertySchema, root: object): Pick<Flag, "kind" | "choices"> {
+	const alternatives = nonNull(schema, root, new Set());
+	const [kind, ...others] = new Set(alternatives.map(({ type }) => type));
+	if (others.length > 0 || !SIMPLE_KINDS.includes(kind)) return { kind: "json", choices: [] };
+	const [only, ...more] = alternatives;
+	const choices = kind === "string" && more.length === 0 && Array.isArray(only?.enum) ? only.enum.filter((choice) => choice !== null) : [];
+	return { kind: kind as FlagKind, choices };
+}
+
+/** The alternatives of `schema` other than null, each of one `type` or of none. `seen` holds the `$ref`s followed. */
+function nonNull(schema: unknown, root: object, seen: ReadonlySet<string>): PropertySchema[] {
+	if (typeof schema !== "object" || schema === null) return [{}];
+	const { type, anyOf, oneOf, allOf, $ref } = schema as PropertySchema;
+	if (typeof type === "string") return type === "null" ? [] : [schema];
+	if (Array.isArray(type)) return type.filter((name) => name !== "null").map((name) => ({ ...schema, type: name }));
+	const branches = anyOf ?? oneOf ?? (allOf?.length === 1 ? allOf : undefined);
+	if (branches) return branches.flatMap((branch) => nonNull(branch, root, seen));
+	if (typeof $ref === "string") return seen.has($ref) ? [{}] : nonNull(resolveRef($ref, root), root, new Set([...seen, $ref]));
+	return Object.hasOwn(schema, "const") && (schema as PropertySchema).const === null ? [] : [schema];
+}
+
+type ArgsResult = { args: Record<string, unknown> } | { error: string };
 
 function parseStdinArgs(stdin: string | undefined): ArgsResult {
 	try {
@@ -505,7 +526,7 @@ function parseStdinArgs(stdin: string | undefined): ArgsResult {
 	}
 }
 
-function parseFlags(rest: readonly string[], command: string, toolName: string, properties: Record<string, PropertySchema>): ArgsResult {
+function parseFlags(rest: readonly string[], command: string, toolName: string, flags: readonly Flag[]): ArgsResult {
 	const args: Record<string, unknown> = {};
 	for (let i = 0; i < rest.length; i++) {
 		const token = rest[i]!;
@@ -513,8 +534,8 @@ function parseFlags(rest: readonly string[], command: string, toolName: string, 
 		if (!token.startsWith("--")) return { error: `unexpected argument "${token}"; pass arguments as --key value` };
 		const eq = token.indexOf("=");
 		const key = token.slice(2, eq === -1 ? undefined : eq);
-		const schema = Object.hasOwn(properties, key) ? properties[key] : undefined;
-		if (!schema) {
+		const flag = flags.find((candidate) => candidate.key === key);
+		if (!flag) {
 			return {
 				error:
 					key === "json"
@@ -524,14 +545,14 @@ function parseFlags(rest: readonly string[], command: string, toolName: string, 
 		}
 		if (Object.hasOwn(args, key)) return { error: `${toolName}: --${key} given more than once` };
 
-		const kind = flagKind(schema);
+		const next = rest[i + 1];
 		let raw: string;
 		if (eq !== -1) raw = token.slice(eq + 1);
-		else if (kind === "boolean") raw = rest[i + 1] === "true" || rest[i + 1] === "false" ? rest[++i]! : "true";
-		else if (i + 1 < rest.length) raw = rest[++i]!;
+		else if (flag.kind === "boolean") raw = next === "true" || next === "false" || (flag.nullable && next === "null") ? rest[++i]! : "true";
+		else if (next !== undefined) raw = rest[++i]!;
 		else return { error: `${toolName}: --${key} needs a value` };
 
-		const value = parseValue(kind, raw);
+		const value = flag.nullable && raw === "null" ? { value: null } : parseValue(flag.kind, raw);
 		if ("error" in value) return { error: `${toolName}: --${key} ${value.error}` };
 		args[key] = value.value;
 	}
@@ -569,12 +590,9 @@ function formatList(scope: CommandScope | GroupScope): string {
 }
 
 function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
-	const schema = tool.parameters as ObjectSchema;
-	const required = new Set(requiredFlags(schema));
-	const flags = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
-		const kind = flagKind(property);
+	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, required }) => {
 		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;
-		const note = required.has(key) ? " (required)" : "";
+		const note = required ? " (required)" : "";
 		// A JSON flag's own schema is the only place a hidden tool's nested arguments show.
 		const { description, type: _type, ...shape } = property as Record<string, unknown>;
 		const nested = kind === "json" && Object.keys(shape).length > 0 ? [`      ${JSON.stringify({ type: property.type, ...shape })}`] : [];

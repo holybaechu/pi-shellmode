@@ -228,19 +228,77 @@ describe("a required parameter whose schema accepts null", () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX, noImages);
 		assert.equal(
 			list.stdout,
-			"find --title <str> --either <json> [--typed <json>] [--anyOf <json>] [--oneOf <json>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
+			"find --title <str> --either <json> [--typed <str>] [--anyOf <str>] [--oneOf <int>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
 		);
 		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX, noImages);
 		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>( \(required\))?/gm), [
-			"  --typed <value as JSON>",
-			"  --anyOf <value as JSON>",
-			"  --oneOf <value as JSON>",
+			"  --typed <string>",
+			"  --anyOf <string>",
+			"  --oneOf <integer>",
 			"  --flagged <string>",
 			"  --choice <value as JSON>",
 			"  --title <string> (required)",
 			"  --either <value as JSON> (required)",
 			"  --page <integer>",
 		]);
+	});
+});
+
+describe("a flag whose schema is one simple type or null", () => {
+	const $defs = { Title: { anyOf: [{ type: "string" }, { type: "null" }] } };
+	const properties = {
+		str: { anyOf: [{ type: "string" }, { type: "null" }] },
+		int: { type: ["integer", "null"] },
+		num: { oneOf: [{ type: "null" }, { type: "number" }] },
+		bool: { type: "boolean", nullable: true },
+		status: { anyOf: [{ type: "string", enum: ["open", "closed"] }, { type: "null" }] },
+		ref: { $ref: "#/$defs/Title" },
+		several: { anyOf: [{ type: "string" }, { type: "integer" }, { type: "null" }] },
+		object: { anyOf: [{ type: "object" }, { type: "null" }] },
+		list: { type: ["array", "null"] },
+	};
+	const scope = only({ name: "zap", description: "Find in Zapier.", parameters: { type: "object", $defs, properties } });
+	const parseZap = (argv: string[], stdin?: string) => parseCommand(["tools", "zap", ...argv], stdin, scope);
+	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
+
+	test("shows that type in --list and --help, and <json> for objects, arrays and several types", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(
+			list.stdout,
+			"zap [--str <str>] [--int <int>] [--num <num>] [--bool] [--status <open|closed>] [--ref <str>] [--several <json>] [--object <json>] [--list <json>]: Find in Zapier.\n",
+		);
+		const help = await runCommand(parseZap(["--help"]), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>/gm), [
+			"  --str <string>",
+			"  --int <integer>",
+			"  --num <number>",
+			"  --bool <boolean>",
+			"  --status <string>",
+			"  --ref <string>",
+			"  --several <value as JSON>",
+			"  --object <value as JSON>",
+			"  --list <value as JSON>",
+		]);
+	});
+
+	test("reads a value as that type, with no JSON quotes", () => {
+		const argv = ["--str", "cash", "--int", "3", "--num", "1.5", "--bool", "--status", "open", "--ref", "x", "--several", '"s"', "--object", '{"a":1}', "--list", "[1]"];
+		assert.deepEqual(callArgs(parseZap(argv)), { str: "cash", int: 3, num: 1.5, bool: true, status: "open", ref: "x", several: "s", object: { a: 1 }, list: [1] });
+		assert.deepEqual(callArgs(parseZap(["--bool", "false", "--str", '"cash"'])), { bool: false, str: '"cash"' });
+		assertUsage(parseZap(["--int", "x"]), /--int expects an integer, got "x"/);
+	});
+
+	test("takes null for `null`, and the string null only from stdin", () => {
+		const keys = Object.keys(properties);
+		assert.deepEqual(callArgs(parseZap(keys.flatMap((key) => [`--${key}`, "null"]))), Object.fromEntries(keys.map((key) => [key, null])));
+		assert.deepEqual(callArgs(parseZap(["--str=null", "--bool", "null"])), { str: null, bool: null });
+		assert.deepEqual(callArgs(parseZap(["-"], '{"str":"null"}')), { str: "null" });
+	});
+
+	test("a flag that rejects null reads `null` as its type", () => {
+		assert.deepEqual(callArgs(parse(["probe", "--text", "null"])), { text: "null" });
+		assertUsage(parse(["probe", "--text", "t", "--limit", "null"]), /--limit expects an integer, got "null"/);
+		assertUsage(parse(["probe", "--text", "t", "--force", "null"]), /unexpected argument "null"/);
 	});
 });
 
@@ -509,7 +567,7 @@ describe("describeShell with bash syntax", () => {
 				"Run a command.",
 				"",
 				"This shell has a `shellmode` command that runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
-				"- `shellmode <group> <tool> --key value` or `--key=value`, with the flags `shellmode <group> --list` lists. `<json>` takes JSON, and a bare boolean flag means true.",
+				"- `shellmode <group> <tool> --key value` or `--key=value`, with the flags `shellmode <group> --list` lists. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.",
 				"- `shellmode <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.",
 				"- `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.",
 				"- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `shellmode` only works while this bash call runs, so background jobs that outlive the call get 3.",

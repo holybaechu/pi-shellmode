@@ -34,7 +34,9 @@ shellmode zapier --list
 
 ## Flags
 
-A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. Objects, arrays and unions take JSON. A required flag whose schema accepts null can be left out, and the tool gets null. `-` cannot be mixed with flags.
+A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. A flag whose schema is one of these types or null, such as `{"anyOf": [{"type": "string"}, {"type": "null"}]}`, takes that type, so `--title cash` needs no JSON quotes. Objects, arrays and unions of several types take JSON.
+
+Where a flag's schema accepts null, the value `null` sends null. To send the string `null` to such a flag, use `-`. A required flag whose schema accepts null can be left out, and the tool gets null. `-` cannot be mixed with flags.
 
 ## Output
 
@@ -57,7 +59,7 @@ Shellmode adds a section to each shell's description. With one extension tool, `
 
 ```text
 This shell has a `shellmode` command that runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
-- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` takes JSON, and a bare boolean flag means true.
+- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.
 - `shellmode <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.
 - `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.
 - Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `shellmode` only works while this bash call runs, so background jobs that outlive the call get 3.

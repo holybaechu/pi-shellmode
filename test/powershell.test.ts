@@ -293,7 +293,7 @@ for (const edition of EDITIONS) {
 			assert.equal(piped.isError, false, piped.output);
 			assert.equal(piped.output.trim(), "É 한글 \\ 'Q'");
 			const list = await testSession.run("powershell", 'shellmode demo --list; shellmode demo nosuch 2> $null; "usage=$LASTEXITCODE"');
-			assert.deepEqual(list.output.trim().split(/\r?\n/), ["echo --text <str>: Echo text back", "upper --text <str>: Upper-case text", "usage=2"]);
+			assert.deepEqual(list.output.trim().split(/\r?\n/), ["echo [--text <str>]: Echo text back", "upper --text <str>: Upper-case text", "usage=2"]);
 		});
 	});
 }

@@ -8,6 +8,7 @@
 - A group goes by its server's or namespace's own name, or by Pi's namespace name, such as `mcp__zapier`, when that name is `tools` or another group's.
 - The `command` option gives the command another name, for an agent built on Pi. Shellmode warns at session start when a program of that name is on `PATH`, because the command hides it in shell calls.
 - A required flag whose schema accepts null can be left out, in flags and on stdin, and the tool gets null.
+- A flag whose schema is a string, integer, number or boolean, or null, takes that type, so `--title cash` needs no JSON quotes. Where a flag's schema accepts null, `null` sends null.
 - Images in a nested call's result reach the model with the shell call's result, at most 4 images and 20 MiB per shell call.
 - `shellmode` does not call Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
 - Until a deferred or codemode MCP server connects, a session with no other tool to call gets no Shellmode section.

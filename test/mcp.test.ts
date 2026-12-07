@@ -87,9 +87,9 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			assert.doesNotMatch(first.declared.get("bash")?.description ?? "", /demo/);
 			assert.equal(first.isError, false, first.output);
 			assert.equal(first.output, "HI\n");
-			const { output, isError } = await testSession.bash("shellmode demo echo --text hi");
+			const { output, isError } = await testSession.bash("shellmode demo echo --text hi && shellmode demo echo --text null && shellmode demo echo");
 			assert.equal(isError, false, output);
-			assert.equal(output, "echo: hi\n");
+			assert.equal(output, "echo: hi\necho: null\necho: null\n");
 		});
 
 		test("requests declare bash alone, whose description gives the server one line", async () => {
@@ -105,7 +105,7 @@ for (const exposure of ["deferred", "codemode"] as const) {
 
 		test("shellmode <server> --list lists the server's tools by their own names, and --help names the server", async () => {
 			const list = await testSession.bash("shellmode demo --list");
-			assert.equal(list.output, "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n");
+			assert.equal(list.output, "echo [--text <str>]: Echo text back\nupper --text <str>: Upper-case text\n");
 			const usage = await testSession.bash("shellmode demo --help");
 			assert.match(usage.output, /^Usage:\n {2}shellmode demo \[--json\] <tool> \[--key value \| --key=value\]\.\.\.\n/);
 			const help = await testSession.bash("shellmode demo upper --help");
@@ -152,7 +152,12 @@ describe("one codemode MCP server named zapier, with bash alone", () => {
 		const description = await readFile(new URL("./fixtures/zapier.bash.description.txt", import.meta.url), "utf8");
 		const section = `${SECTION_INTRO}\n- zapier: Echoes text back`;
 		const calls = [
-			["shellmode zapier --list", "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n"],
+			["shellmode zapier --list", "echo [--text <str>]: Echo text back\nupper --text <str>: Upper-case text\n"],
+			[
+				"shellmode zapier echo --help",
+				"Echo text back\n\nUsage: shellmode zapier [--json] echo [flags]\nFlags:\n  --text <string>  Text to echo\nOr pass every argument as one JSON object on stdin: `shellmode zapier echo - <<'EOF'`\n",
+			],
+			["shellmode zapier echo --text cash", "echo: cash\n"],
 			[
 				"shellmode zapier upper --help",
 				"Upper-case text\n\nUsage: shellmode zapier [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `shellmode zapier upper - <<'EOF'`\n",
