@@ -67,7 +67,7 @@ test("a shell that does not answer in time is stopped, and has its builtins and 
 });
 
 test("a listing that never settles ends when the signal aborts", { timeout: 20_000 }, async () => {
-	const { has, failures } = await inventoryOf({ stuck: { fixed: () => ["stuck-builtin"], list: () => new Promise(() => {}) } }, piWith(), AbortSignal.timeout(200));
+	const { has, failures } = await inventoryOf({ stuck: { fixed: ["stuck-builtin"], list: () => new Promise(() => {}) } }, piWith(), AbortSignal.timeout(200));
 	assert.equal(has("stuck-builtin"), true);
 	assert.equal(failures.length, 1);
 });

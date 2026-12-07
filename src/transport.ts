@@ -73,11 +73,10 @@ export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn
 		},
 	}).execute(toolCallId, params, signal, onUpdate, ctx);
 
-/** How to learn which names a shell already runs as commands: builtins, keywords, aliases, functions and programs. */
+/** Which names a shell already runs as commands: `fixed` whatever it lists, and the rest as names or paths. */
 export interface ShellCommands {
-	/** The names it has whatever it lists. */
-	fixed(): readonly string[];
-	/** The rest: names, or paths whose last segment is one. Rejects when the shell cannot tell. */
+	readonly fixed: readonly string[];
+	/** Rejects when the shell cannot tell. */
 	list(pi: ExtensionAPI, signal: AbortSignal): Promise<readonly string[]>;
 }
 
@@ -89,16 +88,12 @@ export interface CommandInventory {
 	readonly failures: readonly string[];
 }
 
-/**
- * POSIX sh's special and intrinsic builtins, the builtins bash and dash share with them, such as `test`, and its
- * reserved words, which a sh without `compgen` cannot list.
- */
-const SH_BUILTINS = [
-	...["break", "continue", "eval", "exec", "exit", "export", "readonly", "return", "set", "shift", "times", "trap", "unset"],
-	...["alias", "bg", "cd", "command", "false", "fc", "fg", "getopts", "hash", "jobs", "kill", "newgrp", "pwd", "read", "true", "type", "ulimit", "umask", "unalias", "wait"],
-	...["echo", "local", "printf", "test"],
-	...["case", "do", "done", "elif", "else", "esac", "fi", "for", "function", "if", "in", "select", "then", "until", "while"],
-];
+/** POSIX sh's special and intrinsic builtins, the ones bash and dash add, such as `test`, and its reserved words. */
+const SH_BUILTINS = (
+	"break continue eval exec exit export readonly return set shift times trap unset " +
+	"alias bg cd command false fc fg getopts hash jobs kill newgrp pwd read true type ulimit umask unalias wait echo local printf test " +
+	"case do done elif else esac fi for function if in select then until while"
+).split(" ");
 
 /**
  * bash's aliases, builtins, keywords and functions, then each file in a PATH directory, which any POSIX sh lists.
@@ -108,7 +103,7 @@ const LIST_SH = "compgen -abk -A function 2>/dev/null; IFS=:; for dir in $PATH; 
 
 /** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. */
 export const bashCommands: ShellCommands = {
-	fixed: () => SH_BUILTINS,
+	fixed: SH_BUILTINS,
 	async list(pi, signal) {
 		const settings = pi.getSettings();
 		const { shell, args, commandTransport } = getShellConfig(SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath());
@@ -122,7 +117,7 @@ export const bashCommands: ShellCommands = {
  * (scripts/powershell-commands.mjs). The programs and scripts on PATH are read here, so it starts no PowerShell.
  */
 export const powershellCommands: ShellCommands = {
-	fixed: () => POWERSHELL_COMMANDS,
+	fixed: POWERSHELL_COMMANDS,
 	async list() {
 		const env = shellEnv();
 		const dirs = (env[pathKey(env)] ?? "").split(delimiter).filter(Boolean);
@@ -137,12 +132,11 @@ export async function takeInventory(pi: ExtensionAPI, shells: Readonly<Record<st
 	const add = (entries: readonly string[]) => {
 		for (const entry of entries) for (const name of commandNames(entry)) names.add(foldCase(name));
 	};
-	// A program the shell started can hold its pipes open after the shell is stopped, and a PATH directory on a drive that
-	// hangs never answers, so the listing ends when the signal aborts whatever it waits on.
+	// A program the shell started can hold its pipes past the shell, and a PATH directory on a hung drive never answers.
 	const aborted = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
 	await Promise.all(
 		Object.entries(shells).map(async ([shell, commands]) => {
-			add(commands.fixed());
+			add(commands.fixed);
 			try {
 				add(await Promise.race([commands.list(pi, signal), aborted]));
 			} catch (error) {
@@ -159,8 +153,8 @@ const RUNNABLE = new Set([".ps1", ...(process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CM
 /** The names a listed entry gives: its last path segment, and on Windows that without an extension it runs without. */
 function commandNames(entry: string): string[] {
 	const name = entry.slice(entry.lastIndexOf("/") + 1);
-	const extension = extname(name);
-	return process.platform === "win32" && RUNNABLE.has(extension.toLowerCase()) ? [name, name.slice(0, -extension.length)] : [name];
+	const stem = name.slice(0, -extname(name).length);
+	return process.platform === "win32" && RUNNABLE.has(extname(name).toLowerCase()) ? [name, stem] : [name];
 }
 
 /** A command's name as the shells match it: Windows and macOS find a command whatever the case it is typed in. */
@@ -168,14 +162,8 @@ export function foldCase(name: string): string {
 	return process.platform === "win32" || process.platform === "darwin" ? name.toLowerCase() : name;
 }
 
-export interface CommandsQuery {
-	readonly file: string;
-	readonly args: readonly string[];
-	readonly input?: string;
-}
-
-/** Runs `query` with Pi's shell environment, and returns the lines it prints. Rejects when it fails or `signal` aborts. */
-export function linesOf({ file, args, input }: CommandsQuery, signal: AbortSignal): Promise<string[]> {
+/** Runs `file` with Pi's shell environment, and returns the lines it prints. Rejects when it fails or `signal` aborts. */
+export function linesOf({ file, args, input }: { file: string; args: readonly string[]; input?: string }, signal: AbortSignal): Promise<string[]> {
 	return new Promise((resolve, reject) => {
 		const child = execFile(file, args, { env: shellEnv(), maxBuffer: 64 * 1024 * 1024, signal, windowsHide: true }, (error, stdout) =>
 			error ? reject(error) : resolve(stdout.split(/\r?\n/)),

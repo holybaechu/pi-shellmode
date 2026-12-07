@@ -95,15 +95,9 @@ export function namespaceScope({ command, tools }: NamespaceCommand, guidelinesO
 	return { command, tools: tools.map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name) })), commands: [] };
 }
 
-/**
- * Each tool of `namespace` under its leaf name. Tools whose leaves are the same keep their full names, so no name runs two
- * tools, and so does a tool whose leaf is empty or reads as a flag.
- */
+/** Each tool of `namespace` under its leaf name. Tools whose leaves are the same keep their full names, so no name runs two tools. */
 function leaves(tools: readonly ToolSpec[], namespace: string): NamespaceCommand["tools"] {
-	const named = tools.map((tool) => {
-		const leaf = leafName(tool.name, namespace);
-		return { leaf: leaf === "" || leaf.startsWith("-") ? tool.name : leaf, tool };
-	});
+	const named = tools.map((tool) => ({ leaf: leafName(tool.name, namespace), tool }));
 	// Each pass gives at least one more tool its full name, which it then keeps, or ends.
 	for (;;) {
 		const shared = new Set(named.map(({ leaf }) => leaf).filter((leaf, index, all) => all.indexOf(leaf) !== index));
@@ -113,10 +107,14 @@ function leaves(tools: readonly ToolSpec[], namespace: string): NamespaceCommand
 	}
 }
 
-/** `mcp__zapier__find` in `mcp__zapier` is `find`. Tool names spell the namespace with `_` for other characters, as Pi's MCP names do. */
+/**
+ * `mcp__zapier__find` in `mcp__zapier` is `find`. Tool names spell the namespace with `_` for other characters, as Pi's MCP
+ * names do. A leaf that is empty or reads as a flag, which no command could run, is the full name.
+ */
 function leafName(name: string, namespace: string): string {
 	const prefix = `${namespace.replace(/[^A-Za-z0-9_]/g, "_")}__`;
-	return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+	const leaf = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+	return /^[^-]/.test(leaf) ? leaf : name;
 }
 
 /** A namespace's command, which the section shows as one line. */
@@ -246,10 +244,7 @@ export function sectionServers(section: string): NamespaceName[] {
  * whichever Shellmode shell is active.
  */
 export function rewriteServersSection(section: string, commandOf: (namespace: string) => string | undefined): string {
-	const lines = section.replace(SERVER_LINE, (line, namespace: string) => {
-		const command = commandOf(namespace);
-		return command ? `- ${command}` : line;
-	});
+	const lines = section.replace(SERVER_LINE, (line, namespace: string) => (commandOf(namespace) ? `- ${commandOf(namespace)}` : line));
 	if (!sectionServers(section).every(({ namespace }) => commandOf(namespace))) return lines;
 	return lines
 		.replace(PI_REACH, " Each server below is a shell command: `<server> --list` lists its tools with their flags, `<server> <tool> --key value` runs one, and `<server> <tool> --help` describes it.")

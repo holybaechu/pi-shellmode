@@ -33,18 +33,7 @@ import {
 import { createNamespaceRegistry, type NamespaceRegistry } from "./namespaces.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
 import { ENV, EXIT } from "./protocol.mjs";
-import {
-	bashCommands,
-	bashExecute,
-	type CommandInventory,
-	foldCase,
-	pathKey,
-	powershellCommands,
-	powershellExecute,
-	type ShellCommands,
-	type ShellTransport,
-	takeInventory,
-} from "./transport.ts";
+import { bashCommands, bashExecute, type CommandInventory, foldCase, pathKey, powershellCommands, powershellExecute, type ShellCommands, type ShellTransport, takeInventory } from "./transport.ts";
 
 /**
  * Holds both shims: `tool` for sh, and `tool.ps1`, which PowerShell finds before the extensionless `tool`. A namespace's
@@ -79,14 +68,12 @@ const SHELLS: Record<Shell, ShellEntry> = {
 /** How long the shells may take to list their commands. */
 const INVENTORY_TIMEOUT_MS = 10_000;
 
-/** A session's namespace commands. */
+/** A session's namespace commands, and the names the shells already run, listed as it starts. */
 interface SessionCommands {
 	readonly registry: NamespaceRegistry;
-	/** The names the shells already run as commands, listed once the session starts. */
 	readonly inventory: Promise<CommandInventory>;
 	/** The inventory, once the first run has waited for it. Names wait for it. */
 	listed?: CommandInventory;
-	/** Aborts when the session ends. */
 	readonly ended: AbortController;
 }
 
@@ -133,18 +120,15 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		};
 		const named = (): ReadonlyMap<string, string> => session?.registry.commands ?? new Map();
 
-		pi.on("session_start", () => {
-			startSession();
-		});
+		pi.on("session_start", () => void startSession());
 
 		// Pi prepares a run's loadouts after this, so they name the namespaces from the shells' commands.
 		pi.on("before_agent_start", async (_event, ctx) => {
 			const current = startSession();
 			if (current.listed) return;
 			current.listed = await current.inventory;
-			if (current.listed.failures.length > 0) {
-				ctx.ui.notify(`Shellmode could not list every shell's commands (${current.listed.failures.join("; ")}), so server commands avoid only their builtins and keywords.`, "warning");
-			}
+			const { failures } = current.listed;
+			if (failures.length > 0) ctx.ui.notify(`Shellmode could not list every shell's commands (${failures.join("; ")}), so server commands avoid only their builtins and keywords.`, "warning");
 		});
 
 		// Pi's MCP extension loads after every other extension and writes its `mcp_servers` section last, so each request
@@ -153,11 +137,10 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 			if (activeShells().length === 0) return undefined;
 			const sections = event.messages.flatMap((message) => (message.role === "system" && typeof message.sections?.mcp_servers === "string" ? [message.sections.mcp_servers] : []));
 			name(sections.flatMap(sectionServers));
-			const commandOf = (namespace: string) => named().get(namespace);
 			return {
 				messages: event.messages.map((message) =>
 					message.role === "system" && typeof message.sections?.mcp_servers === "string"
-						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers, commandOf) } }
+						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers, (namespace) => named().get(namespace)) } }
 						: message,
 				),
 			};
@@ -185,12 +168,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const callable = shellmodeTools(loadout.callable);
 					// Pi prepares the first request's loadout after it waited for `direct` MCP servers, and prepares it again
 					// whenever a tool registers, so a namespace gets its command here.
-					name(
-						callable.flatMap(({ name }) => {
-							const namespace = loadout.getNamespace(name);
-							return namespace ? [namespaceName(namespace)] : [];
-						}),
-					);
+					name(callable.flatMap(({ name }) => loadout.getNamespace(name) ?? []).map(namespaceName));
 					// A namespace's tools get one line together, under its command, so a large MCP server stays short.
 					const tool = splitTools(loadout.callable, (name) => loadout.getNamespace(name)?.name, named());
 					// Like codemode's "only": hide the tools that `tool` or a command runs, the direct tools whose work the shell
@@ -200,8 +178,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const reached = new Set(callable.map(({ name }) => name));
 					const replaced = callable.every(({ name }) => assigned.has(name) || loadout.getExposure(name) === "direct");
 					const hidden = names.filter(
-						(name) =>
-							hides(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
+						(name) => hides(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
 					);
 					const declared = names.filter((name) => !hidden.includes(name));
 					const guidelines = new Map(tool.tools.map(({ name }) => [name, loadout.getPromptGuidelines(name)]));

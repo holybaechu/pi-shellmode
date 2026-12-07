@@ -32,8 +32,7 @@ export async function openBridge(handler: BridgeHandler): Promise<Bridge> {
 
 	const answer = async (line: string, signal: AbortSignal): Promise<BridgeReply> => {
 		const request = JSON.parse(line) as Omit<BridgeRequest, "command"> & Partial<Pick<BridgeRequest, "command">>;
-		// A request without a command is `tool`'s, as the dispatcher's is without arguments.
-		const command = request.command ?? "tool";
+		const command = request.command ?? "tool"; // as the dispatcher's is without arguments
 		if (signal.aborted || request.token !== token) {
 			return { exitCode: EXIT.unavailable, stdout: "", stderr: `${command}: Shellmode bridge rejected the call\n` };
 		}
