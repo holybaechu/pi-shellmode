@@ -202,28 +202,43 @@ describe("MCP servers named like commands the shell has", () => {
 	});
 });
 
-test("MCP servers named like PowerShell's cmdlets never take that name while PowerShell is available", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
-	// Cmdlets PowerShell loads ahead of PATH, ones bin/tool.ps1 calls, and one with an unapproved verb.
-	const cmdlets = ["get-item", "Select-String", "convertto-json", "join-path", "remove-item", "new-object", "get-command", "clear-host", "sort-object"];
-	const servers = (pi: ExtensionAPI) => {
-		for (const server of [...cmdlets, "zapier"])
+/** The commands that namespaces of one tool each get, in the order given, in a session with bash alone. */
+async function commandsOf(namespaces: readonly string[]) {
+	const register = (pi: ExtensionAPI) => {
+		for (const namespace of namespaces)
 			pi.registerTool({
-				name: `mcp__${server}__probe`,
+				name: `${namespace}__probe`,
 				label: "probe",
-				namespace: { name: `mcp__${server}`, description: "Echoes n" },
+				namespace: { name: namespace, description: "Echoes n" },
 				description: "Echo n.",
 				parameters: Type.Object({ n: Type.Integer() }),
 				execute: async (_id, { n }) => ({ content: [{ type: "text", text: `${n}` }], details: undefined }),
 			});
 	};
-	const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), servers] });
+	const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), register] });
 	try {
 		const description = (await testSession.declarations()).get("bash")?.description ?? "";
-		const commands = [...description.matchAll(/^- (\S+) \(1 tool\)/gm)].map(([, command]) => command);
-		assert.deepEqual(commands, [...cmdlets.map((cmdlet) => `mcp-${cmdlet.replaceAll("-", "_")}`), "zapier"]);
+		return [...description.matchAll(/^- (\S+) \(1 tool\)/gm)].map(([, command]) => command);
 	} finally {
 		await testSession.dispose();
 	}
+}
+
+describe("namespaces named like a shell's commands, or like none", () => {
+	test("an MCP server named like a PowerShell cmdlet never takes that name while PowerShell is available, even a cmdlet of a module no session loads", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
+		// Cmdlets PowerShell finds ahead of PATH, the ones bin/tool.ps1 calls, and one of the NetAdapter module.
+		const cmdlets = ["get-item", "Select-String", "convertto-json", "clear-host", "get-command", "join-path", "new-object", "remove-item", "set-content", "Get-NetAdapter"];
+		assert.deepEqual(await commandsOf(cmdlets.map((cmdlet) => `mcp__${cmdlet}`)), cmdlets.map((cmdlet) => `mcp-${cmdlet.replaceAll("-", "_")}`));
+	});
+
+	test("an MCP server named like no command, such as open-meteo, takes its own name", async () => {
+		const servers = ["open-meteo", "search-api", "test-runner"];
+		assert.deepEqual(await commandsOf(servers.map((server) => `mcp__${server}`)), servers);
+	});
+
+	test("a namespace named like a program on PATH, such as find, takes that name numbered", async () => {
+		assert.deepEqual(await commandsOf(["find"]), ["find-2"]);
+	});
 });
 
 describe("an MCP server at direct exposure", () => {
