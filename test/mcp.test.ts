@@ -1,6 +1,6 @@
 // Pi's MCP extension with real stdio servers: each server is a shell command, such as `demo upper --text hi`.
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -102,6 +102,47 @@ for (const exposure of ["deferred", "codemode"] as const) {
 		});
 	});
 }
+
+describe("one codemode MCP server named zapier, with bash alone", () => {
+	// The setup the benchmark measures. What the model sees and gets back must not drift.
+	let testSession: TestSession;
+	let logDir: string;
+
+	before(async () => {
+		logDir = await mkdtemp(join(tmpdir(), "shellmode-zapier-"));
+		testSession = await openSession({
+			extensionFactories: [createShellmodeExtension(), createCodemodeExtension(), createToolSearchExtension(), mcpServer("zapier", "codemode", 500), mcpExtension(join(logDir, "mcp.log"))],
+		});
+		await testSession.session.bindExtensions({});
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+		await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("the bash description, the mcp_servers section, and the commands' output stay as test/fixtures/zapier.bash.description.txt and this test pin them", async () => {
+		const description = await readFile(new URL("./fixtures/zapier.bash.description.txt", import.meta.url), "utf8");
+		const section = `${SECTION_INTRO}\n- zapier: Echoes text back`;
+		const calls = [
+			["zapier --list", "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n"],
+			[
+				"zapier upper --help",
+				"Upper-case text\n\nUsage: zapier [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `zapier upper - <<'EOF'`\n",
+			],
+			["zapier upper --text hi", "HI\n"],
+			["tool --list", "zapier: 2 tools. zapier --list lists them\n"],
+		] as const;
+		for (const [index, [command, output]] of calls.entries()) {
+			const result = await testSession.bash(command);
+			assert.deepEqual({ output: result.output, isError: result.isError }, { output, isError: false }, command);
+			assert.deepEqual([...result.declared.keys()], ["bash"], command);
+			// The first request goes out before the server connects, so the description is still Pi's own.
+			assert.equal(result.declared.get("bash")?.description, index === 0 ? description.split("\n\n", 1)[0] : description, command);
+			assert.equal(serversSection(result.system), section, command);
+		}
+	});
+});
 
 describe("MCP servers named like commands the shell has", () => {
 	let testSession: TestSession;
