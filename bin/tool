@@ -1,5 +1,6 @@
 #!/bin/sh
 # Shellmode: run a Pi tool from inside Pi's bash tool. See README.md.
+# A namespace's command is a copy of this file under its own name, so the file's name is the command.
 # Git Bash would rewrite path-like arguments ("// x" becomes "/ x").
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
-exec "$SHELLMODE_NODE" "$SHELLMODE_DISPATCHER" "$@"
+exec "$SHELLMODE_NODE" "$SHELLMODE_DISPATCHER" "${0##*/}" "$@"

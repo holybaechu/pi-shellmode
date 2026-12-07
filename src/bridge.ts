@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { EXIT } from "./protocol.mjs";
 import type { BridgeReply, BridgeRequest } from "./protocol.mjs";
 
-/** Answers one `tool` invocation. `signal` aborts when that `tool` process goes away or the bridge closes. */
-export type BridgeHandler = (call: { argv: string[]; stdin: string | undefined }, signal: AbortSignal) => Promise<BridgeReply>;
+/** Answers one invocation of a Shellmode command. `signal` aborts when that process goes away or the bridge closes. */
+export type BridgeHandler = (call: { command: string; argv: string[]; stdin: string | undefined }, signal: AbortSignal) => Promise<BridgeReply>;
 
 export interface Bridge {
 	readonly endpoint: string;
@@ -35,7 +35,7 @@ export async function openBridge(handler: BridgeHandler): Promise<Bridge> {
 		if (signal.aborted || request.token !== token) {
 			return { exitCode: EXIT.unavailable, stdout: "", stderr: "tool: Shellmode bridge rejected the call\n" };
 		}
-		return handler({ argv: request.argv, stdin: request.stdin }, signal);
+		return handler({ command: request.command, argv: request.argv, stdin: request.stdin }, signal);
 	};
 
 	const server = createServer((socket) => {

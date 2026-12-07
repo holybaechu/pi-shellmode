@@ -25,7 +25,7 @@ async function bridgeWith(handler: BridgeHandler): Promise<{ bridge: Bridge; sta
 function call(bridge: Bridge) {
 	const socket = connect(bridge.endpoint);
 	socket.on("error", () => {});
-	socket.write(`${JSON.stringify({ token: bridge.token, argv: ["slow"] })}\n`);
+	socket.write(`${JSON.stringify({ token: bridge.token, command: "tool", argv: ["slow"] })}\n`);
 	return socket;
 }
 
@@ -66,7 +66,7 @@ test("closing the bridge aborts the calls in flight without waiting for one that
 });
 
 test("a request split across several chunks arrives whole", { timeout: 10_000 }, async () => {
-	const { promise: received, resolve } = Promise.withResolvers<{ argv: string[]; stdin: string | undefined }>();
+	const { promise: received, resolve } = Promise.withResolvers<{ command: string; argv: string[]; stdin: string | undefined }>();
 	const { bridge } = await bridgeWith(async (call) => {
 		resolve(call);
 		return OK;
@@ -74,7 +74,7 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 	try {
 		// Multi-byte characters land on chunk boundaries, and the text's own newlines are escaped in the JSON line.
 		const stdin = "é한\n".repeat(50_000);
-		const line = `${JSON.stringify({ token: bridge.token, argv: ["probe", "-"], stdin })}\n`;
+		const line = `${JSON.stringify({ token: bridge.token, command: "tool", argv: ["probe", "-"], stdin })}\n`;
 		const socket = connect(bridge.endpoint);
 		socket.on("error", () => {});
 		const bytes = Buffer.from(line);
@@ -82,7 +82,7 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 			socket.write(bytes.subarray(at, at + 4093));
 			await delay(1);
 		}
-		assert.deepEqual(await received, { argv: ["probe", "-"], stdin });
+		assert.deepEqual(await received, { command: "tool", argv: ["probe", "-"], stdin });
 		socket.destroy();
 	} finally {
 		await bridge.close();
@@ -92,7 +92,7 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 test("tool output piped into a reader that stops early ends quietly", { timeout: 10_000 }, async () => {
 	const { bridge } = await bridgeWith(async () => ({ exitCode: EXIT.ok, stdout: "x".repeat(4 << 20), stderr: "" }));
 	try {
-		const child = spawn(process.execPath, [DISPATCHER, "big"], {
+		const child = spawn(process.execPath, [DISPATCHER, "tool", "big"], {
 			env: { ...process.env, [ENV.socket]: bridge.endpoint, [ENV.token]: bridge.token },
 			stdio: ["ignore", "pipe", "pipe"],
 		});

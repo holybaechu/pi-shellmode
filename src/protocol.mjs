@@ -8,8 +8,10 @@ export const ENV = /** @type {const} */ ({
 });
 
 /**
- * `dispatcher.mjs --request-file <path>` reads `{ argv, stdin? }` from that UTF-8 JSON file instead of its own
- * arguments and stdin. `bin/tool.ps1` uses it, so text never passes through PowerShell's native argument passing.
+ * `dispatcher.mjs <command> <arg>...` runs a command with its arguments, and reads stdin for `-`. `<command>` is `tool`, or
+ * a namespace's command, and each shim passes its own file name. `dispatcher.mjs --request-file <path>` reads
+ * `{ command, argv, stdin? }` from that UTF-8 JSON file instead. `bin/tool.ps1` uses it, so text never passes through
+ * PowerShell's native argument passing.
  */
 export const REQUEST_FILE_FLAG = "--request-file";
 
@@ -21,7 +23,7 @@ export const EXIT = /** @type {const} */ ({
 });
 
 /**
- * Only `tool [--json] <name> -` reads stdin, so a flag value of `-` stays a value.
+ * Only `<command> [--json] <name> -` reads stdin, so a flag value of `-` stays a value.
  * @param {readonly string[]} argv
  */
 export function readsStdin(argv) {
@@ -30,7 +32,7 @@ export function readsStdin(argv) {
 }
 
 /**
- * @typedef {{ argv: string[], stdin?: string }} ToolInvocation
+ * @typedef {{ command: string, argv: string[], stdin?: string }} ToolInvocation
  * @typedef {ToolInvocation & { token: string }} BridgeRequest
  * @typedef {{ exitCode: 0 | 1 | 2 | 3, stdout: string, stderr: string }} BridgeReply
  */
