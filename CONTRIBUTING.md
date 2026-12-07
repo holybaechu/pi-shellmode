@@ -20,7 +20,7 @@ To check a change against real models, see [the benchmark](bench/README.md).
 Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, where the scope is optional.
 
 ```text
-feat: add a timeout flag to the pi command
+feat: add a timeout flag to the shellmode command
 fix(bench): stop the watchdog after the last run
 ```
 
