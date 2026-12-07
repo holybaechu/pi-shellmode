@@ -18,7 +18,7 @@ The tools of no namespace, such as your extensions' tools, are in the group `too
 shellmode tools get_issue --number 42
 ```
 
-`shellmode <group> --list` prints one line per tool, as the shell's description does, so `shellmode tools --list | grep issue` shows the issue tools and their flags. For a flag that takes JSON, `shellmode <group> <tool> --help` also shows its schema. A tool's name without its group is a usage error, as is a group that does not exist.
+`shellmode <group> --list` prints each tool's line, as the shell's description does, so `shellmode tools --list | grep issue` shows the issue tools and their flags. For a flag that takes JSON, `shellmode <group> <tool> --help` also shows its schema. A tool's name without its group is a usage error, as is a group that does not exist.
 
 ## Servers
 
