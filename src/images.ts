@@ -1,7 +1,7 @@
 import type { Image } from "./command.ts";
 
 /** A shell call attaches at most this many images of its nested calls' results, and this many bytes of them, decoded. */
-export const MAX_IMAGES = 4;
+const MAX_IMAGES = 4;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export interface Attachments {

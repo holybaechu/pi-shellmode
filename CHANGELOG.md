@@ -13,7 +13,7 @@
 - Images in a nested call's result reach the model with the shell call's result, at most 4 images and 20 MiB per shell call.
 - `shellmode` does not call Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
 - Until a deferred or codemode MCP server connects, a session with no other tool to call gets no Shellmode section.
-- Deferred tools, such as MCP servers' tools, get one line per group in the shell's description.
+- Each namespace, such as an MCP server, gets one line in the shell's description, however Pi exposes its tools.
 - The Shellmode section of each shell's description is shorter. It no longer mentions `--key=value`, bare booleans, `null`, the exit codes, background jobs or `xargs -P`, which all still work.
 - `shellmode <group> --list` shows each tool's flags, as the shell's description does, and it and `shellmode <group> <tool> --help` show each tool's usage notes.
 - `shellmode <group> <tool> --help` shows the schema of each flag that takes JSON.

@@ -67,7 +67,7 @@ def fisher_one_sided(candidate_hits: int, candidate_n: int, baseline_hits: int, 
 def count(experiment: Path) -> dict[str, list[Run]]:
     """Per arm, every graded AutomationBench run."""
     runs: dict[str, list[Run]] = {"baseline": [], "candidate": []}
-    results = Path(str(experiment).replace("runs", "results", 1)) / "runs.jsonl"
+    results = experiment.parent.parent / "results" / experiment.name / "runs.jsonl"
     for line in results.open(encoding="utf-8"):
         run = json.loads(line)
         if run["source"] != "automationbench":

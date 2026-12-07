@@ -12,6 +12,7 @@ from typing import Literal
 import harbor_io
 
 MAX_ERRORS = 3
+MAX_CONCURRENT = 3
 
 
 class Status(StrEnum):

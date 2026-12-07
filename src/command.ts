@@ -17,7 +17,7 @@ export interface CommandTool extends ToolSpec {
 }
 
 /** The group of the tools of no namespace. */
-export const TOOLS_GROUP = "tools";
+const TOOLS_GROUP = "tools";
 
 /** The tools that `<command> <group> <tool>` runs: those of no namespace, or of one, such as an MCP server. */
 export interface Group {

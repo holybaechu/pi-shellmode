@@ -16,15 +16,12 @@ import harbor_io
 import runs
 import suite
 from runs import RunKey, Status, Verdict
-from shellmode_agent import TOKEN_FILE_ENV, PiRunError, read_token
+from shellmode_agent import AGENT_IMPORT, ANTHROPIC_URL, TOKEN_FILE_ENV, PiRunError, read_token
 from suite import BENCH, Task
 
-AGENT_IMPORT = "shellmode_agent:ShellmodePi"
-MAX_CONCURRENT = 3
 POLL_SEC = 5
 SLACK_SEC = 60 * 60
 HEARTBEAT_STALE_SEC = 120
-ANTHROPIC_URL = "https://api.anthropic.com"
 
 
 def now() -> float:
@@ -323,7 +320,7 @@ class Supervisor:
             if self.state.get("halted") and not self.children:
                 break
             ready = not self.state.get("halted") and now() >= self.state.get("paused_until", 0)
-            while ready and todo and len(self.children) < self.plan.get("max_concurrent", MAX_CONCURRENT):
+            while ready and todo and len(self.children) < self.plan.get("max_concurrent", runs.MAX_CONCURRENT):
                 key = todo.pop(0)
                 self.launch(key, len(ledger.get(key, [])) + 1)
             self.save()

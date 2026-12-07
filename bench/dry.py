@@ -11,14 +11,13 @@ from pathlib import Path
 import harbor_io
 import suite
 from pack import Package
-from shellmode_agent import TOKEN_FILE_ENV
+from shellmode_agent import AGENT_IMPORT, TOKEN_FILE_ENV
 from stub import USAGE, Stub, fingerprint
 from suite import Task
 from telltale import hits
 
 # Pi 1.7's catalog prices, $ per million tokens: input, output, cache read, cache write.
 PRICES = {"claude-opus-5-5": (4, 20, 0.2, 5), "claude-sonnet-5-5": (2, 10, 0.1, 2.5)}
-AGENT_IMPORT = "shellmode_agent:ShellmodePi"
 # Pi 1.7 declares this with every tool set ("Reserved placeholder. Never available. Never call this.").
 PI_PLACEHOLDER = "__pi_deferred_placeholder__"
 DRY_TIMEOUT_SEC = 900

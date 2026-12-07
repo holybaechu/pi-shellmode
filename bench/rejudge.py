@@ -8,10 +8,9 @@ from pathlib import Path
 
 import harbor_io
 import report
-from shellmode_agent import read_token
+from shellmode_agent import ANTHROPIC_URL, read_token
 from suite import BENCH, Task
 
-ANTHROPIC_URL = "https://api.anthropic.com"
 # The ShellBench scorer's own limits, in tests/pi_scorer/run.py.
 JUDGE_DEADLINE_SEC = 1400  # TIMEOUT_SECONDS: every rubric item's judging
 RUNTIME_INSTALL_SEC = 600  # install_runtime(): Node and Pi for the judge

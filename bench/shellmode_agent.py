@@ -28,6 +28,8 @@ from harbor.models.agent.context import AgentContext
 import runs
 
 PI_VERSION = "1.7.0"
+AGENT_IMPORT = "shellmode_agent:ShellmodePi"
+ANTHROPIC_URL = "https://api.anthropic.com"
 TOKEN_FILE_ENV = "SHELLMODE_BENCH_TOKEN_FILE"
 DEFAULT_TOKEN_FILE = Path("~/.config/shellmode-bench/anthropic-token")
 OAUTH_MARK = "sk-ant-oat"
@@ -131,7 +133,7 @@ class ShellmodePi(Pi):
         await self.exec_as_root(environment, command=f"chmod 644 {staged}")
         await self.exec_as_agent(
             environment,
-            command=f"tar -xf {staged} -C {shlex.quote(agent_dir)}/extensions && rm -f {staged}",
+            command=f"tar -xf {staged} -C {shlex.quote(agent_dir)}/extensions",
         )
         await self.exec_as_root(environment, command=f"rm -f {staged}")
 

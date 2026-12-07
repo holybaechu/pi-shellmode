@@ -16,14 +16,13 @@ from pathlib import Path
 import harbor_io
 import suite
 from pack import WORKTREE
-from runs import Arm
+from runs import MAX_CONCURRENT, Arm
 from suite import BENCH, Task
 
 JOBS = BENCH / "jobs"
 RUNS = BENCH / "runs"
 RESULTS = BENCH / "results"
 FROZEN = BENCH / "frozen.json"
-MAX_CONCURRENT = 3
 MODELS = ("claude-sonnet-5-5", "claude-opus-5-5")
 JUDGE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 DRY_TASKS = ["swe-rebench:teng-lin__notebooklm-py-826", "shellbench:79115d-make-text-note",

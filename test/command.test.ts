@@ -554,11 +554,11 @@ describe("describeShell with bash syntax", () => {
 	});
 
 	test("names the command it is given", () => {
-		const description = describeShell(BASH_SYNTAX, "epsilon", "Run a command.", [upload], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		const description = describeShell(BASH_SYNTAX, "myagent", "Run a command.", [upload], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
 		assert.doesNotMatch(description, /`shellmode\b|\bshellmode </);
 		assert.match(
 			description,
-			/In this shell, `epsilon` runs Pi tools[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon <group> <tool> --help`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` works only/,
+			/In this shell, `myagent` runs Pi tools[^]*`myagent <group> <tool> --key value`[^]*`myagent <group> --list`[^]*`myagent <group> <tool> --help`[^]*`myagent --json <group> <tool> \.\.\.`[^]*`myagent` works only/,
 		);
 	});
 
@@ -795,7 +795,7 @@ describe("rewriteServersSection", () => {
 				"- mcp__git: Git history",
 			].join("\n"),
 		);
-		assert.match(rewriteServersSection(section, "epsilon", nameOf), /^MCP servers whose tools are not declared to you\. Each server below is a group of the `epsilon` shell command: `epsilon <server> --list`/);
+		assert.match(rewriteServersSection(section, "myagent", nameOf), /^MCP servers whose tools are not declared to you\. Each server below is a group of the `myagent` shell command: `myagent <server> --list`/);
 	});
 
 	test("finds the servers past the section's limit with shellmode --list", () => {

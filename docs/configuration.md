@@ -7,16 +7,30 @@ npm install pi-shellmode
 ```
 
 ```ts
-import { createAgentSession, DefaultResourceLoader, getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+	createAgentSession,
+	createCodemodeExtension,
+	createMcpExtension,
+	createToolSearchExtension,
+	DefaultResourceLoader,
+	getAgentDir,
+} from "@earendil-works/pi-coding-agent";
 import { createShellmodeExtension } from "pi-shellmode/src/index.ts";
 
 const resourceLoader = new DefaultResourceLoader({
 	cwd: process.cwd(),
 	agentDir: getAgentDir(),
-	extensionFactories: [createShellmodeExtension({ command: "epsilon", declare: ["edit", "write"], outputCap: { maxBytes: 20_480, maxLines: 512 } })],
+	extensionFactories: [
+		createShellmodeExtension({ command: "myagent", declare: ["edit", "write"], outputCap: { maxBytes: 20_480, maxLines: 512 } }),
+		// Pi's CLI loads these itself. An SDK session does not.
+		createCodemodeExtension(),
+		createToolSearchExtension(),
+		createMcpExtension(),
+	],
 });
 await resourceLoader.reload();
 const { session } = await createAgentSession({ resourceLoader });
+await session.bindExtensions({}); // emits session_start, which connects MCP servers
 ```
 
 Run it with a TypeScript loader such as `tsx`, because Node does not strip types under `node_modules`.

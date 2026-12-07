@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
+import { pathKey } from "../src/transport.ts";
 import { openSession, probeTool, recordUI, type ShellResult, type TestSession, waitForFile } from "./session.ts";
 
 const EXTENSION = fileURLToPath(new URL("../src/index.ts", import.meta.url));
@@ -283,27 +284,27 @@ describe("images", () => {
 	});
 });
 
-describe("a command named epsilon", () => {
-	let epsilon: TestSession;
+describe("a command named myagent", () => {
+	let myagent: TestSession;
 
 	before(async () => {
-		epsilon = await openSession({ extensionFactories: [createShellmodeExtension({ command: "epsilon" }), probeTool] });
+		myagent = await openSession({ extensionFactories: [createShellmodeExtension({ command: "myagent" }), probeTool] });
 	});
 
 	after(async () => {
-		await epsilon?.dispose();
+		await myagent?.dispose();
 	});
 
 	test("runs the tools, and says its name in the section, its usage and its errors", async () => {
-		const { output, declared } = await epsilon.bash('epsilon tools probe --n 1\nepsilon --help\nepsilon zappier; echo "exit=$?"');
-		assert.match(declared.get("bash")?.description ?? "", /In this shell, `epsilon` runs Pi tools/);
-		assert.match(output, /^\{"n":1\}\nUsage:\n {2}epsilon \[--json\] <group> <tool> /);
+		const { output, declared } = await myagent.bash('myagent tools probe --n 1\nmyagent --help\nmyagent zappier; echo "exit=$?"');
+		assert.match(declared.get("bash")?.description ?? "", /In this shell, `myagent` runs Pi tools/);
+		assert.match(output, /^\{"n":1\}\nUsage:\n {2}myagent \[--json\] <group> <tool> /);
 		assert.match(output, /unknown group "zappier"\nGroups: tools\nexit=2\n$/);
 		assert.doesNotMatch(output, /\bshellmode\b/);
 	});
 
 	test("puts no shellmode on PATH", async () => {
-		const { output } = await epsilon.bash('case $(command -v shellmode) in *shellmode-bin-*) echo shadowed ;; esac; echo done');
+		const { output } = await myagent.bash('case $(command -v shellmode) in *shellmode-bin-*) echo shadowed ;; esac; echo done');
 		assert.equal(output, "done\n");
 	});
 
@@ -311,7 +312,7 @@ describe("a command named epsilon", () => {
 		for (const command of ["", "1pi", "pi tool", "p.i", "con", "COM1", "nul"]) {
 			assert.throws(() => createShellmodeExtension({ command }), /command must be one word/, command);
 		}
-		for (const command of ["shellmode", "pi", "epsilon", "my-agent", "Pi_2", "console"]) createShellmodeExtension({ command });
+		for (const command of ["shellmode", "pi", "myagent", "my-agent", "Pi_2", "console"]) createShellmodeExtension({ command });
 	});
 });
 
@@ -324,7 +325,7 @@ describe("a program named like the command on PATH", () => {
 	 * empty file `file`. The notices name the dir `<dir>`.
 	 */
 	async function notices(file?: string, tools?: string[], entry = (dir: string) => dir): Promise<string[]> {
-		const key = Object.keys(process.env).find((name) => name.toLowerCase() === "path") ?? "PATH";
+		const key = pathKey(process.env);
 		const path = process.env[key];
 		const dir = await mkdtemp(join(tmpdir(), "shellmode-path-"));
 		try {
