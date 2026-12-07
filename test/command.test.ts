@@ -502,6 +502,12 @@ describe("runCommand", () => {
 		assert.match(plain.stdout, /--options <object as JSON>\n {2}--items/);
 	});
 
+	test("<tool> --help keeps a JSON flag's type when it is a list of types", async () => {
+		const id: ToolSpec = { name: "get", description: "Get a record.", parameters: { type: "object", properties: { id: { type: ["string", "integer"], description: "Its id" } } } };
+		const reply = await runInBash(parseCommand(["tools", "get", "--help"], undefined, only(id)), async () => outcome({ content: [] }));
+		assert.match(reply.stdout, /\n {2}--id <value as JSON> {2}Its id\n {6}\{"type":\["string","integer"\]\}\n/);
+	});
+
 	test("the usage teaches shellmode <group> <tool>", async () => {
 		const reply = await runInBash(parseCommand(["--help"], undefined, toolScope), async () => outcome({ content: [] }));
 		assert.equal(

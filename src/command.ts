@@ -595,9 +595,9 @@ function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): st
 	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, required }) => {
 		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;
 		const note = required ? " (required)" : Object.hasOwn(property, "default") ? ` (default ${JSON.stringify(property.default)})` : "";
-		// A JSON flag's own schema is the only place a hidden tool's nested arguments show.
-		const { description, type: _type, default: _default, ...shape } = property as Record<string, unknown>;
-		const nested = kind === "json" && Object.keys(shape).length > 0 ? [`      ${JSON.stringify({ type: property.type, ...shape })}`] : [];
+		// A JSON flag's own schema is the only place a hidden tool's nested arguments show. Its label names a string `type`.
+		const { description, default: _default, ...shown } = property as Record<string, unknown>;
+		const nested = kind === "json" && Object.keys(shown).some((key) => key !== "type" || typeof shown.type !== "string") ? [`      ${JSON.stringify(shown)}`] : [];
 		return [`  --${key} <${type}>${note}${description ? `  ${description}` : ""}`, ...nested];
 	});
 	return [
