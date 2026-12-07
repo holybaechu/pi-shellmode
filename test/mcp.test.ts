@@ -199,6 +199,30 @@ describe("MCP servers named like commands the shell has", () => {
 	});
 });
 
+test("MCP servers named like PowerShell's cmdlets, of any module, never take that name while PowerShell is available", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
+	// Cmdlets PowerShell loads ahead of PATH, ones bin/tool.ps1 calls, one with an unapproved verb, and one of no module here.
+	const cmdlets = ["get-item", "Select-String", "convertto-json", "join-path", "remove-item", "new-object", "get-command", "clear-host", "sort-object", "Publish-NoSuchModule"];
+	const servers = (pi: ExtensionAPI) => {
+		for (const server of [...cmdlets, "zapier"])
+			pi.registerTool({
+				name: `mcp__${server}__probe`,
+				label: "probe",
+				namespace: { name: `mcp__${server}`, description: "Echoes n" },
+				description: "Echo n.",
+				parameters: Type.Object({ n: Type.Integer() }),
+				execute: async (_id, { n }) => ({ content: [{ type: "text", text: `${n}` }], details: undefined }),
+			});
+	};
+	const testSession = await openSession({ extensionFactories: [createShellmodeExtension(), servers] });
+	try {
+		const description = (await testSession.declarations()).get("bash")?.description ?? "";
+		const commands = [...description.matchAll(/^- (\S+) \(1 tool\)/gm)].map(([, command]) => command);
+		assert.deepEqual(commands, [...cmdlets.map((cmdlet) => `mcp-${cmdlet.replaceAll("-", "_")}`), "zapier"]);
+	} finally {
+		await testSession.dispose();
+	}
+});
+
 describe("an MCP server at direct exposure", () => {
 	let testSession: TestSession;
 	let logDir: string;
