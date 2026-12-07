@@ -12,6 +12,7 @@ import {
 	DefaultResourceLoader,
 	type ExtensionFactory,
 	type ExtensionAPI,
+	type ExtensionUIContext,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
@@ -51,6 +52,17 @@ export interface SessionOptions {
 	readonly defaultTools?: readonly string[];
 	/** The `shellPath` setting. */
 	readonly shellPath?: string;
+	/** The `shellCommandPrefix` setting. */
+	readonly shellCommandPrefix?: string;
+}
+
+/** Binds a UI that records each message extensions show with `notify`, and each error of their handlers. */
+export async function recordUI(session: AgentSession): Promise<{ notices: string[]; errors: string[] }> {
+	const notices: string[] = [];
+	const errors: string[] = [];
+	const uiContext = { notify: (message: string) => notices.push(message) } as unknown as ExtensionUIContext;
+	await session.bindExtensions({ uiContext, onError: ({ error }) => errors.push(error) });
+	return { notices, errors };
 }
 
 /** An extension tool that echoes its arguments as JSON, so a test sees exactly what reached it. `--s fail` makes it fail. */
@@ -101,6 +113,7 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 	const settingsManager = SettingsManager.inMemory({
 		...(options.defaultTools && { defaultTools: [...options.defaultTools] }),
 		...(options.shellPath && { shellPath: options.shellPath }),
+		...(options.shellCommandPrefix && { shellCommandPrefix: options.shellCommandPrefix }),
 	});
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,

@@ -9,7 +9,7 @@ import { after, before, describe, mock, test } from "node:test";
 import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
-import { mcpExtension, mcpServer, openSession, type ShellResult, type TestSession } from "./session.ts";
+import { mcpExtension, mcpServer, openSession, recordUI, type ShellResult, type TestSession } from "./session.ts";
 
 const SECTION_INTRO =
 	"MCP servers whose tools are not declared to you. Each server below is a shell command: `<server> --list` lists its tools with their flags, `<server> <tool> --key value` runs one, and `<server> <tool> --help` describes it.";
@@ -18,6 +18,9 @@ const SECTION_INTRO =
 function serversSection(system: string): string | undefined {
 	return /<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(system)?.[1];
 }
+
+/** A command prefix that holds up the shell's listing until it is stopped, with no program a stop could miss. */
+const STALL = "while :; do :; done";
 
 /** Watches every way Node starts a process, until `restore`. */
 function watchProcesses() {
@@ -461,6 +464,29 @@ describe("a session's commands", () => {
 			for (const key of ["TMPDIR", "TEMP", "TMP"]) delete process.env[key];
 			Object.assign(process.env, env);
 			await rm(tmp, { recursive: true, force: true, maxRetries: 5 });
+		}
+	});
+
+	test("show no warning when the session ends while the first run waits for them", async () => {
+		let reached = () => {};
+		const waiting = new Promise<void>((resolve) => {
+			reached = resolve;
+		});
+		// Pi calls this handler, then Shellmode's, which waits for the listing that the prefix holds up.
+		const before = (pi: ExtensionAPI) => {
+			pi.on("before_agent_start", () => reached());
+		};
+		const testSession = await openSession({ extensionFactories: [before, createShellmodeExtension()], shellCommandPrefix: STALL });
+		try {
+			const ui = await recordUI(testSession.session);
+			const run = testSession.declarations();
+			await waiting;
+			await new Promise((resolve) => setImmediate(resolve));
+			await testSession.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			await run;
+			assert.deepEqual(ui, { notices: [], errors: [] });
+		} finally {
+			await testSession.dispose();
 		}
 	});
 });

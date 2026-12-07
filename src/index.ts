@@ -126,6 +126,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 			const current = startSession();
 			if (current.listed) return;
 			current.listed = await current.inventory;
+			// The session ended or was replaced while it waited, and `ctx` with it.
+			if (session !== current) return;
 			const { failures } = current.listed;
 			if (failures.length > 0) ctx.ui.notify(`Shellmode could not list every shell's commands (${failures.join("; ")}), so server commands avoid only their builtins and keywords.`, "warning");
 		});
