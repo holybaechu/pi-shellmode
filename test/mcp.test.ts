@@ -111,14 +111,8 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			const help = await testSession.bash("shellmode demo upper --help");
 			assert.equal(
 				help.output,
-				"Upper-case text\n\nUsage: shellmode demo [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `shellmode demo upper - <<'EOF'`\n",
+				"Upper-case text\n\nUsage: shellmode demo [--json] upper [flags]\nFlags:\n  --text <string> (required)\n",
 			);
-		});
-
-		test("shellmode <server> <tool> - reads every argument as JSON on stdin", async () => {
-			const { output, isError } = await testSession.bash(`shellmode demo upper - <<'EOF'\n{"text": "a \\"quoted\\" word"}\nEOF`);
-			assert.equal(isError, false, output);
-			assert.equal(output, 'A "QUOTED" WORD\n');
 		});
 
 		test("shellmode --list lists the server's group, and Pi's full tool name is no group", async () => {
@@ -155,12 +149,12 @@ describe("one codemode MCP server named zapier, with bash alone", () => {
 			["shellmode zapier --list", "echo [--text <str>]: Echo text back\nupper --text <str>: Upper-case text\n"],
 			[
 				"shellmode zapier echo --help",
-				"Echo text back\n\nUsage: shellmode zapier [--json] echo [flags]\nFlags:\n  --text <string>  Text to echo\nOr pass every argument as one JSON object on stdin: `shellmode zapier echo - <<'EOF'`\n",
+				"Echo text back\n\nUsage: shellmode zapier [--json] echo [flags]\nFlags:\n  --text <string>  Text to echo\n",
 			],
 			["shellmode zapier echo --text cash", "echo: cash\n"],
 			[
 				"shellmode zapier upper --help",
-				"Upper-case text\n\nUsage: shellmode zapier [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `shellmode zapier upper - <<'EOF'`\n",
+				"Upper-case text\n\nUsage: shellmode zapier [--json] upper [flags]\nFlags:\n  --text <string> (required)\n",
 			],
 			["shellmode zapier upper --text hi", "HI\n"],
 			["shellmode --list", "zapier: 2 tools. shellmode zapier --list lists them\n"],
@@ -422,7 +416,7 @@ describe("namespaces of extension tools", () => {
 		const help = await testSession.bash("shellmode _internal probe --help");
 		assert.equal(
 			help.output,
-			"Echo n.\n- Pass n as a whole number.\n\nUsage: shellmode _internal [--json] probe [flags]\nFlags:\n  --n <integer> (required)\nOr pass every argument as one JSON object on stdin: `shellmode _internal probe - <<'EOF'`\n",
+			"Echo n.\n- Pass n as a whole number.\n\nUsage: shellmode _internal [--json] probe [flags]\nFlags:\n  --n <integer> (required)\n",
 		);
 	});
 

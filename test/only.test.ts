@@ -42,7 +42,6 @@ describe("Pi's default tools, and no extension tools", () => {
 		const edits = JSON.stringify([{ oldText: "alpha", newText: "omega" }]);
 		const calls: [string, string][] = [
 			["edit", `--path notes.txt --edits '${edits}'`],
-			["edit", `- <<'EOF'\n${JSON.stringify({ path: "notes.txt", edits: JSON.parse(edits) })}\nEOF`],
 			["write", "--path notes.txt --content omega"],
 			["write", "notes.txt <<'EOF'\nomega\nEOF"],
 		];

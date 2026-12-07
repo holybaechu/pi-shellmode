@@ -129,10 +129,10 @@ for (const edition of EDITIONS) {
 			const description = (await testSession.declarations()).get("powershell")?.description ?? "";
 			assert.match(description, /^Execute a PowerShell command/);
 			assert.match(description, /\n\nIn this shell, `shellmode` runs Pi tools/);
-			assert.match(description, /`\$LASTEXITCODE` holds the exit code/);
+			assert.match(description, /`shellmode` works only while this powershell call runs\./);
 			assert.ok(description.includes(`- Run independent calls in parallel with ${edition.parallel.cmdlet}.\n`), description);
 			assert.match(description, /\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
-			assert.doesNotMatch(description, /<<'EOF'|this bash call|xargs/);
+			assert.doesNotMatch(description, /this bash call|`&` and `wait`/);
 		});
 
 		test(`the powershell description is exactly test/fixtures/${edition.executable}.description.txt`, async () => {
@@ -206,17 +206,10 @@ for (const edition of EDITIONS) {
 			assert.equal((await waitForFile(join(cwd, "late.log"), 20_000)).trim(), "late=3");
 		});
 
-		test("a here-string piped to shellmode tools <tool> - reaches the tool as JSON, with non-ASCII text and quotes intact", async () => {
-			const s = String.raw`é 한글 日本 re = /\d+\\/ $HOME "q" 'single'`;
-			const { output, isError } = await powershell(["@'", JSON.stringify({ n: 1, s }, null, 2), "'@ | shellmode tools probe -"].join("\n"));
-			assert.equal(isError, false, output);
-			assert.deepEqual(JSON.parse(output), { n: 1, s });
-		});
-
 		test("Pi's PowerShell command line carries a 20,000-character command intact", async () => {
 			const unit = String.raw`C:\a\\b "dq" 'sq' é 한글 `;
 			const text = unit.repeat(Math.ceil(20_000 / unit.length)).slice(0, 20_000);
-			const command = ["@'", JSON.stringify({ n: 1, s: text }), "'@ | shellmode tools probe - > $null"].join("\n");
+			const command = `shellmode tools probe --n 1 --s '${text.replaceAll("'", "''")}' > $null`;
 			assert.ok(command.length > 20_000);
 			const before = toolCalls.length;
 			const { output, isError } = await powershell(command);
@@ -286,12 +279,12 @@ for (const edition of EDITIONS) {
 			await restore();
 		});
 
-		test("runs the server's tools with flags and with a here-string on stdin, and lists them", async () => {
+		test("runs the server's tools with flags, non-ASCII text among them, and lists them", async () => {
 			assert.equal(first.isError, false, first.output);
 			assert.equal(first.output.trim(), "HI");
-			const piped = await testSession.run("powershell", ["@'", JSON.stringify({ text: "é 한글 \\ 'q'" }), "'@ | shellmode demo upper -"].join("\n"));
-			assert.equal(piped.isError, false, piped.output);
-			assert.equal(piped.output.trim(), "É 한글 \\ 'Q'");
+			const quoted = await testSession.run("powershell", "shellmode demo upper --text 'é 한글 \\ ''q'''");
+			assert.equal(quoted.isError, false, quoted.output);
+			assert.equal(quoted.output.trim(), "É 한글 \\ 'Q'");
 			const list = await testSession.run("powershell", 'shellmode demo --list; shellmode demo nosuch 2> $null; "usage=$LASTEXITCODE"');
 			assert.deepEqual(list.output.trim().split(/\r?\n/), ["echo [--text <str>]: Echo text back", "upper --text <str>: Upper-case text", "usage=2"]);
 		});
@@ -343,7 +336,7 @@ describe("bash and powershell both selected", { skip: !WINDOWS && "the powershel
 		const bash = declared.get("bash")?.description ?? "";
 		const powershell = declared.get("powershell")?.description ?? "";
 		assert.match(bash, /\n\nIn this shell, .*\n[^]*^- Run independent calls in parallel with `&` and `wait`/m);
-		assert.match(powershell, /\n\nIn this shell, .*\n[^]*^- A here-string piped to `shellmode <group> <tool> -`/m);
+		assert.match(powershell, /\n\nIn this shell, .*pipelines, loops, and other commands\.\n[^]*this powershell call runs/);
 		for (const shell of ["bash", "powershell"] as const) {
 			const { output, isError } = await testSession.run(shell, "shellmode tools probe --n 1");
 			assert.equal(isError, false, `${shell}: ${output}`);

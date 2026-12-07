@@ -6,7 +6,6 @@ Every tool is in a group, so every call has one form:
 
 ```
 shellmode <group> <tool> --key value     flags from the tool's schema
-shellmode <group> <tool> - <<'EOF'       every argument as one JSON object on stdin
 shellmode --json <group> <tool> ...      the tool's structured output, as JSON
 shellmode <group> <tool> --help          the tool's flags
 shellmode <group> --list                 the group's tools, with their flags
@@ -36,7 +35,7 @@ shellmode zapier --list
 
 A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. A flag whose schema is one of these types or null, such as `{"anyOf": [{"type": "string"}, {"type": "null"}]}`, takes that type, so `--title cash` needs no JSON quotes. Objects, arrays and unions of several types take JSON.
 
-Where a flag's schema accepts null, the value `null` sends null. To send the string `null` to such a flag, use `-`. A required flag can be left out when its schema declares a `default`, and the tool gets a copy of it, or else when its schema accepts null, and the tool gets null. `--help` shows each flag's default. `-` cannot be mixed with flags.
+Where a flag's schema accepts null, the value `null` sends null, so such a string flag cannot take the string `null`. A required flag can be left out when its schema declares a `default`, and the tool gets a copy of it, or else when its schema accepts null, and the tool gets null. `--help` shows each flag's default.
 
 ## Output
 
@@ -59,11 +58,10 @@ Shellmode adds a section to each shell's description. With one extension tool, `
 
 ```text
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
-- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.
-- `shellmode <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.
-- `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.
-- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `shellmode` only works while this bash call runs, so background jobs that outlive the call get 3.
-- Run independent calls in parallel with `&` and `wait`, or `xargs -P`.
+- `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` flags take JSON.
+- `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.
+- Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.
+- Run independent calls in parallel with `&` and `wait`.
 Groups:
 - tools (1 tool):
   - get_issue --number <int> [--comments]: Get an issue from the tracker.

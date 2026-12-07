@@ -81,12 +81,6 @@ test("shellmode output pipes into ordinary commands", async () => {
 	assert.equal(output, 'piped: {"n":1,"s":"hello"}\n');
 });
 
-test("shellmode tools <tool> - reads multiline JSON arguments from a heredoc", async () => {
-	const { output, isError } = await bash(["shellmode tools probe - <<'EOF'", JSON.stringify({ n: 1, s: "one\ntwo\n" }, null, 2), "EOF"].join("\n"));
-	assert.equal(isError, false, output);
-	assert.deepEqual(JSON.parse(output), { n: 1, s: "one\ntwo\n" });
-});
-
 test("after cd, shellmode still reaches the bridge, and a relative path reaches the tool as typed", async () => {
 	const { output, isError } = await bash("mkdir -p sub && cd sub && shellmode tools probe --n 1 --s ../cfg.txt");
 	assert.equal(isError, false, output);
@@ -101,7 +95,7 @@ test("shellmode still runs after a command removed the shell's directory", { ski
 });
 
 test("arguments reach the tool exactly as typed", async () => {
-	const { output, isError } = await bash('shellmode tools probe --n 1 --s "// header" && shellmode tools probe --n 2 --s /usr/bin && shellmode tools probe --n 3 --s - </dev/null');
+	const { output, isError } = await bash('shellmode tools probe --n 1 --s "// header" && shellmode tools probe --n 2 --s /usr/bin && shellmode tools probe --n 3 --s -');
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line)), [
 		{ n: 1, s: "// header" },
@@ -112,9 +106,8 @@ test("arguments reach the tool exactly as typed", async () => {
 
 test("backslashes and long commands reach bash intact", async () => {
 	const source = String.raw`const re = '\\d+\\.' + "\\\\"`;
-	const json = JSON.stringify({ n: 1, s: String.raw`a\\b` });
 	const { output, isError } = await bash(
-		[`cat > bs.js <<'EOF'`, source, "EOF", "shellmode tools probe - <<'EOF'", json, "EOF", `echo ${"x".repeat(9000)} END`].join("\n"),
+		[`cat > bs.js <<'EOF'`, source, "EOF", String.raw`shellmode tools probe --n 1 --s 'a\\b'`, `echo ${"x".repeat(9000)} END`].join("\n"),
 	);
 	assert.equal(isError, false, output);
 	assert.equal(await readFile(join(cwd, "bs.js"), "utf8"), `${source}\n`);
@@ -122,9 +115,9 @@ test("backslashes and long commands reach bash intact", async () => {
 	assert.match(output, /x END\s*$/);
 });
 
-test("xargs -P runs nested calls in parallel under the bash call", async () => {
+test("& and wait run nested calls in parallel under the bash call", async () => {
 	const before = toolCalls.length;
-	const { id, output, isError } = await bash("printf 'x\\ny\\nz\\n' | xargs -P3 -I{} shellmode tools probe --n 1 --s {}");
+	const { id, output, isError } = await bash("for s in x y z; do shellmode tools probe --n 1 --s $s & done; wait");
 	assert.equal(isError, false, output);
 	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
 	const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
@@ -146,6 +139,7 @@ test("usage errors and excluded tools exit 2", async () => {
 	const cases: [string, RegExp][] = [
 		["shellmode tools probe --nope x", /unknown flag --nope/],
 		["shellmode tools probe notes.txt", /unexpected argument "notes\.txt"/],
+		["shellmode tools probe -", /unexpected argument "-"/],
 		["shellmode tools bash --command ls", /^unknown tool "bash" of shellmode tools\nTools: probe$/m],
 		["shellmode probe --n 1", /^unknown group "probe"\nGroups: tools$/m],
 		["shellmode zappier --list", /^unknown group "zappier"\nGroups: tools$/m],

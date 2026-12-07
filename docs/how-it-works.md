@@ -11,7 +11,7 @@ sequenceDiagram
     O->>O: open a bridge with a random token
     O->>S: run the command, with the shims first on PATH
     S->>T: shellmode fetch fetch --url https://deno.com
-    T->>O: token, command, argv and stdin, over the bridge
+    T->>O: token, command and argv, over the bridge
     O->>P: ctx.executeTool("mcp__fetch__fetch", { url: "https://deno.com" })
     P-->>O: the result, after hooks and permission checks
     O-->>T: exit code, stdout and stderr
@@ -58,7 +58,7 @@ The exit code, the structured output and the images do not change. The `outputCa
 |---|---|
 | `src/index.ts` | The extension: the shell overrides and their descriptions |
 | `src/command.ts` | Parsing `shellmode`'s arguments, group names, `--help`, `--list` and the description section |
-| `src/shims.ts` | The sh and PowerShell shims. The PowerShell one passes arguments through a temp file, so Windows PowerShell 5.1 cannot drop quotes or change the encoding. |
+| `src/shims.ts` | The sh and PowerShell shims. The PowerShell one passes arguments through a temp file, so Windows PowerShell 5.1 cannot drop quotes. |
 | `src/bridge.ts` | The pipe or socket server of one shell call |
 | `src/transport.ts` | How each shell gets its command ([Windows](windows.md)) |
 | `src/images.ts` | The images a shell call attaches |
