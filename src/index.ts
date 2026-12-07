@@ -32,6 +32,7 @@ import {
 	type ToolGroup,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
+import { attachments } from "./images.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
 import { writeShims } from "./shims.ts";
@@ -182,18 +183,26 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					const dir = (shimDir ??= writeShims(command));
+					const images = attachments();
 					const bridge = await openBridge(({ argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
 						// The model sees no hidden tool declared, so its guidelines show in `pi <group> --list` and `pi <group> <tool> --help`.
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
-						return runCommand(parseCommand(argv, stdin, scope), call, syntaxOf(shell));
+						return runCommand(parseCommand(argv, stdin, scope), call, syntaxOf(shell), images.attach);
 					});
 					try {
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
 						const run = () => execute(toolCallId, params, signal, onUpdate, ctx);
-						return await (cap ? capOutput(run, cap, shell) : run());
+						const result = await (cap ? capOutput(run, cap, shell) : run());
+						return { ...result, content: [...result.content, ...images.close()] };
+					} catch (error) {
+						// A shell that exits with an error still returns the images it attached, after its text, as Pi
+						// returns a thrown error's message.
+						const attached = images.close();
+						if (attached.length === 0 || !(error instanceof Error)) throw error;
+						return { content: [{ type: "text", text: error.message }, ...attached], details: undefined, isError: true };
 					} finally {
 						await bridge.close();
 					}

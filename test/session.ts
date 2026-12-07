@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type JsonObject, type Message, type Tool, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
+import { type JsonObject, type Message, type Tool, type ToolResultMessage, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	createAgentSession,
@@ -28,6 +28,8 @@ export interface ShellResult {
 	readonly declared: ReadonlyMap<string, Tool>;
 	/** The text of the request's system messages, as the provider received them. */
 	readonly system: string;
+	/** The result's content as the next request carried it to the provider. */
+	readonly sent: ToolResultMessage["content"];
 }
 
 export interface TestSession {
@@ -143,19 +145,24 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 		const id = `${name}-${++calls}`;
 		let declared: ReadonlyMap<string, Tool> = new Map();
 		let system = "";
+		let sent: ToolResultMessage["content"] = [];
 		faux.setResponses([
 			(context) => {
 				declared = declaredTools(context.messages);
 				system = context.messages.flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : [])).join("\n\n");
 				return fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
 			},
-			fauxAssistantMessage("done"),
+			(context) => {
+				const result = context.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
+				sent = result?.role === "toolResult" ? result.content : [];
+				return fauxAssistantMessage("done");
+			},
 		]);
 		await session.prompt(`run ${id}`);
 		const result = session.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
 		assert.ok(result && result.role === "toolResult", `no tool result for ${id}`);
 		const output = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-		return { id, output, isError: result.isError, declared, system };
+		return { id, output, isError: result.isError, declared, system, sent };
 	};
 	const run = (shell: Shell, command: string) => call(shell, { command });
 	return {

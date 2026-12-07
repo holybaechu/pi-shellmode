@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+	type AttachImage,
 	BASH_SYNTAX,
 	type CallOutcome,
 	type CallTool,
@@ -60,6 +61,7 @@ const toolScope = splitTools("pi", tools, () => undefined, new Map());
 /** The tools of the `tools` group. */
 const toolsOf = (scope: CommandScope): readonly CommandTool[] => scope.groups.find(({ name }) => name === "tools")?.tools ?? [];
 const only = (...scoped: ToolSpec[]): CommandScope => ({ command: "pi", groups: [{ name: "tools", tools: scoped }] });
+const noImages: AttachImage = () => "";
 
 /** Parses `pi tools <argv>`. */
 function parse(argv: string[], stdin?: string): ParsedCommand {
@@ -226,12 +228,12 @@ describe("a required parameter whose schema accepts null", () => {
 	});
 
 	test("shows as optional in --list and --help", async () => {
-		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX);
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX, noImages);
 		assert.equal(
 			list.stdout,
 			"find --title <str> --either <json> [--typed <json>] [--anyOf <json>] [--oneOf <json>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
 		);
-		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX);
+		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX, noImages);
 		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>( \(required\))?/gm), [
 			"  --typed <value as JSON>",
 			"  --anyOf <value as JSON>",
@@ -283,14 +285,19 @@ describe("readsStdin", () => {
 });
 
 describe("runCommand", () => {
-	const runInBash = (command: ParsedCommand, callTool: CallTool) => runCommand(command, callTool, BASH_SYNTAX);
+	const runInBash = (command: ParsedCommand, callTool: CallTool) => runCommand(command, callTool, BASH_SYNTAX, noImages);
 	const outcome = (result: CallOutcome["result"], isError = false): CallOutcome => ({ isError, result });
 
-	test("prints text content to stdout, images as placeholders", async () => {
-		const reply = await runInBash(parse(["upload", "--path", "a", "--content", "b"]), async () =>
-			outcome({ content: [{ type: "text", text: "wrote a" }, { type: "image", mimeType: "image/png" }] }),
-		);
-		assert.deepEqual(reply, { exitCode: 0, stdout: "wrote a\n[image omitted: image/png]\n", stderr: "" });
+	test("prints text content to stdout, and in place of each image the line attaching it", async () => {
+		const attached: unknown[] = [];
+		const attach: AttachImage = (image) => {
+			attached.push(image);
+			return `[image ${attached.length} attached: ${image.mimeType}]`;
+		};
+		const image = { type: "image", data: "aGk=", mimeType: "image/png" } as const;
+		const reply = await runCommand(parse(["upload", "--path", "a", "--content", "b"]), async () => outcome({ content: [{ type: "text", text: "wrote a" }, image] }), BASH_SYNTAX, attach);
+		assert.deepEqual(reply, { exitCode: 0, stdout: "wrote a\n[image 1 attached: image/png]\n", stderr: "" });
+		assert.deepEqual(attached, [image]);
 	});
 
 	test("--json prints structuredContent when present, text otherwise", async () => {
@@ -573,6 +580,7 @@ describe("a namespace's group", () => {
 				return { isError: false, result: { content: [{ type: "text", text: "done" }], structuredContent: { ok: true } } };
 			},
 			BASH_SYNTAX,
+			noImages,
 		);
 
 	test("runs its tools by their leaf names, with flags, with --json on either side of it, and from stdin", async () => {
@@ -694,7 +702,7 @@ describe("describeShell with PowerShell syntax", () => {
 	});
 
 	test("pi tools <tool> --help shows stdin as a here-string", async () => {
-		const reply = await runCommand(parseCommand(["tools", "upload", "--help"], undefined, only(upload)), async () => ({ isError: false, result: { content: [] } }), PWSH_SYNTAX);
+		const reply = await runCommand(parseCommand(["tools", "upload", "--help"], undefined, only(upload)), async () => ({ isError: false, result: { content: [] } }), PWSH_SYNTAX, noImages);
 		assert.match(reply.stdout, /\nOr pass every argument as one JSON object on stdin: a here-string piped to `pi tools upload -`\n$/);
 		assert.doesNotMatch(reply.stdout, /<<'EOF'/);
 	});

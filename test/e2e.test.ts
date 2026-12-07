@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
 import { openSession, probeTool, type ShellResult, type TestSession } from "./session.ts";
 
@@ -236,6 +237,62 @@ async function stubCommand(dir: string, name: string): Promise<void> {
 	await mkdir(join(dir, "stub"), { recursive: true });
 	await writeFile(join(dir, "stub", name),"#!/bin/sh\nprintf '%s|' \"$@\"\necho\ncat\nexit 7\n", { mode: 0o755 });
 }
+
+describe("images", () => {
+	// A 1x1 PNG.
+	const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+	let images: TestSession;
+
+	function snapTool(pi: ExtensionAPI) {
+		pi.registerTool({
+			name: "snap",
+			label: "snap",
+			description: "Take a picture.",
+			parameters: Type.Object({}),
+			execute: async () => ({ content: [{ type: "text", text: "a picture" }, { type: "image", data: PNG, mimeType: "image/png" }], details: undefined }),
+		});
+	}
+
+	/** The parts the next request carried for the call, image data left out. */
+	const parts = ({ sent }: ShellResult) => sent.map((part) => (part.type === "image" ? `image ${part.mimeType}` : "text"));
+
+	before(async () => {
+		images = await openSession({ extensionPaths: [EXTENSION], extensionFactories: [snapTool] });
+	});
+
+	after(async () => {
+		await images?.dispose();
+	});
+
+	test("a nested call's image reaches the model in the next request, after the shell call's text", async () => {
+		const result = await images.bash("pi tools snap");
+		assert.equal(result.isError, false, result.output);
+		assert.equal(result.output, "a picture\n[image 1 attached: image/png]\n");
+		assert.deepEqual(parts(result), ["text", "image image/png"]);
+	});
+
+	test("a shell call attaches 4 images, and the line of each one past them says it is left out", async () => {
+		const result = await images.bash("for i in 1 2 3 4 5; do pi tools snap | tail -1; done");
+		assert.equal(
+			result.output,
+			[1, 2, 3, 4].map((n) => `[image ${n} attached: image/png]\n`).join("") + "[image omitted: image/png; a shell call attaches at most 4 images and 20 MiB]\n",
+		);
+		assert.deepEqual(parts(result), ["text", ...Array(4).fill("image image/png")]);
+	});
+
+	test("a shell call that fails keeps its images", async () => {
+		const result = await images.bash("pi tools snap; exit 1");
+		assert.equal(result.isError, true);
+		assert.match(result.output, /\[image 1 attached: image\/png\][\s\S]*exited with code 1/);
+		assert.deepEqual(parts(result), ["text", "image image/png"]);
+	});
+
+	test("the output cap leaves the images alone", async () => {
+		const result = await images.bash("pi tools snap; seq 1 1000");
+		assert.match(result.output, /^a picture\n\[image 1 attached: image\/png\]\n[\s\S]*lines omitted/);
+		assert.deepEqual(parts(result), ["text", "image image/png"]);
+	});
+});
 
 describe("a command named epsilon", () => {
 	let epsilon: TestSession;

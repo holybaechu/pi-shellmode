@@ -58,12 +58,21 @@ export type ParsedCommand =
 export interface CallOutcome {
 	readonly isError: boolean;
 	readonly result: {
-		readonly content: ReadonlyArray<{ type: "text"; text: string } | { type: "image"; mimeType: string }>;
+		readonly content: ReadonlyArray<{ type: "text"; text: string } | Image>;
 		readonly structuredContent?: unknown;
 	};
 }
 
+export interface Image {
+	readonly type: "image";
+	readonly data: string;
+	readonly mimeType: string;
+}
+
 export type CallTool = (name: string, args: Record<string, unknown>) => Promise<CallOutcome>;
+
+/** Takes an image of a nested call's result for the shell call's own result, and returns the line printed in its place. */
+export type AttachImage = (image: Image) => string;
 
 /**
  * The words that Pi's CLI takes as subcommands, from Pi 1.7.0: `install`, `remove`, `uninstall`, `update` and `list`
@@ -397,10 +406,10 @@ function unknownGroup(name: string, { command, groups }: CommandScope): string {
 }
 
 /**
- * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool. Help
- * shows stdin in the shell's syntax.
+ * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool, and
+ * `attach` each image of its result. Help shows stdin in the shell's syntax.
  */
-export async function runCommand(command: ParsedCommand, callTool: CallTool, syntax: ShellSyntax): Promise<BridgeReply> {
+export async function runCommand(command: ParsedCommand, callTool: CallTool, syntax: ShellSyntax, attach: AttachImage): Promise<BridgeReply> {
 	switch (command.kind) {
 		case "usage":
 			return { exitCode: EXIT.usage, stdout: "", stderr: withNewline(command.message) };
@@ -414,7 +423,7 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, syn
 			const text =
 				command.json && structuredContent !== undefined
 					? JSON.stringify(structuredContent)
-					: content.map((part) => (part.type === "text" ? part.text : `[image omitted: ${part.mimeType}]`)).join("\n");
+					: content.map((part) => (part.type === "text" ? part.text : attach(part))).join("\n");
 			return outcome.isError
 				? { exitCode: EXIT.toolError, stdout: "", stderr: withNewline(text) }
 				: { exitCode: EXIT.ok, stdout: withNewline(text), stderr: "" };
