@@ -8,13 +8,21 @@ export interface ToolSpec {
 	readonly parameters: object;
 }
 
+/** A tool as a command runs it, under the name that follows the command. */
+export interface CommandTool extends ToolSpec {
+	/** Pi's name for the tool, when the command shows another. */
+	readonly piName?: string;
+	/** The tool's `promptGuidelines`, which `--help` shows. */
+	readonly guidelines?: readonly string[];
+}
+
 /** A command on the shell's PATH for one tool namespace, such as an MCP server: `zapier <leaf> ...` runs `mcp__zapier__<leaf>`. */
 export interface NamespaceCommand {
 	/** What the model types: the namespace's first alias, or a name that does not shadow a command the shell has. */
 	readonly command: string;
 	/** Pi's name for the namespace, such as `mcp__zapier`. */
 	readonly namespace: string;
-	/** `leaf` is the tool's name without the namespace's prefix. */
+	/** `leaf` is the tool's name without the namespace's prefix, or its full name when another tool's leaf is the same. */
 	readonly tools: readonly { readonly leaf: string; readonly tool: ToolSpec }[];
 }
 
@@ -27,15 +35,15 @@ export interface NamespaceName {
 /** What one command runs: its tools, under the names that follow the command. */
 export interface CommandScope {
 	readonly command: string;
-	readonly tools: readonly ToolSpec[];
+	readonly tools: readonly CommandTool[];
 	/** The namespace commands that `--list` names after the tools. Only `tool` has them. */
 	readonly commands: readonly NamespaceCommand[];
 }
 
 export type ParsedCommand =
 	| { kind: "list" }
-	| { kind: "help"; tool?: ToolSpec }
-	| { kind: "call"; tool: ToolSpec; args: Record<string, unknown>; json: boolean }
+	| { kind: "help"; tool?: CommandTool }
+	| { kind: "call"; tool: CommandTool; args: Record<string, unknown>; json: boolean }
 	| { kind: "usage"; message: string };
 
 /** The part of a nested call's outcome that `tool` prints. `ctx.executeTool()` results satisfy it. */
@@ -66,18 +74,35 @@ export function splitTools(
 	commands: ReadonlyMap<string, string>,
 ): CommandScope {
 	const own: ToolSpec[] = [];
-	const namespaced = new Map([...commands].map(([namespace, command]) => [namespace, { command, namespace, tools: [] as NamespaceCommand["tools"][number][] }]));
+	const namespaced = new Map([...commands].map(([namespace, command]) => [namespace, { command, namespace, tools: [] as ToolSpec[] }]));
 	for (const tool of shellmodeTools(tools)) {
 		const namespace = namespaceOf(tool.name);
 		if (namespace === undefined) own.push(tool);
-		else namespaced.get(namespace)?.tools.push({ leaf: leafName(tool.name, namespace), tool });
+		else namespaced.get(namespace)?.tools.push(tool);
 	}
-	return { command: "tool", tools: own, commands: [...namespaced.values()] };
+	return {
+		command: "tool",
+		tools: own,
+		commands: [...namespaced.values()].map(({ command, namespace, tools }) => ({ command, namespace, tools: leaves(tools, namespace) })),
+	};
 }
 
-/** A namespace command's scope: its tools under their leaf names. */
-export function namespaceScope({ command, tools }: NamespaceCommand): CommandScope {
-	return { command, tools: tools.map(({ leaf, tool }) => ({ ...tool, name: leaf })), commands: [] };
+/**
+ * A namespace command's scope: its tools under their leaf names. `guidelinesOf` gives a tool's `promptGuidelines` by Pi's
+ * name, for `--help`.
+ */
+export function namespaceScope({ command, tools }: NamespaceCommand, guidelinesOf: (name: string) => readonly string[] = () => []): CommandScope {
+	return { command, tools: tools.map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name) })), commands: [] };
+}
+
+/** Each tool of `namespace` under its leaf name. Tools whose leaves are the same keep their full names, so no name runs two tools. */
+function leaves(tools: readonly ToolSpec[], namespace: string): NamespaceCommand["tools"] {
+	const named = tools.map((tool) => ({ leaf: leafName(tool.name, namespace), tool }));
+	for (;;) {
+		const shared = new Set(named.map(({ leaf }) => leaf).filter((leaf, index, all) => all.indexOf(leaf) !== index));
+		if (shared.size === 0) return named;
+		for (const entry of named) if (shared.has(entry.leaf)) entry.leaf = entry.tool.name;
+	}
 }
 
 /** `mcp__zapier__find` in `mcp__zapier` is `find`. Tool names spell the namespace with `_` for other characters, as Pi's MCP names do. */
@@ -276,8 +301,8 @@ export function parseCommand(argv: readonly string[], stdin: string | undefined,
 }
 
 /**
- * Runs a parsed command of `scope` and turns it into the reply the dispatcher prints. `callTool` gets the tool's name in
- * the scope. Help shows stdin in the shell's syntax.
+ * Runs a parsed command of `scope` and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the
+ * tool. Help shows stdin in the shell's syntax.
  */
 export async function runCommand(command: ParsedCommand, scope: CommandScope, callTool: CallTool, syntax: ShellSyntax): Promise<BridgeReply> {
 	switch (command.kind) {
@@ -288,7 +313,7 @@ export async function runCommand(command: ParsedCommand, scope: CommandScope, ca
 		case "help":
 			return { exitCode: EXIT.ok, stdout: withNewline(command.tool ? formatHelp(command.tool, syntax, scope.command) : usageOf(scope.command)), stderr: "" };
 		case "call": {
-			const outcome = await callTool(command.tool.name, command.args);
+			const outcome = await callTool(command.tool.piName ?? command.tool.name, command.args);
 			const { content, structuredContent } = outcome.result;
 			const text =
 				command.json && structuredContent !== undefined
@@ -405,7 +430,7 @@ function formatList({ tools, commands }: CommandScope): string {
 	].join("\n");
 }
 
-function formatHelp(tool: ToolSpec, syntax: ShellSyntax, command: string): string {
+function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
 	const schema = tool.parameters as ObjectSchema;
 	const required = new Set(schema.required ?? []);
 	const flags = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
@@ -419,6 +444,7 @@ function formatHelp(tool: ToolSpec, syntax: ShellSyntax, command: string): strin
 	});
 	return [
 		tool.description.trim(),
+		...(tool.guidelines ?? []).flatMap((guideline) => (guideline.trim() ? [`- ${guideline.trim()}`] : [])),
 		"",
 		`Usage: ${command} [--json] ${tool.name}${flags.length > 0 ? " [flags]" : ""}`,
 		...(flags.length > 0 ? ["Flags:", ...flags] : []),

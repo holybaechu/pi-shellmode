@@ -191,13 +191,13 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const { commands, dir } = registry;
 					const bridge = await openBridge(({ command, argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
-						const namespaces = new Map(pi.getAllTools().flatMap(({ name, namespace }) => (namespace ? [[name, namespace.name]] : [])));
-						const tool = splitTools(ctx.tools, (name) => namespaces.get(name), commands);
+						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
+						const tool = splitTools(ctx.tools, (name) => infos.get(name)?.namespace?.name, commands);
 						const namespaced = tool.commands.find((candidate) => foldCase(candidate.command) === foldCase(command));
-						const scope = foldCase(command) === "tool" ? tool : namespaced && namespaceScope(namespaced);
+						// The model sees no namespace's tool declared, so its guidelines show in `<command> <tool> --help`.
+						const scope = foldCase(command) === "tool" ? tool : namespaced && namespaceScope(namespaced, (name) => infos.get(name)?.promptGuidelines ?? []);
 						if (!scope) return Promise.resolve({ exitCode: EXIT.usage, stdout: "", stderr: `${command}: not a command of this shell call\n` });
-						const piNames = new Map(namespaced?.tools.map(({ leaf, tool }) => [leaf, tool.name]));
-						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(piNames.get(name) ?? name, args, { signal: nestedSignal });
+						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
 						return runCommand(parseCommand(argv, stdin, scope), scope, call, syntaxOf(shell));
 					});
 					try {
