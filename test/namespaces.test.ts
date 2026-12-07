@@ -19,7 +19,6 @@ function registryWith(programs: readonly string[], ...answers: (readonly string[
 	const registry = createNamespaceRegistry(SHIMS);
 	registries.push(registry);
 	return {
-		registry,
 		/** Settles each group of namespaces in turn, and returns the commands. */
 		async settle(...groups: NamespaceName[][]) {
 			for (const namespaces of groups) await registry.settle(namespaces, existing);

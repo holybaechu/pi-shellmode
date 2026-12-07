@@ -58,6 +58,7 @@ export function createNamespaceRegistry(shims: readonly string[]): NamespaceRegi
 			const asked = new Map([...unnamed].map(([namespace, names]) => [namespace, take(names, free, 3)]));
 			const existing = yield [...asked.values()].flat();
 			if (!existing) return named;
+			// `settleNow` may have named some of them while the shells answered `settle`.
 			for (const [namespace, names] of asked) {
 				const command = names.find((name) => free(name) && !existing.includes(name));
 				if (command && !commands.has(namespace)) {
