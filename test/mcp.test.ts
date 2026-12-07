@@ -202,9 +202,9 @@ describe("MCP servers named like commands the shell has", () => {
 	});
 });
 
-test("MCP servers named like PowerShell's cmdlets, of any module, never take that name while PowerShell is available", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
-	// Cmdlets PowerShell loads ahead of PATH, ones bin/tool.ps1 calls, one with an unapproved verb, and one of no module here.
-	const cmdlets = ["get-item", "Select-String", "convertto-json", "join-path", "remove-item", "new-object", "get-command", "clear-host", "sort-object", "Publish-NoSuchModule"];
+test("MCP servers named like PowerShell's cmdlets never take that name while PowerShell is available", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
+	// Cmdlets PowerShell loads ahead of PATH, ones bin/tool.ps1 calls, and one with an unapproved verb.
+	const cmdlets = ["get-item", "Select-String", "convertto-json", "join-path", "remove-item", "new-object", "get-command", "clear-host", "sort-object"];
 	const servers = (pi: ExtensionAPI) => {
 		for (const server of [...cmdlets, "zapier"])
 			pi.registerTool({

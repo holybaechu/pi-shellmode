@@ -17,7 +17,7 @@ import {
 	getShellConfig,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import POWERSHELL from "./powershell-commands.json" with { type: "json" };
+import POWERSHELL_COMMANDS from "./powershell-commands.json" with { type: "json" };
 
 export type ShellExecute = ReturnType<typeof createBashToolDefinition>["execute"];
 
@@ -76,8 +76,6 @@ export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn
 /** Which names a shell already runs as commands: `fixed` whatever it lists, and the rest as names or paths. */
 export interface ShellCommands {
 	readonly fixed: readonly string[];
-	/** Each `<verb>-<anything>` is a command, whatever the case, as PowerShell's cmdlets are. */
-	readonly verbs?: readonly string[];
 	/** Rejects when the shell cannot tell. */
 	list(pi: ExtensionAPI, signal: AbortSignal): Promise<readonly string[]>;
 }
@@ -124,12 +122,11 @@ export const bashCommands: ShellCommands = {
 };
 
 /**
- * Pi starts PowerShell without a profile, so its commands and approved verbs are those of its edition
+ * Pi starts PowerShell without a profile, so its aliases, functions, cmdlets and keywords are those of its edition
  * (scripts/powershell-commands.mjs). The programs and scripts on PATH are read here, so it starts no PowerShell.
  */
 export const powershellCommands: ShellCommands = {
-	fixed: POWERSHELL.commands,
-	verbs: POWERSHELL.verbs,
+	fixed: POWERSHELL_COMMANDS,
 	async list() {
 		const env = shellEnv();
 		const dirs = (env[pathKey(env)] ?? "").split(delimiter).filter(Boolean);
@@ -141,7 +138,6 @@ export const powershellCommands: ShellCommands = {
 /** Lists each of `shells`' commands at once. A shell that fails, or has not answered when `signal` aborts, has its fixed names alone. */
 export async function takeInventory(pi: ExtensionAPI, shells: Readonly<Record<string, ShellCommands>>, signal: AbortSignal): Promise<CommandInventory> {
 	const names = new Set<string>();
-	const verbs = new Set(Object.values(shells).flatMap((commands) => commands.verbs ?? []).map((verb) => verb.toLowerCase()));
 	const failures: string[] = [];
 	const add = (entries: readonly string[]) => {
 		for (const entry of entries) for (const name of commandNames(entry)) names.add(foldCase(name));
@@ -158,7 +154,7 @@ export async function takeInventory(pi: ExtensionAPI, shells: Readonly<Record<st
 			}
 		}),
 	);
-	return { has: (name) => names.has(foldCase(name)) || (name.includes("-") && verbs.has(name.slice(0, name.indexOf("-")).toLowerCase())), failures };
+	return { has: (name) => names.has(foldCase(name)), failures };
 }
 
 /** A program's file extensions that Windows runs it without, and PowerShell's scripts. */
