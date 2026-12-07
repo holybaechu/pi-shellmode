@@ -53,14 +53,14 @@ for (const exposure of ["deferred", "codemode"] as const) {
 
 		before(async () => {
 			logDir = await mkdtemp(join(tmpdir(), "shellmode-mcp-"));
-			// The server connects half a second after it starts, well after the first call.
+			// The server connects two seconds after it starts, well after the first call, which first waits for the shells' commands.
 			testSession = await openSession({
 				extensionFactories: [
 					createShellmodeExtension(),
 					createCodemodeExtension(),
 					createToolSearchExtension(),
 					watch,
-					mcpServer("demo", exposure, 500),
+					mcpServer("demo", exposure, 2000),
 					mcpExtension(join(logDir, "mcp.log")),
 				],
 			});
@@ -133,7 +133,7 @@ describe("one codemode MCP server named zapier, with bash alone", () => {
 	before(async () => {
 		logDir = await mkdtemp(join(tmpdir(), "shellmode-zapier-"));
 		testSession = await openSession({
-			extensionFactories: [createShellmodeExtension(), createCodemodeExtension(), createToolSearchExtension(), mcpServer("zapier", "codemode", 500), mcpExtension(join(logDir, "mcp.log"))],
+			extensionFactories: [createShellmodeExtension(), createCodemodeExtension(), createToolSearchExtension(), mcpServer("zapier", "codemode", 2000), mcpExtension(join(logDir, "mcp.log"))],
 		});
 		await testSession.session.bindExtensions({});
 	});
