@@ -1,12 +1,15 @@
 // The bridge a shell call opens for `shellmode`, and the dispatcher that talks to it, without a Pi session.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { type Bridge, type BridgeHandler, openBridge } from "../src/bridge.ts";
-import { ENV, EXIT } from "../src/protocol.mjs";
+import { ENV, EXIT, REQUEST_FILE_FLAG } from "../src/protocol.mjs";
 
 const DISPATCHER = fileURLToPath(new URL("../src/dispatcher.mjs", import.meta.url));
 const OK = { exitCode: EXIT.ok, stdout: "", stderr: "" } as const;
@@ -125,5 +128,29 @@ test("a command whose call the bridge rejects names itself", { timeout: 10_000 }
 		assert.equal(code, EXIT.unavailable);
 	} finally {
 		await bridge.close();
+	}
+});
+
+test("a request file the dispatcher cannot read fails in one line", { timeout: 10_000 }, async () => {
+	const dir = mkdtempSync(join(tmpdir(), "shellmode-request-"));
+	try {
+		const missing = join(dir, "missing.json");
+		const truncated = join(dir, "truncated.json");
+		writeFileSync(truncated, '{"command":"zapier","argv":[');
+		for (const [file, reason] of [
+			[missing, `ENOENT: no such file or directory, open '${missing}'`],
+			[truncated, "Unexpected end of JSON input"],
+		] as const) {
+			const child = spawn(process.execPath, [DISPATCHER, REQUEST_FILE_FLAG, file], { stdio: ["ignore", "ignore", "pipe"] });
+			let stderr = "";
+			child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+				stderr += chunk;
+			});
+			const code = await new Promise((resolve) => child.on("close", resolve));
+			assert.equal(stderr, `Shellmode request file ${file} unreadable (${reason})\n`);
+			assert.equal(code, EXIT.unavailable);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
