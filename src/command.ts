@@ -1,78 +1,170 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { EXIT, readsStdin } from "./protocol.mjs";
+import { EXIT } from "./protocol.mjs";
 import type { BridgeReply } from "./protocol.mjs";
 
-/** What `tool` needs to know about a callable Pi tool. `ctx.tools` entries satisfy it. */
+/** What the command needs to know about a callable Pi tool. `ctx.tools` entries satisfy it. */
 export interface ToolSpec {
 	readonly name: string;
 	readonly description: string;
 	readonly parameters: object;
 }
 
+/** A tool as the command runs it, under the name that follows its group. */
+export interface CommandTool extends ToolSpec {
+	/** Pi's name for the tool, when the command shows another. */
+	readonly piName?: string;
+	/** The tool's `promptGuidelines`, which `--list` and `--help` show. */
+	readonly guidelines?: readonly string[];
+}
+
+/** The group of the tools of no namespace. */
+export const TOOLS_GROUP = "tools";
+
+/** The tools that `<command> <group> <tool>` runs: those of no namespace, or of one, such as an MCP server. */
+export interface Group {
+	/** The word that follows the command: {@link TOOLS_GROUP}, or the namespace's (see {@link groupNames}). */
+	readonly name: string;
+	/** Pi's name for the namespace, such as `mcp__zapier`. {@link TOOLS_GROUP} has none. */
+	readonly namespace?: string;
+	/** Each tool of a namespace under its name without the namespace's prefix, or its full name when another tool's is the same. */
+	readonly tools: readonly CommandTool[];
+}
+
+/** A namespace the command may run: Pi's name for it, and its first alias. */
+export interface NamespaceName {
+	readonly namespace: string;
+	readonly alias?: string;
+}
+
+/** What the command runs: its groups. */
+export interface CommandScope {
+	readonly command: string;
+	readonly groups: readonly Group[];
+}
+
+/** One group's tools, as `<command> <group>` runs them. */
+export interface GroupScope {
+	/** What the model types before a tool's name, such as `shellmode zapier`. */
+	readonly command: string;
+	readonly tools: readonly CommandTool[];
+}
+
 export type ParsedCommand =
-	| { kind: "list" }
-	| { kind: "help"; tool?: ToolSpec }
-	| { kind: "call"; tool: ToolSpec; args: Record<string, unknown>; json: boolean }
+	| { kind: "list"; scope: CommandScope | GroupScope }
+	| { kind: "help"; scope: CommandScope | GroupScope; tool?: CommandTool }
+	| { kind: "call"; tool: CommandTool; args: Record<string, unknown>; json: boolean }
 	| { kind: "usage"; message: string };
 
-/** The part of a nested call's outcome that `tool` prints. `ctx.executeTool()` results satisfy it. */
+/** The part of a nested call's outcome that the command prints. `ctx.executeTool()` results satisfy it. */
 export interface CallOutcome {
 	readonly isError: boolean;
 	readonly result: {
-		readonly content: ReadonlyArray<{ type: "text"; text: string } | { type: "image"; mimeType: string }>;
+		/** Text and images, and any other part a tool returns, which the command prints as JSON. */
+		readonly content: ReadonlyArray<{ readonly type: string; readonly text?: unknown; readonly data?: unknown; readonly mimeType?: unknown }>;
 		readonly structuredContent?: unknown;
 	};
 }
 
+export interface Image {
+	readonly type: "image";
+	readonly data: string;
+	readonly mimeType: string;
+}
+
 export type CallTool = (name: string, args: Record<string, unknown>) => Promise<CallOutcome>;
 
-/** The shell already has these (cat, ls, grep, find), and the rest would recurse or nest an orchestrator. */
-const EXCLUDED = new Set(["read", "ls", "grep", "find", "bash", "powershell", "codemode"]);
+/** Takes an image of a nested call's result for the shell call's own result, and returns the line printed in its place. */
+export type AttachImage = (image: Image) => string;
 
-export function shellmodeTools(tools: readonly ToolSpec[]): ToolSpec[] {
+/** Pi's built-in tools. The shell reads, lists, searches and edits files itself, and the rest would recurse or nest an orchestrator. */
+const EXCLUDED = new Set(["read", "ls", "grep", "find", "edit", "write", "bash", "powershell", "codemode"]);
+
+export function shellmodeTools<T extends { readonly name: string }>(tools: readonly T[]): T[] {
 	return tools.filter((tool) => !EXCLUDED.has(tool.name));
 }
 
-/**
- * Pi's file tools. Their `path` names a local file, and the section's edit line covers their use, so the section leaves
- * out their own guidelines. Another tool's `path` need not name a local file, such as a path inside a GitHub repo.
- */
-const FILE_TOOLS = new Set(["edit", "write"]);
-
-/** What Pi resolves without its working directory once it strips a leading `@`: home paths and `file://` URLs. */
-const CWD_FREE = process.platform === "win32" ? /^~(?:$|[\\/])|^file:\/\// : /^~(?:$|\/)|^file:\/\//;
-
-/**
- * A relative path Pi would not take as one: a file mention's `@`, a home path, a `file://` URL, and on Windows a drive
- * prefix, as in `c:x`, the alternate data stream of a file named `c`.
- */
-const REREAD = process.platform === "win32" ? /^@|^~(?:$|[\\/])|^file:\/\/|^[A-Za-z]:/ : /^@|^~(?:$|\/)|^file:\/\//;
-
-/**
- * A file tool's arguments with a relative `path` that Pi finds where the shell would from `movedTo`, the directory a
- * `cd` moved it to. `piCwds` spells Pi's working directory as Pi has it, then as its real path. The new path is relative
- * when it stays inside either spelling, as Pi's own calls are, and absolute otherwise. Every other call, and every call
- * while the shell has not moved, keeps `args` itself.
- */
-export function rebaseFilePath(
-	toolName: string,
-	args: Record<string, unknown>,
-	movedTo: string | undefined,
-	piCwds: readonly string[],
-): Record<string, unknown> {
-	const { path } = args;
-	if (movedTo === undefined || !FILE_TOOLS.has(toolName) || typeof path !== "string") return args;
-	// Like Pi, which takes `@` for a file mention's prefix.
-	const bare = path.startsWith("@") ? path.slice(1) : path;
-	if (isAbsolute(bare) || CWD_FREE.test(bare)) return args;
-	const target = resolve(movedTo, bare);
-	const inside = piCwds.map((dir) => relative(dir, target)).find((rel) => rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-	if (inside === undefined) return { ...args, path: target };
-	return { ...args, path: inside === "" ? "." : REREAD.test(inside) ? `.${sep}${inside}` : inside };
+/** Whether a namespace's group may take `name`: one word that is no flag, and not {@link TOOLS_GROUP}. */
+function groupName(name: string): boolean {
+	return /^\w[\w-]*$/.test(name) && name !== TOOLS_GROUP;
 }
 
-/** Deferred tools of one namespace, which the section shows as one line. */
+/**
+ * Each namespace's group name, by Pi's name for it. A namespace takes its own name (an MCP server's name as its tools
+ * spell it, such as `ci_runs`, else the namespace's first alias or name) when {@link groupName} allows it, it is not
+ * `taken` by an earlier group, and no other namespace wants it, as its own name or as Pi's. Otherwise it takes Pi's name
+ * for it, such as `mcp__ci_runs`, which no other namespace has, when that is allowed and not taken. Else it has no group.
+ */
+export function groupNames(namespaces: readonly NamespaceName[], taken: ReadonlySet<string> = new Set()): Map<string, string> {
+	const unique = [...new Map(namespaces.map((namespace) => [namespace.namespace, namespace])).values()];
+	const wanted = new Map<string, number>();
+	for (const namespace of unique) {
+		for (const name of new Set([ownName(namespace), namespace.namespace])) wanted.set(name, (wanted.get(name) ?? 0) + 1);
+	}
+	const free = (name: string) => groupName(name) && !taken.has(name);
+	const names = new Map<string, string>();
+	for (const namespace of unique) {
+		const own = ownName(namespace);
+		const name = free(own) && wanted.get(own) === 1 ? own : free(namespace.namespace) ? namespace.namespace : undefined;
+		if (name !== undefined) names.set(namespace.namespace, name);
+	}
+	return names;
+}
+
+function ownName({ namespace, alias }: NamespaceName): string {
+	return namespace.startsWith("mcp__") ? namespace.slice("mcp__".length) : (alias ?? namespace);
+}
+
+/**
+ * The command's scope: {@link TOOLS_GROUP} with the tools of no namespace, then the group of each namespace `names`
+ * names, with its tools. The tools of a namespace without a name are in no group. `guidelinesOf` gives a tool's
+ * `promptGuidelines` by Pi's name, for `--list` and `--help`.
+ */
+export function splitTools(
+	command: string,
+	tools: readonly ToolSpec[],
+	namespaceOf: (name: string) => string | undefined,
+	names: ReadonlyMap<string, string>,
+	guidelinesOf: (name: string) => readonly string[] = () => [],
+): CommandScope {
+	const own: CommandTool[] = [];
+	const namespaced = new Map([...names].map(([namespace, name]) => [namespace, { name, tools: [] as ToolSpec[] }]));
+	for (const tool of shellmodeTools(tools)) {
+		const namespace = namespaceOf(tool.name);
+		if (namespace !== undefined) namespaced.get(namespace)?.tools.push(tool);
+		else own.push({ ...tool, guidelines: guidelinesOf(tool.name) });
+	}
+	const groups = [...namespaced].map(([namespace, { name, tools }]): Group => ({
+		name,
+		namespace,
+		tools: leaves(tools, namespace).map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name) })),
+	}));
+	return { command, groups: [{ name: TOOLS_GROUP, tools: own }, ...groups] };
+}
+
+/** Each tool of `namespace` under its leaf name. Tools whose leaves are the same keep their full names, so no name runs two tools. */
+function leaves(tools: readonly ToolSpec[], namespace: string): { leaf: string; tool: ToolSpec }[] {
+	const named = tools.map((tool) => ({ leaf: leafName(tool.name, namespace), tool }));
+	// Each pass gives at least one more tool its full name, which it then keeps, or ends.
+	for (;;) {
+		const shared = new Set(named.map(({ leaf }) => leaf).filter((leaf, index, all) => all.indexOf(leaf) !== index));
+		const renamed = named.filter(({ leaf, tool }) => shared.has(leaf) && leaf !== tool.name);
+		if (renamed.length === 0) return named;
+		for (const entry of renamed) entry.leaf = entry.tool.name;
+	}
+}
+
+/**
+ * `mcp__zapier__find` in `mcp__zapier` is `find`. Tool names spell the namespace with `_` for other characters, as Pi's MCP
+ * names do. A leaf that is empty or reads as a flag, which no command could run, is the full name.
+ */
+function leafName(name: string, namespace: string): string {
+	const prefix = `${namespace.replace(/[^A-Za-z0-9_]/g, "_")}__`;
+	const leaf = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+	return /^[^-]/.test(leaf) ? leaf : name;
+}
+
+/** A namespace's group, which the section shows as one line. */
 export interface ToolGroup {
+	/** The group's name. */
 	readonly name: string;
 	readonly description?: string;
 	readonly count: number;
@@ -81,50 +173,42 @@ export interface ToolGroup {
 /** The shell tools Shellmode overrides. */
 export type Shell = "bash" | "powershell";
 
-/** How the Shellmode section and `tool <name> --help` write one shell's code. */
+/** How the Shellmode section and `<command> <group> <tool> --help` write one shell's code. */
 export interface ShellSyntax {
 	readonly shell: Shell;
 	/** What tool calls mix with. */
 	readonly mixes: string;
-	/** The section's `tool <name> -` form, before its colon. */
-	readonly jsonForm: string;
+	/** The section's `<call> -` form, before its colon, where `call` is `shellmode <group> <tool>`. */
+	jsonForm(call: string): string;
 	/** Says where the exit code is, before the codes. */
 	readonly exitCode: string;
 	/** What can outlive the shell call. */
 	readonly jobs: string;
 	/** How to run independent calls in parallel. */
 	readonly parallel: string;
-	/** The command that keeps the lines of its input that match a word. */
-	readonly search: string;
 	/** `command` with text on its stdin, in a line of prose: an inline code span, or prose around one. */
 	stdin(command: string): string;
-	/** `command` with `lines` on its stdin, ready to copy. */
-	block(command: string, lines: readonly string[]): string[];
 }
 
 export const BASH_SYNTAX: ShellSyntax = {
 	shell: "bash",
 	mixes: "pipes, loops, and other CLIs",
-	jsonForm: "`tool <name> - <<'EOF'` followed by one JSON object of all arguments and `EOF`",
+	jsonForm: (call) => `\`${call} - <<'EOF'\` followed by one JSON object of all arguments and \`EOF\``,
 	exitCode: "Exit codes:",
 	jobs: "background jobs",
 	parallel: "`&` and `wait`, or `xargs -P`",
-	search: "grep",
 	stdin: (command) => `\`${command} <<'EOF'\``,
-	block: (command, lines) => [`${command} <<'EOF'`, ...lines, "EOF"],
 };
 
 /** PowerShell 7, `pwsh.exe`, which Pi prefers. */
 export const PWSH_SYNTAX: ShellSyntax = {
 	shell: "powershell",
 	mixes: "pipelines, loops, and other commands",
-	jsonForm: "A here-string piped to `tool <name> -`, holding one JSON object of all arguments",
+	jsonForm: (call) => `A here-string piped to \`${call} -\`, holding one JSON object of all arguments`,
 	exitCode: "`$LASTEXITCODE` holds the exit code:",
 	jobs: "jobs",
 	parallel: "`ForEach-Object -Parallel`",
-	search: "Select-String",
 	stdin: (command) => `a here-string piped to \`${command}\``,
-	block: (command, lines) => ["@'", ...lines, `'@ | ${command}`],
 };
 
 /** Windows PowerShell 5.1, which Pi starts when it finds no PowerShell 7. It has no `ForEach-Object -Parallel`. */
@@ -133,195 +217,195 @@ export const WINDOWS_POWERSHELL_SYNTAX: ShellSyntax = {
 	parallel: "`Start-Job` and `Receive-Job -Wait`. A job starts in Documents, so begin its script block with `Set-Location -LiteralPath $using:PWD`",
 };
 
-/** A tool's text form, `tool <name> <path> <<'EOF'`: the path and stdin's text become the tool's arguments. */
-interface TextForm {
-	/** The end of `tool <name> --help`. */
-	readonly help: (syntax: ShellSyntax) => string;
-	readonly parse: (path: string, text: string) => ArgsResult;
+function usageOf(scope: CommandScope | GroupScope): string {
+	const { command } = scope;
+	const top = "groups" in scope;
+	const group = top ? "<group> " : "";
+	const forms: [string, string][] = [
+		[`${command} [--json] ${group}<tool> [--key value | --key=value]...`, ""],
+		[`${command} [--json] ${group}<tool> -`, "all arguments as one JSON object on stdin"],
+		[`${command} ${group}<tool> --help`, "the tool's flags"],
+		[`${command} ${group}--list`, "the group's tools, with their flags"],
+		...(top ? ([[`${command} --list`, `the groups: ${TOOLS_GROUP}, then one per server`]] satisfies [string, string][]) : []),
+	];
+	const width = Math.max(...forms.map(([form, note]) => (note ? form.length : 0))) + 4;
+	return ["Usage:", ...forms.map(([form, note]) => `  ${note ? form.padEnd(width) + note : form}`)].join("\n");
 }
 
-const SEARCH = "<<<<<<< SEARCH";
-const DIVIDER = "=======";
-const REPLACE = ">>>>>>> REPLACE";
-
-const TEXT_FORMS = new Map<string, TextForm>([
-	[
-		"edit",
-		{
-			help: (syntax) =>
-				[
-					"Or pass the path, and on stdin one or more blocks, each replacing the exact old lines with the new ones:",
-					...syntax.block("tool edit <path>", [SEARCH, "old lines", DIVIDER, "new lines", REPLACE]),
-					"Blank lines may separate blocks. An empty REPLACE deletes the old text but not its line break.",
-				].join("\n"),
-			parse: (path, text) => {
-				const blocks = parseBlocks(text);
-				return "error" in blocks ? blocks : { args: { path, edits: blocks.edits } };
-			},
-		},
-	],
-	[
-		"write",
-		{
-			help: (syntax) => `Or pass the path, and the file's content on stdin: ${syntax.stdin("tool write <path>")}`,
-			parse: (path, content) => ({ args: { path, content } }),
-		},
-	],
-]);
-
-const USAGE = `Usage:
-  tool [--json] <name> [--key value | --key=value]...
-  tool [--json] <name> -        all arguments as one JSON object on stdin
-  tool [--json] <name> <path>   text on stdin, for ${[...TEXT_FORMS.keys()].join(" and ")}: see tool <name> --help
-  tool <name> --help            the tool's flags
-  tool --list                   callable tools, with their flags`;
-
 /**
- * The shell's description followed by its Shellmode section, or `base` alone when `tool` has nothing to call.
- * `declared` names the tools whose declarations the model also sees, so the section can point at them directly.
- * `guidelines` holds the tools' `promptGuidelines`, by name. The system prompt leaves them out for undeclared tools, so the
- * section shows those under the tool's line, except for the file tools, whose use the edit line covers. Each of `groups`
- * gets one line after the tools, and `tool --list` lists its tools.
+ * The shell's description followed by its Shellmode section, or `base` alone when the command has no tool to call.
+ * `tools` are those of {@link TOOLS_GROUP}, which the section lists. `declared` names the tools whose declarations the
+ * model also sees, so the section does not repeat their guidelines. `guidelines` holds the tools' `promptGuidelines`, by
+ * name. The system prompt leaves them out for undeclared tools, so the section shows those under the tool's line. Each
+ * of `groups`, a namespace's group, gets one line.
  */
 export function describeShell(
 	syntax: ShellSyntax,
+	command: string,
 	base: string,
 	tools: readonly ToolSpec[],
 	declared: readonly string[],
 	guidelines: ReadonlyMap<string, readonly string[]>,
 	groups: readonly ToolGroup[] = [],
 ): string {
-	const listed = shellmodeTools(tools);
-	if (listed.length === 0 && groups.length === 0) return base;
+	if (tools.length === 0 && groups.length === 0) return base;
+	const call = `${command} <group> <tool>`;
+	const flags = tools.length === 0 ? `\`${command} <group> --list\` lists` : groups.length === 0 ? "each tool lists below" : `each tool lists, below or in \`${command} <group> --list\``;
 	const lines = [
-		`This shell has a \`tool\` command that runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
-		"- `tool <name> --key value` or `--key=value`, with the flags each tool lists below. `<json>` takes JSON, and a bare boolean flag means true.",
-		`- ${syntax.jsonForm}: use it for nested values. It cannot be mixed with flags.`,
-		"- `tool --json <name> ...` prints the tool's structured output as JSON when it has one. `tool <name> --help` describes a tool and its flags.",
-		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`tool\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
+		`In this shell, \`${command}\` runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
+		`- \`${call} --key value\` or \`--key=value\`, with the flags ${flags}. \`<json>\` takes JSON, a bare boolean flag means true, and \`null\` means null where allowed.`,
+		`- ${syntax.jsonForm(call)}: use it for nested values. It cannot be mixed with flags.`,
+		`- \`${command} --json <group> <tool> ...\` prints the tool's structured output as JSON when it has one. \`${call} --help\` describes a tool and its flags.`,
+		`- Output goes to stdout and errors to stderr. ${syntax.exitCode} 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. \`${command}\` only works while this ${syntax.shell} call runs, so ${syntax.jobs} that outlive the call get 3.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
-		...editGuidance(syntax, listed, declared),
-		...(listed.length > 0 ? ["Tools:"] : []),
-		...listed.flatMap((tool) => [
-			`- ${toolLine(tool)}`,
-			...(declared.includes(tool.name) || FILE_TOOLS.has(tool.name) ? [] : (guidelines.get(tool.name) ?? []))
-				.flatMap((guideline) => (guideline.trim() ? [`  - ${guideline.trim()}`] : [])),
+		"Groups:",
+		...(tools.length === 0 ? [] : [`- ${TOOLS_GROUP} (${count(tools.length)}):`]),
+		...tools.flatMap((tool) => [
+			`  - ${toolLine(tool)}`,
+			...(declared.includes(tool.name) ? [] : items(guidelines.get(tool.name) ?? [], "    ")),
 		]),
-		...(groups.length > 0 ? [`More tools, by namespace. \`tool --list | ${syntax.search} <word>\` lists them with their flags:`] : []),
-		...groups.map(({ name, description, count }) => `- ${name} (${count} tool${count === 1 ? "" : "s"})${description ? `: ${firstLine(description)}` : ""}`),
+		...groups.map(({ name, description, count: tools }) => `- ${name} (${count(tools)})${description ? `: ${firstLine(description)}` : ""}`),
 	];
 	return `${base}\n\n${lines.join("\n")}`;
+}
+
+/** `1 tool`, `2 tools`. */
+function count(tools: number): string {
+	return `${tools} tool${tools === 1 ? "" : "s"}`;
 }
 
 /** The sentences of the first line of Pi's `mcp_servers` section that say how `codemode` and `tool_search` reach servers. */
 const PI_REACH = /(?: Call the tools of `codemode` servers from codemode scripts\.| Load the tools of `tool_search` servers with `tool_search`\.)+/;
 
-/**
- * Pi's `mcp_servers` section, with its servers reached through `tool`: what it says of `codemode` and `tool_search`
- * points at `tool --list` instead. Text it does not know stays as it is. The result names no shell, so it stays the same
- * whichever Shellmode shell is active.
- */
-export function rewriteServersSection(section: string): string {
-	return section
-		.replace(PI_REACH, " Their tools run through the shell's `tool` command, and `tool --list` finds them.")
-		.replace(/^(- \S+) \((?:codemode|tool_search)\)/gm, "$1")
-		.replace(/^(- … \d+ more servers?; find their tools with) searchTools\(\)$/m, "$1 `tool --list`");
+/** A server's line in Pi's `mcp_servers` section, which names its namespace and how Pi reaches its tools. */
+const SERVER_LINE = /^- (\S+) \((?:codemode|tool_search)\)/gm;
+
+/** The servers Pi's `mcp_servers` section lists. */
+export function sectionServers(section: string): NamespaceName[] {
+	return [...section.matchAll(SERVER_LINE)].map(([, namespace = ""]) => ({ namespace }));
 }
 
-/** A tool as the section and `tool --list` show it: its flags, then the first line of its description. */
+/**
+ * Pi's `mcp_servers` section, with each server reached through `command`: each server line names the server's group,
+ * and once every server has one, what it says of `codemode` and `tool_search` points at `command` instead. `nameOf`
+ * gives a namespace's group name. Text it does not know stays as it is. The result names no shell, so it stays the
+ * same whichever Shellmode shell is active.
+ */
+export function rewriteServersSection(section: string, command: string, nameOf: (namespace: string) => string | undefined): string {
+	const lines = section.replace(SERVER_LINE, (line, namespace: string) => (nameOf(namespace) ? `- ${nameOf(namespace)}` : line));
+	if (!sectionServers(section).every(({ namespace }) => nameOf(namespace))) return lines;
+	return lines
+		.replace(
+			PI_REACH,
+			` Each server below is a group of the \`${command}\` shell command: \`${command} <server> --list\` lists its tools with their flags, \`${command} <server> <tool> --key value\` runs one, and \`${command} <server> <tool> --help\` describes it.`,
+		)
+		.replace(/^(- … \d+ more servers?; find their tools with) searchTools\(\)$/m, `$1 \`${command} --list\``);
+}
+
+/** A tool as the section and `--list` show it: its flags, then the first line of its description. */
 function toolLine(tool: ToolSpec): string {
 	return `${synopsis(tool)}: ${firstLine(tool.description)}`;
 }
 
-/**
- * Points code changes at the edit tool when it is callable, and new files at write. A declared tool is named as itself,
- * and a hidden one by its `tool` form, with a ready-to-copy block example for edit.
- */
-function editGuidance(syntax: ShellSyntax, listed: readonly ToolSpec[], declared: readonly string[]): string[] {
-	const callable = (name: string) => listed.some((tool) => tool.name === name);
-	if (!callable("edit")) return [];
-	const named = (name: string, viaTool: string) => (declared.includes(name) ? `the \`${name}\` tool` : viaTool);
-	const creates = callable("write") ? `, and create files with ${named("write", syntax.stdin("tool write <path>"))}` : "";
-	const guidance = `- Make code changes with ${named("edit", "`tool edit`")}, which keeps the file's line endings and fails loudly when the old text is not found${creates}. Shell commands remain the right tool for mechanical rewrites across many files.`;
-	if (declared.includes("edit")) return [guidance];
-	return [
-		`${guidance} One \`tool edit\` call takes one or more blocks like this:`,
-		...syntax.block("tool edit src/app.js", [SEARCH, "const retries = 3;", DIVIDER, "const retries = 5;", REPLACE]),
-	];
-}
-
-/** Enum choices longer than this show as `<str>`. */
+/** In the section and `--list`, choices longer than this show as their type, such as `<str>`. `--help` shows them all. */
 const CHOICES_LIMIT = 40;
 
 /** `name --required <type> [--optional <type>] [--switch]`, from the tool's parameter schema. */
 function synopsis(tool: ToolSpec): string {
-	const schema = tool.parameters as ObjectSchema;
-	const required = new Set(schema.required ?? []);
-	const flags = Object.entries(schema.properties ?? {});
+	const flags = flagsOf(tool.parameters as ObjectSchema);
 	return [
 		tool.name,
-		...flags.filter(([key]) => required.has(key)).map(([key, property]) => flagSynopsis(key, property)),
-		...flags.filter(([key]) => !required.has(key)).map(([key, property]) => `[${flagSynopsis(key, property)}]`),
+		...flags.filter(({ required }) => required).map(flagSynopsis),
+		...flags.filter(({ required }) => !required).map((flag) => `[${flagSynopsis(flag)}]`),
 	].join(" ");
 }
 
-function flagSynopsis(key: string, property: PropertySchema): string {
-	const kind = flagKind(property);
+function flagSynopsis({ key, kind, choices }: Flag): string {
 	if (kind === "boolean") return `--${key}`;
-	const choices = kind === "string" && Array.isArray(property.enum) && property.enum.length > 0 ? property.enum.join("|") : "";
-	const placeholder = choices !== "" && choices.length <= CHOICES_LIMIT ? choices : PLACEHOLDERS[kind];
-	return `--${key} <${placeholder}>`;
+	const listed = choiceList(choices);
+	return `--${key} <${listed !== undefined && listed.length <= CHOICES_LIMIT ? listed : PLACEHOLDERS[kind]}>`;
+}
+
+/** `a|b|c`, or undefined when there are none or one would not read plainly there, as `a|b`, ``, ` a` or a newline would not. */
+function choiceList(choices: readonly unknown[]): string | undefined {
+	const words = choices.map(String);
+	return words.length > 0 && words.every((word) => /^[^\s|<>](?:[^|<>\p{Cc}]*[^\s|<>])?$/u.test(word)) ? words.join("|") : undefined;
 }
 
 const PLACEHOLDERS: Record<Exclude<FlagKind, "boolean">, string> = { string: "str", integer: "int", number: "num", json: "json" };
 
-/** Parses `tool` argv against the callable tools. Pure: no call happens here. */
-export function parseCommand(argv: readonly string[], stdin: string | undefined, tools: readonly ToolSpec[]): ParsedCommand {
-	if (argv.length === 0) return usage(USAGE);
-	if (argv.length === 1 && argv[0] === "--help") return { kind: "help" };
-	if (argv.length === 1 && argv[0] === "--list") return { kind: "list" };
-
-	const json = argv[0] === "--json";
-	const [name, ...rest] = json ? argv.slice(1) : argv;
-	if (name === undefined || name.startsWith("-")) return usage(`expected a tool name, got ${name ?? "nothing"}\n${USAGE}`);
-
-	const tool = shellmodeTools(tools).find((candidate) => candidate.name === name);
-	if (!tool) return usage(`unknown tool "${name}". Run tool --list`);
-	if (rest.length === 1 && rest[0] === "--help") return { kind: "help", tool };
-
-	const schema = tool.parameters as ObjectSchema;
-	const operand = readsStdin(argv) ? rest[0]! : undefined;
-	const parsed =
-		operand === undefined
-			? parseFlags(rest, tool.name, schema.properties ?? {})
-			: operand === "-"
-				? parseStdinArgs(stdin)
-				: parseTextForm(tool.name, operand, stdin ?? "");
-	if ("error" in parsed) return usage(parsed.error);
-
-	const missing = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
-	if (missing.length > 0) {
-		return usage(`${tool.name}: missing required ${missing.map((key) => `--${key}`).join(", ")}`);
-	}
-	return { kind: "call", tool, args: parsed.args, json };
+/**
+ * Parses the command's argv, `[--json] <group> [--json] <tool> ...`, against its groups. Pure: no call happens here.
+ */
+export function parseCommand(argv: readonly string[], stdin: string | undefined, scope: CommandScope): ParsedCommand {
+	const { command, groups } = scope;
+	const words = leading(argv, scope, "group");
+	if (!Array.isArray(words)) return words;
+	const [json, name, rest] = words;
+	const group = groups.find((candidate) => candidate.name === name);
+	if (!group) return usage(unknownGroup(name, scope));
+	const parsed = parseGroupCommand(rest, stdin, { command: `${command} ${group.name}`, tools: group.tools });
+	return parsed.kind === "call" ? { ...parsed, json: parsed.json || json } : parsed;
 }
 
-/** Runs a parsed command and turns it into the reply the dispatcher prints. Help shows stdin in the shell's syntax. */
-export async function runCommand(command: ParsedCommand, tools: readonly ToolSpec[], callTool: CallTool, syntax: ShellSyntax): Promise<BridgeReply> {
+/** Parses `[--json] <tool> ...` against one group's tools. A required argument left out gets its flag's `fill`. */
+function parseGroupCommand(argv: readonly string[], stdin: string | undefined, scope: GroupScope): ParsedCommand {
+	const { command, tools } = scope;
+	const words = leading(argv, scope, "tool");
+	if (!Array.isArray(words)) return words;
+	const [json, name, rest] = words;
+	const tool = tools.find((candidate) => candidate.name === name);
+	if (!tool) return usage([`unknown tool "${name}" of ${command}`, ...(tools.length > 0 ? [`Tools: ${tools.map(({ name }) => name).join(", ")}`] : [])].join("\n"));
+	if (rest.length === 1 && rest[0] === "--help") return { kind: "help", scope, tool };
+
+	const schema = tool.parameters as ObjectSchema;
+	const flags = flagsOf(schema);
+	const parsed = rest.length === 1 && rest[0] === "-" ? parseStdinArgs(stdin) : parseFlags(rest, command, tool.name, flags);
+	if ("error" in parsed) return usage(parsed.error);
+
+	const absent = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
+	const fills = absent.map((key) => [key, flags.find((flag) => flag.key === key)?.fill] as const);
+	const missing = fills.flatMap(([key, fill]) => (fill ? [] : [`--${key}`]));
+	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.join(", ")}`);
+	return { kind: "call", tool, args: { ...parsed.args, ...Object.fromEntries(fills.map(([key, fill]) => [key, structuredClone(fill?.value)])) }, json };
+}
+
+/** `--list`, `--help`, or a usage error for argv that names no group or tool, else `[json, name, rest]`. */
+function leading(argv: readonly string[], scope: CommandScope | GroupScope, noun: string): ParsedCommand | [boolean, string, readonly string[]] {
+	if (argv.length === 0) return usage(usageOf(scope));
+	if (argv.length === 1 && argv[0] === "--help") return { kind: "help", scope };
+	if (argv.length === 1 && argv[0] === "--list") return { kind: "list", scope };
+	const json = argv[0] === "--json";
+	const [name, ...rest] = json ? argv.slice(1) : argv;
+	if (name === undefined || name.startsWith("-")) return usage(`expected a ${noun} name, got ${name ?? "nothing"}\n${usageOf(scope)}`);
+	return [json, name, rest];
+}
+
+/** The error for a first word that names no group, with the groups. */
+function unknownGroup(name: string, { groups }: CommandScope): string {
+	const listed = groups.filter(({ tools }) => tools.length > 0);
+	return [`unknown group "${name}"`, ...(listed.length > 0 ? [`Groups: ${listed.map((group) => group.name).join(", ")}`] : [])].join("\n");
+}
+
+/**
+ * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool, and
+ * `attach` each image of its result. Help shows stdin in the shell's syntax.
+ */
+export async function runCommand(command: ParsedCommand, callTool: CallTool, syntax: ShellSyntax, attach: AttachImage): Promise<BridgeReply> {
 	switch (command.kind) {
 		case "usage":
 			return { exitCode: EXIT.usage, stdout: "", stderr: withNewline(command.message) };
 		case "list":
-			return { exitCode: EXIT.ok, stdout: withNewline(formatList(shellmodeTools(tools))), stderr: "" };
+			return { exitCode: EXIT.ok, stdout: withNewline(formatList(command.scope)), stderr: "" };
 		case "help":
-			return { exitCode: EXIT.ok, stdout: withNewline(command.tool ? formatHelp(command.tool, syntax) : USAGE), stderr: "" };
+			return { exitCode: EXIT.ok, stdout: withNewline(command.tool ? formatHelp(command.tool, syntax, command.scope.command) : usageOf(command.scope)), stderr: "" };
 		case "call": {
-			const outcome = await callTool(command.tool.name, command.args);
+			const outcome = await callTool(command.tool.piName ?? command.tool.name, command.args);
 			const { content, structuredContent } = outcome.result;
 			const text =
 				command.json && structuredContent !== undefined
 					? JSON.stringify(structuredContent)
-					: content.map((part) => (part.type === "text" ? part.text : `[image omitted: ${part.mimeType}]`)).join("\n");
+					: content.map((part) => partText(part, attach)).join("\n");
 			return outcome.isError
 				? { exitCode: EXIT.toolError, stdout: "", stderr: withNewline(text) }
 				: { exitCode: EXIT.ok, stdout: withNewline(text), stderr: "" };
@@ -329,9 +413,24 @@ export async function runCommand(command: ParsedCommand, tools: readonly ToolSpe
 	}
 }
 
+/** A text part's text, the line printed in place of an image with data, or any other part as JSON. */
+function partText(part: CallOutcome["result"]["content"][number], attach: AttachImage): string {
+	const { type, text, data, mimeType } = part;
+	if (type === "text" && typeof text === "string") return text;
+	if (type === "image" && typeof data === "string" && typeof mimeType === "string") return attach({ type, data, mimeType });
+	return JSON.stringify(part);
+}
+
 interface PropertySchema {
 	type?: unknown;
 	enum?: readonly unknown[];
+	const?: unknown;
+	anyOf?: readonly PropertySchema[];
+	oneOf?: readonly PropertySchema[];
+	allOf?: readonly PropertySchema[];
+	$ref?: string;
+	nullable?: boolean;
+	default?: unknown;
 	description?: string;
 }
 
@@ -340,24 +439,104 @@ interface ObjectSchema {
 	required?: readonly string[];
 }
 
+/** Whether `schema` accepts null. Its local `$ref`s point into `root`, the tool's parameter schema. */
+function acceptsNull(schema: unknown, root: object): boolean {
+	return nullity(schema, root, new Set()) === "accepts";
+}
+
+/** What a schema says of null: a keyword rejects it, or one accepts it and none rejects it, or none speaks of it, as in `{}`. */
+type Nullity = "rejects" | "accepts" | "silent";
+
+/** Every keyword must allow null, and of `anyOf` and `oneOf` one branch must. `seen` holds the `$ref`s followed. */
+function nullity(schema: unknown, root: object, seen: ReadonlySet<string>): Nullity {
+	if (typeof schema !== "object" || schema === null) return "silent";
+	const { type, nullable, enum: choices, anyOf, oneOf, allOf, $ref } = schema as PropertySchema;
+	const said: Nullity[] = [];
+	const says = (accepts: boolean) => said.push(accepts ? "accepts" : "rejects");
+	if (type !== undefined) says(nullable === true || type === "null" || (Array.isArray(type) && type.includes("null")));
+	else if (nullable === true) says(true);
+	if (Array.isArray(choices)) says(choices.includes(null));
+	if (Object.hasOwn(schema, "const")) says((schema as PropertySchema).const === null);
+	for (const branches of [anyOf, oneOf]) if (Array.isArray(branches)) said.push(some(branches.map((branch) => nullity(branch, root, seen))));
+	if (Array.isArray(allOf)) said.push(every(allOf.map((branch) => nullity(branch, root, seen))));
+	if (typeof $ref === "string" && !seen.has($ref)) said.push(nullity(resolveRef($ref, root), root, new Set([...seen, $ref])));
+	return every(said);
+}
+
+function every(said: readonly Nullity[]): Nullity {
+	return said.includes("rejects") ? "rejects" : said.includes("accepts") ? "accepts" : "silent";
+}
+
+function some(said: readonly Nullity[]): Nullity {
+	return said.includes("accepts") ? "accepts" : said.includes("silent") ? "silent" : "rejects";
+}
+
+/** What a local `$ref`, such as `#/$defs/Status` or `#/definitions/Status`, points at in `root`. */
+function resolveRef(ref: string, root: object): unknown {
+	if (!ref.startsWith("#/")) return undefined;
+	return ref
+		.slice(2)
+		.split("/")
+		.map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
+		.reduce<unknown>((node, key) => (typeof node === "object" && node !== null && Object.hasOwn(node, key) ? (node as Record<string, unknown>)[key] : undefined), root);
+}
+
 type FlagKind = "string" | "integer" | "number" | "boolean" | "json";
 
-type ArgsResult = { args: Record<string, unknown> } | { error: string };
+const SIMPLE_KINDS: readonly unknown[] = ["string", "integer", "number", "boolean"] satisfies FlagKind[];
 
-function flagKind(schema: PropertySchema): FlagKind {
-	switch (schema.type) {
-		case "string":
-			return "string";
-		case "integer":
-			return "integer";
-		case "number":
-			return "number";
-		case "boolean":
-			return "boolean";
-		default:
-			return "json";
-	}
+/** A tool's parameter as the command reads it from a flag. */
+interface Flag {
+	readonly key: string;
+	readonly schema: PropertySchema;
+	readonly kind: FlagKind;
+	/** The values a string or number flag takes, from `enum` or `const`. */
+	readonly choices: readonly unknown[];
+	/** Whether its schema accepts null, so that `null` passes null. */
+	readonly nullable: boolean;
+	/** Whether a call must give it: it is required, and has no `fill`. */
+	readonly required: boolean;
+	/** What a call that leaves out this required flag sends: a copy of its default, else null when its schema accepts null. */
+	readonly fill?: { readonly value: unknown };
 }
+
+/** The flags of a tool's parameter schema, in its order. */
+function flagsOf(schema: ObjectSchema): Flag[] {
+	const required = new Set(schema.required ?? []);
+	return Object.entries(schema.properties ?? {}).map(([key, property]) => {
+		const nullable = acceptsNull(property, schema);
+		const fill = !required.has(key) ? undefined : Object.hasOwn(property, "default") ? { value: property.default } : nullable ? { value: null } : undefined;
+		return { key, schema: property, ...kindOf(property, schema), nullable, required: required.has(key) && !fill, fill };
+	});
+}
+
+/**
+ * The one simple type that a schema's alternatives other than null share, else `json`. A string or number has choices
+ * when each alternative pins its value with `enum` or `const`, as TypeBox writes a union of literals.
+ */
+function kindOf(schema: PropertySchema, root: object): Pick<Flag, "kind" | "choices"> {
+	const alternatives = nonNull(schema, root, new Set());
+	const [kind, ...others] = new Set(alternatives.map(({ type }) => type));
+	if (others.length > 0 || !SIMPLE_KINDS.includes(kind)) return { kind: "json", choices: [] };
+	const pinned = alternatives.map((alternative) => (Array.isArray(alternative.enum) ? alternative.enum : Object.hasOwn(alternative, "const") ? [alternative.const] : undefined));
+	const fits = (choice: unknown) => (kind === "string" ? typeof choice === "string" : kind === "integer" ? Number.isSafeInteger(choice) : Number.isFinite(choice));
+	const choices = kind !== "boolean" && pinned.every(Array.isArray) ? [...new Set(pinned.flat())].filter(fits) : [];
+	return { kind: kind as FlagKind, choices };
+}
+
+/** The alternatives of `schema` other than null, each of one `type` or of none. `seen` holds the `$ref`s followed. */
+function nonNull(schema: unknown, root: object, seen: ReadonlySet<string>): PropertySchema[] {
+	if (typeof schema !== "object" || schema === null) return [{}];
+	const { type, anyOf, oneOf, allOf, $ref } = schema as PropertySchema;
+	if (typeof type === "string") return type === "null" ? [] : [schema];
+	if (Array.isArray(type)) return type.filter((name) => name !== "null").map((name) => ({ ...schema, type: name }));
+	const branches = anyOf ?? oneOf ?? (allOf?.length === 1 ? allOf : undefined);
+	if (branches) return branches.flatMap((branch) => nonNull(branch, root, seen));
+	if (typeof $ref === "string") return seen.has($ref) ? [{}] : nonNull(resolveRef($ref, root), root, new Set([...seen, $ref]));
+	return Object.hasOwn(schema, "const") && (schema as PropertySchema).const === null ? [] : [schema];
+}
+
+type ArgsResult = { args: Record<string, unknown> } | { error: string };
 
 function parseStdinArgs(stdin: string | undefined): ArgsResult {
 	try {
@@ -369,43 +548,7 @@ function parseStdinArgs(stdin: string | undefined): ArgsResult {
 	}
 }
 
-function parseTextForm(toolName: string, path: string, text: string): ArgsResult {
-	const form = TEXT_FORMS.get(toolName);
-	if (!form) {
-		return { error: `${toolName}: unexpected argument "${path}"; pass --key value flags, or one JSON object on stdin with tool ${toolName} -` };
-	}
-	const parsed = form.parse(path, text);
-	return "error" in parsed ? { error: `${toolName}: ${parsed.error}. Run tool ${toolName} --help` } : parsed;
-}
-
-/** Search/replace blocks, one `{ oldText, newText }` each, in order. A marker line always counts as a marker. */
-function parseBlocks(text: string): { edits: { oldText: string; newText: string }[] } | { error: string } {
-	const edits: { oldText: string; newText: string }[] = [];
-	let open: { line: number; search: string[]; replace: string[] | undefined } | undefined;
-	for (const [index, line] of text.split(/\r?\n/).entries()) {
-		const marker = [SEARCH, DIVIDER, REPLACE].find((candidate) => line.trimEnd() === candidate);
-		if (!open) {
-			if (marker === SEARCH) open = { line: index + 1, search: [], replace: undefined };
-			else if (line.trim() !== "") return { error: `line ${index + 1} is outside a ${SEARCH} ... ${REPLACE} block` };
-		} else if (marker === undefined) {
-			(open.replace ?? open.search).push(line);
-		} else if (marker === DIVIDER && !open.replace) {
-			open.replace = [];
-		} else if (marker === REPLACE && open.replace) {
-			const oldText = open.search.join("\n");
-			if (oldText === "") return { error: `the block on line ${open.line} has an empty SEARCH` };
-			edits.push({ oldText, newText: open.replace.join("\n") });
-			open = undefined;
-		} else {
-			return { error: `line ${index + 1} is ${marker}, but the block on line ${open.line} has no ${open.replace ? REPLACE : DIVIDER} yet` };
-		}
-	}
-	if (open) return { error: `the block on line ${open.line} has no ${open.replace ? REPLACE : DIVIDER}` };
-	if (edits.length === 0) return { error: `no ${SEARCH} ... ${REPLACE} block on stdin` };
-	return { edits };
-}
-
-function parseFlags(rest: readonly string[], toolName: string, properties: Record<string, PropertySchema>): ArgsResult {
+function parseFlags(rest: readonly string[], command: string, toolName: string, flags: readonly Flag[]): ArgsResult {
 	const args: Record<string, unknown> = {};
 	for (let i = 0; i < rest.length; i++) {
 		const token = rest[i]!;
@@ -413,25 +556,25 @@ function parseFlags(rest: readonly string[], toolName: string, properties: Recor
 		if (!token.startsWith("--")) return { error: `unexpected argument "${token}"; pass arguments as --key value` };
 		const eq = token.indexOf("=");
 		const key = token.slice(2, eq === -1 ? undefined : eq);
-		const schema = Object.hasOwn(properties, key) ? properties[key] : undefined;
-		if (!schema) {
+		const flag = flags.find((candidate) => candidate.key === key);
+		if (!flag) {
 			return {
 				error:
 					key === "json"
-						? "--json goes before the tool name: tool --json <name> ..."
-						: `${toolName}: unknown flag --${key}. Run tool ${toolName} --help`,
+						? `--json goes before the tool name: ${command} --json <tool> ...`
+						: `${toolName}: unknown flag --${key}. Run ${command} ${toolName} --help`,
 			};
 		}
 		if (Object.hasOwn(args, key)) return { error: `${toolName}: --${key} given more than once` };
 
-		const kind = flagKind(schema);
+		const next = rest[i + 1];
 		let raw: string;
 		if (eq !== -1) raw = token.slice(eq + 1);
-		else if (kind === "boolean") raw = rest[i + 1] === "true" || rest[i + 1] === "false" ? rest[++i]! : "true";
-		else if (i + 1 < rest.length) raw = rest[++i]!;
+		else if (flag.kind === "boolean") raw = next === "true" || next === "false" || (flag.nullable && next === "null") ? rest[++i]! : "true";
+		else if (next !== undefined) raw = rest[++i]!;
 		else return { error: `${toolName}: --${key} needs a value` };
 
-		const value = parseValue(kind, raw);
+		const value = flag.nullable && raw === "null" ? { value: null } : parseValue(flag.kind, raw);
 		if ("error" in value) return { error: `${toolName}: --${key} ${value.error}` };
 		args[key] = value.value;
 	}
@@ -459,31 +602,38 @@ function parseValue(kind: FlagKind, raw: string): { value: unknown } | { error: 
 	}
 }
 
-function formatList(tools: readonly ToolSpec[]): string {
-	return tools.map(toolLine).join("\n");
+/** Each group that has tools, or the group's tools, each with its guidelines. */
+function formatList(scope: CommandScope | GroupScope): string {
+	const lines =
+		"groups" in scope
+			? scope.groups.flatMap(({ name, tools: { length } }) => (length === 0 ? [] : [`${name}: ${count(length)}. ${scope.command} ${name} --list lists ${length === 1 ? "it" : "them"}`]))
+			: scope.tools.flatMap((tool) => [toolLine(tool), ...items(tool.guidelines ?? [], "  ")]);
+	return lines.join("\n");
 }
 
-function formatHelp(tool: ToolSpec, syntax: ShellSyntax): string {
-	const schema = tool.parameters as ObjectSchema;
-	const required = new Set(schema.required ?? []);
-	const flags = Object.entries(schema.properties ?? {}).flatMap(([key, property]) => {
-		const kind = flagKind(property);
-		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;
-		const note = required.has(key) ? " (required)" : "";
-		// A JSON flag's own schema is the only place a hidden tool's nested arguments show.
-		const { description, type: _type, ...shape } = property as Record<string, unknown>;
-		const nested = kind === "json" && Object.keys(shape).length > 0 ? [`      ${JSON.stringify({ type: property.type, ...shape })}`] : [];
+function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
+	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, choices, required }) => {
+		const type =
+			kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : choices.length === 0 ? kind : (choiceList(choices) ?? `${kind}, one of ${JSON.stringify(choices)}`);
+		const note = required ? " (required)" : Object.hasOwn(property, "default") ? ` (default ${JSON.stringify(property.default)})` : "";
+		// A JSON flag's own schema is the only place a hidden tool's nested arguments show. Its label names a string `type`.
+		const { description, default: _default, ...shown } = property as Record<string, unknown>;
+		const nested = kind === "json" && Object.keys(shown).some((key) => key !== "type" || typeof shown.type !== "string") ? [`      ${JSON.stringify(shown)}`] : [];
 		return [`  --${key} <${type}>${note}${description ? `  ${description}` : ""}`, ...nested];
 	});
-	const textForm = TEXT_FORMS.get(tool.name);
 	return [
 		tool.description.trim(),
+		...items(tool.guidelines ?? []),
 		"",
-		`Usage: tool [--json] ${tool.name}${flags.length > 0 ? " [flags]" : ""}`,
+		`Usage: ${command} [--json] ${tool.name}${flags.length > 0 ? " [flags]" : ""}`,
 		...(flags.length > 0 ? ["Flags:", ...flags] : []),
-		`Or pass every argument as one JSON object on stdin: ${syntax.stdin(`tool ${tool.name} -`)}`,
-		...(textForm ? [textForm.help(syntax)] : []),
+		`Or pass every argument as one JSON object on stdin: ${syntax.stdin(`${command} ${tool.name} -`)}`,
 	].join("\n");
+}
+
+/** `guidelines` as list items after `indent`, leaving out the blank ones. */
+function items(guidelines: readonly string[], indent = ""): string[] {
+	return guidelines.flatMap((guideline) => (guideline.trim() ? [`${indent}- ${guideline.trim()}`] : []));
 }
 
 function firstLine(text: string): string {

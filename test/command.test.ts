@@ -1,26 +1,28 @@
 import assert from "node:assert/strict";
-import { basename, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
 import {
+	type AttachImage,
 	BASH_SYNTAX,
 	type CallOutcome,
 	type CallTool,
+	type CommandScope,
+	type CommandTool,
 	describeShell,
+	groupNames,
 	type ParsedCommand,
 	parseCommand,
 	PWSH_SYNTAX,
-	rebaseFilePath,
 	rewriteServersSection,
 	runCommand,
+	sectionServers,
 	type ShellSyntax,
+	splitTools,
 	type ToolSpec,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "../src/command.ts";
 import { readsStdin } from "../src/protocol.mjs";
-// Pi does not export its path resolver, so the test reaches it by file. It is the reference for where a path lands.
-import { resolveToCwd } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/path-utils.js";
-// Likewise the renderer of the MCP extension's `mcp_servers` section, the text Shellmode rewrites.
+// Pi does not export the renderer of the MCP extension's `mcp_servers` section, the text Shellmode rewrites, so the test
+// reaches it by file.
 import { renderServersSection } from "../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/index.js";
 
 const probe: ToolSpec = {
@@ -40,32 +42,30 @@ const probe: ToolSpec = {
 		required: ["text"],
 	},
 };
-const write: ToolSpec = {
-	name: "write",
-	description: "Write a file.",
+const upload: ToolSpec = {
+	name: "upload",
+	description: "Upload a file.",
 	parameters: {
 		type: "object",
 		properties: { path: { type: "string" }, content: { type: "string" } },
 		required: ["path", "content"],
 	},
 };
-const edit: ToolSpec = {
-	name: "edit",
-	description: "Edit a file.",
-	parameters: {
-		type: "object",
-		properties: { path: { type: "string" }, edits: { type: "array" } },
-		required: ["path", "edits"],
-	},
-};
-const excluded = ["read", "ls", "grep", "find", "bash", "powershell", "codemode"].map(
+const excluded = ["read", "ls", "grep", "find", "edit", "write", "bash", "powershell", "codemode"].map(
 	(name): ToolSpec => ({ name, description: `${name} tool`, parameters: { type: "object", properties: {} } }),
 );
-const tools = [probe, write, ...excluded];
+const tools = [probe, upload, ...excluded];
 const NO_GUIDELINES = new Map<string, readonly string[]>();
+/** The command's scope in a session with no namespaces: Pi's excluded tools are left out. */
+const toolScope = splitTools("shellmode", tools, () => undefined, new Map());
+/** The tools of the `tools` group. */
+const toolsOf = (scope: CommandScope): readonly CommandTool[] => scope.groups.find(({ name }) => name === "tools")?.tools ?? [];
+const only = (...scoped: ToolSpec[]): CommandScope => ({ command: "shellmode", groups: [{ name: "tools", tools: scoped }] });
+const noImages: AttachImage = () => "";
 
+/** Parses `shellmode tools <argv>`. */
 function parse(argv: string[], stdin?: string): ParsedCommand {
-	return parseCommand(argv, stdin, tools);
+	return parseCommand(["tools", ...argv], stdin, toolScope);
 }
 
 function callArgs(command: ParsedCommand): Record<string, unknown> {
@@ -121,186 +121,396 @@ describe("parseCommand", () => {
 	});
 
 	test("--help as a flag's value is the value, not a request for help", () => {
-		assert.deepEqual(callArgs(parse(["write", "--path", "out.txt", "--content", "--help"])), { path: "out.txt", content: "--help" });
-		assert.deepEqual(callArgs(parse(["write", "--path", "--help", "--content", "x"])), { path: "--help", content: "x" });
-		assertUsage(parse(["write", "--path", "out.txt", "--help"]), /unknown flag --help/);
+		assert.deepEqual(callArgs(parse(["upload", "--path", "out.txt", "--content", "--help"])), { path: "out.txt", content: "--help" });
+		assert.deepEqual(callArgs(parse(["upload", "--path", "--help", "--content", "x"])), { path: "--help", content: "x" });
+		assertUsage(parse(["upload", "--path", "out.txt", "--help"]), /unknown flag --help/);
 	});
 
 	test("reads every argument from stdin with -", () => {
 		const stdin = JSON.stringify({ path: "a.txt", content: "line 1\nline 2" });
-		assert.deepEqual(callArgs(parse(["write", "-"], stdin)), { path: "a.txt", content: "line 1\nline 2" });
-		assertUsage(parse(["write", "-"], "not json"), /stdin is not valid JSON/);
-		assertUsage(parse(["write", "-"], "[1]"), /one JSON object/);
+		assert.deepEqual(callArgs(parse(["upload", "-"], stdin)), { path: "a.txt", content: "line 1\nline 2" });
+		assertUsage(parse(["upload", "-"], "not json"), /stdin is not valid JSON/);
+		assertUsage(parse(["upload", "-"], "[1]"), /one JSON object/);
 	});
 
 	test("refuses to mix - with flags", () => {
-		assertUsage(parse(["write", "-", "--path", "a.txt"], '{"content":"x"}'), /cannot be mixed with flags/);
-		assertUsage(parse(["write", "--path", "a.txt", "-"], '{"content":"x"}'), /cannot be mixed with flags/);
+		assertUsage(parse(["upload", "-", "--path", "a.txt"], '{"content":"x"}'), /cannot be mixed with flags/);
+		assertUsage(parse(["upload", "--path", "a.txt", "-"], '{"content":"x"}'), /cannot be mixed with flags/);
 	});
 
 	test("takes - as a flag value when it follows a flag", () => {
-		assert.deepEqual(callArgs(parse(["write", "--path", "a.txt", "--content", "-"])), { path: "a.txt", content: "-" });
+		assert.deepEqual(callArgs(parse(["upload", "--path", "a.txt", "--content", "-"])), { path: "a.txt", content: "-" });
 	});
 
 	test("rejects unknown flags, repeated flags, and stray arguments", () => {
-		assertUsage(parse(["write", "--path", "a", "--content", "b", "--nope", "x"]), /unknown flag --nope/);
-		assertUsage(parse(["write", "--path", "a", "--path", "b", "--content", "c"]), /--path given more than once/);
-		assertUsage(parse(["write", "a.txt", "--content", "c"]), /unexpected argument "a.txt"/);
-		assertUsage(parse(["write", "--path"]), /--path needs a value/);
+		assertUsage(parse(["upload", "--path", "a", "--content", "b", "--nope", "x"]), /unknown flag --nope/);
+		assertUsage(parse(["upload", "--path", "a", "--path", "b", "--content", "c"]), /--path given more than once/);
+		assertUsage(parse(["upload", "a.txt", "--content", "c"]), /unexpected argument "a\.txt"/);
+		assertUsage(parse(["upload", "a.txt"], "text"), /unexpected argument "a\.txt"; pass arguments as --key value/);
+		assertUsage(parse(["upload", "--path"]), /--path needs a value/);
 	});
 
 	test("checks required parameters before calling", () => {
-		assertUsage(parse(["write", "--path", "a.txt"]), /missing required --content/);
-		assertUsage(parse(["write", "-"], '{"path":"a.txt"}'), /missing required --content/);
+		assertUsage(parse(["upload", "--path", "a.txt"]), /missing required --content/);
+		assertUsage(parse(["upload", "-"], '{"path":"a.txt"}'), /missing required --content/);
 	});
 
-	test("treats excluded tools as unknown", () => {
-		for (const { name } of excluded) assertUsage(parse([name]), /unknown tool/);
-		assertUsage(parse(["bash", "--command", "ls"]), /unknown tool "bash"/);
+	test("treats excluded tools as unknown, Pi's file tools among them", () => {
+		for (const { name } of excluded) assertUsage(parse([name]), new RegExp(`^unknown tool "${name}" of shellmode tools\nTools: probe, upload$`));
+		assertUsage(parse(["edit", "--path", "a.txt", "--edits", "[]"]), /unknown tool "edit" of shellmode tools/);
+		assertUsage(parse(["write", "a.txt"], "text"), /unknown tool "write" of shellmode tools/);
 	});
 
-	test("--json before the name asks for structured output; after it, it is an unknown flag", () => {
-		const command = parse(["--json", "write", "--path", "a", "--content", "b"]);
-		assert.equal(command.kind === "call" && command.json, true);
-		assert.equal(callArgs(parse(["write", "--path", "a", "--content", "b"])).path, "a");
-		assertUsage(parse(["write", "--path", "a", "--content", "b", "--json"]), /--json goes before the tool name/);
+	test("--json before the group or the tool asks for structured output; after the tool, it is an unknown flag", () => {
+		for (const argv of [["--json", "tools", "upload"], ["tools", "--json", "upload"], ["--json", "tools", "--json", "upload"]]) {
+			const command = parseCommand([...argv, "--path", "a", "--content", "b"], undefined, toolScope);
+			assert.equal(command.kind === "call" && command.json, true, argv.join(" "));
+		}
+		assert.equal(callArgs(parse(["upload", "--path", "a", "--content", "b"])).path, "a");
+		assertUsage(parse(["upload", "--path", "a", "--content", "b", "--json"]), /^--json goes before the tool name: shellmode tools --json <tool> \.\.\.$/);
 	});
 
 	test("parses list, help, and usage forms", () => {
-		assert.deepEqual(parse(["--list"]), { kind: "list" });
-		assert.deepEqual(parse(["--help"]), { kind: "help" });
-		assert.deepEqual(parse(["write", "--help"]), { kind: "help", tool: write });
-		assertUsage(parse([]), /Usage:/);
-		assertUsage(parse(["--json"]), /expected a tool name/);
-		assertUsage(parse(["nosuch"]), /unknown tool "nosuch"/);
+		const group = { command: "shellmode tools", tools: toolsOf(toolScope) };
+		assert.deepEqual(parseCommand(["--list"], undefined, toolScope), { kind: "list", scope: toolScope });
+		assert.deepEqual(parseCommand(["--help"], undefined, toolScope), { kind: "help", scope: toolScope });
+		assert.deepEqual(parse(["--list"]), { kind: "list", scope: group });
+		assert.deepEqual(parse(["--help"]), { kind: "help", scope: group });
+		assert.deepEqual(parse(["upload", "--help"]), { kind: "help", scope: group, tool: { ...upload, guidelines: [] } });
+		assertUsage(parseCommand([], undefined, toolScope), /^Usage:/);
+		assertUsage(parse([]), /^Usage:\n {2}shellmode tools /);
+		assertUsage(parseCommand(["--json"], undefined, toolScope), /^expected a group name, got nothing\n/);
+		assertUsage(parseCommand(["--json", "--list"], undefined, toolScope), /^expected a group name, got --list\n/);
+		assertUsage(parse(["--json"]), /^expected a tool name, got nothing\n/);
+	});
+
+	test("a tool's name without its group, and an unknown group, are usage errors that name the groups", () => {
+		assert.deepEqual(parseCommand(["upload", "--path", "a"], undefined, toolScope), { kind: "usage", message: 'unknown group "upload"\nGroups: tools' });
+		assert.deepEqual(parseCommand(["zappier", "--list"], undefined, toolScope), { kind: "usage", message: 'unknown group "zappier"\nGroups: tools' });
+		assert.deepEqual(parseCommand(["Tools", "upload"], undefined, toolScope), { kind: "usage", message: 'unknown group "Tools"\nGroups: tools' });
+		assert.deepEqual(parseCommand(["x"], undefined, splitTools("shellmode", excluded, () => undefined, new Map())), { kind: "usage", message: 'unknown group "x"' });
 	});
 });
 
-describe("parseCommand text forms: tool <name> <path> with text on stdin", () => {
-	const textTools = [probe, edit, write];
-	const block = (search: string, replace: string) => `<<<<<<< SEARCH\n${search}\n=======\n${replace}\n>>>>>>> REPLACE\n`;
-	const editArgs = (stdin: string) => callArgs(parseCommand(["edit", "src/app.js"], stdin, textTools));
-	const editUsage = (stdin: string, pattern: RegExp) => assertUsage(parseCommand(["edit", "src/app.js"], stdin, textTools), pattern);
+describe("a required parameter whose schema accepts null", () => {
+	const nullable = {
+		typed: { type: ["string", "null"] },
+		anyOf: { anyOf: [{ type: "string" }, { anyOf: [{ type: "null" }] }] },
+		oneOf: { oneOf: [{ type: "integer" }, { const: null }] },
+		flagged: { type: "string", nullable: true },
+		choice: { enum: ["a", null] },
+	};
+	const find: ToolSpec = {
+		name: "find",
+		description: "Find a record.",
+		parameters: {
+			type: "object",
+			properties: { ...nullable, title: { type: "string" }, either: { anyOf: [{ type: "string" }, { type: "number" }] }, page: { type: "integer" } },
+			required: [...Object.keys(nullable), "title", "either"],
+		},
+	};
+	const nulls = Object.fromEntries(Object.keys(nullable).map((key) => [key, null]));
+	const scope = only(find);
+	const parseFind = (argv: string[], stdin?: string) => parseCommand(["tools", "find", ...argv], stdin, scope);
 
-	test("edit: one block becomes one edit, its lines joined without the newline before the next marker", () => {
-		assert.deepEqual(editArgs(block("const a = 1;\nconst b = 2;", "const a = 3;")), {
-			path: "src/app.js",
-			edits: [{ oldText: "const a = 1;\nconst b = 2;", newText: "const a = 3;" }],
-		});
+	test("is null when left out, in flags and on stdin, and keeps a value given", () => {
+		assert.deepEqual(callArgs(parseFind(["--title", "t", "--either", "1"])), { title: "t", either: 1, ...nulls });
+		assert.deepEqual(callArgs(parseFind(["--title", "t", "--either", "1", "--choice", '"a"'])), { title: "t", either: 1, ...nulls, choice: "a" });
+		assert.deepEqual(callArgs(parseFind(["-"], '{"title":"t","either":"s"}')), { title: "t", either: "s", ...nulls });
 	});
 
-	test("edit: several blocks become edits in order, with blank lines around and between them", () => {
-		const stdin = `\n${block("one", "uno")}\n\n${block("two\n\nthree", "dos")}\n`;
-		assert.deepEqual(editArgs(stdin).edits, [
-			{ oldText: "one", newText: "uno" },
-			{ oldText: "two\n\nthree", newText: "dos" },
+	test("is not required, while one that rejects null still is", () => {
+		assert.deepEqual(parseFind([]), { kind: "usage", message: "find: missing required --title, --either" });
+		assert.deepEqual(parseFind(["-"], "{}"), { kind: "usage", message: "find: missing required --title, --either" });
+	});
+
+	test("shows as optional in --list and --help", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX, noImages);
+		assert.equal(
+			list.stdout,
+			"find --title <str> --either <json> [--typed <str>] [--anyOf <str>] [--oneOf <int>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
+		);
+		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>( \(required\))?/gm), [
+			"  --typed <string>",
+			"  --anyOf <string>",
+			"  --oneOf <integer>",
+			"  --flagged <string>",
+			"  --choice <value as JSON>",
+			"  --title <string> (required)",
+			"  --either <value as JSON> (required)",
+			"  --page <integer>",
+		]);
+	});
+});
+
+describe("a required parameter with a default", () => {
+	// As AutomationBench's gmail_find_email declares them.
+	const properties = {
+		query: { type: "string" },
+		max_results: { anyOf: [{ type: "integer" }, { type: "null" }], default: 10, description: "How many to return" },
+		include_spam_trash: { anyOf: [{ type: "boolean" }, { type: "null" }], default: false },
+		format: { anyOf: [{ type: "string", enum: ["full", "minimal"] }, { type: "null" }], default: "full" },
+		labels: { type: "array", default: ["INBOX"] },
+		page: { type: "integer", default: 1 },
+	};
+	const required = ["query", "max_results", "include_spam_trash", "format", "labels"];
+	const scope = only({ name: "find_email", description: "Find email.", parameters: { type: "object", properties, required } });
+	const parseFind = (argv: string[], stdin?: string) => parseCommand(["tools", "find_email", ...argv], stdin, scope);
+	const defaults = { max_results: 10, include_spam_trash: false, format: "full", labels: ["INBOX"] };
+
+	test("gets its default when left out, in flags and on stdin, rather than null", () => {
+		assert.deepEqual(callArgs(parseFind(["--query", "q"])), { query: "q", ...defaults });
+		assert.deepEqual(callArgs(parseFind(["-"], '{"query":"q"}')), { query: "q", ...defaults });
+		assert.deepEqual(callArgs(parseFind(["--query", "q", "--max_results", "5", "--format", "null"])), { query: "q", ...defaults, max_results: 5, format: null });
+		assert.deepEqual(parseFind([]), { kind: "usage", message: "find_email: missing required --query" });
+	});
+
+	test("gets a copy of its default, which a tool cannot change for the next call", () => {
+		const first = callArgs(parseFind(["--query", "q"]));
+		(first.labels as string[]).push("SPAM");
+		assert.deepEqual(callArgs(parseFind(["--query", "q"])).labels, ["INBOX"]);
+		assert.deepEqual(properties.labels.default, ["INBOX"]);
+	});
+
+	test("is optional in --list, and --help shows each default", async () => {
+		const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(list.stdout, "find_email --query <str> [--max_results <int>] [--include_spam_trash] [--format <full|minimal>] [--labels <json>] [--page <int>]: Find email.\n");
+		const help = await runCommand(parseFind(["--help"]), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
+			"  --query <string> (required)",
+			"  --max_results <integer> (default 10)  How many to return",
+			"  --include_spam_trash <boolean> (default false)",
+			'  --format <full|minimal> (default "full")',
+			'  --labels <array as JSON> (default ["INBOX"])',
+			"  --page <integer> (default 1)",
+		]);
+	});
+});
+
+describe("a flag whose schema is one simple type or null", () => {
+	const $defs = { Title: { anyOf: [{ type: "string" }, { type: "null" }] } };
+	const properties = {
+		str: { anyOf: [{ type: "string" }, { type: "null" }] },
+		int: { type: ["integer", "null"] },
+		num: { oneOf: [{ type: "null" }, { type: "number" }] },
+		bool: { type: "boolean", nullable: true },
+		status: { anyOf: [{ type: "string", enum: ["open", "closed"] }, { type: "null" }] },
+		ref: { $ref: "#/$defs/Title" },
+		several: { anyOf: [{ type: "string" }, { type: "integer" }, { type: "null" }] },
+		object: { anyOf: [{ type: "object" }, { type: "null" }] },
+		list: { type: ["array", "null"] },
+	};
+	const scope = only({ name: "zap", description: "Find in Zapier.", parameters: { type: "object", $defs, properties } });
+	const parseZap = (argv: string[], stdin?: string) => parseCommand(["tools", "zap", ...argv], stdin, scope);
+	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
+
+	test("shows that type in --list and --help, and <json> for objects, arrays and several types", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(
+			list.stdout,
+			"zap [--str <str>] [--int <int>] [--num <num>] [--bool] [--status <open|closed>] [--ref <str>] [--several <json>] [--object <json>] [--list <json>]: Find in Zapier.\n",
+		);
+		const help = await runCommand(parseZap(["--help"]), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>/gm), [
+			"  --str <string>",
+			"  --int <integer>",
+			"  --num <number>",
+			"  --bool <boolean>",
+			"  --status <open|closed>",
+			"  --ref <string>",
+			"  --several <value as JSON>",
+			"  --object <value as JSON>",
+			"  --list <value as JSON>",
 		]);
 	});
 
-	test("edit: markers match with trailing whitespace and CRLF line ends, and an indented marker is text", () => {
-		const stdin = "<<<<<<< SEARCH  \r\nold\r\n  =======\r\n======= \t\r\nnew\r\n>>>>>>> REPLACE\r\n";
-		assert.deepEqual(editArgs(stdin).edits, [{ oldText: "old\n  =======", newText: "new" }]);
+	test("reads a value as that type, with no JSON quotes", () => {
+		const argv = ["--str", "cash", "--int", "3", "--num", "1.5", "--bool", "--status", "open", "--ref", "x", "--several", '"s"', "--object", '{"a":1}', "--list", "[1]"];
+		assert.deepEqual(callArgs(parseZap(argv)), { str: "cash", int: 3, num: 1.5, bool: true, status: "open", ref: "x", several: "s", object: { a: 1 }, list: [1] });
+		assert.deepEqual(callArgs(parseZap(["--bool", "false", "--str", '"cash"'])), { bool: false, str: '"cash"' });
+		assertUsage(parseZap(["--int", "x"]), /--int expects an integer, got "x"/);
 	});
 
-	test("edit: an empty REPLACE deletes the old text", () => {
-		assert.deepEqual(editArgs("<<<<<<< SEARCH\nconsole.log(x);\n=======\n>>>>>>> REPLACE\n").edits, [{ oldText: "console.log(x);", newText: "" }]);
+	test("takes null for `null`, and the string null only from stdin", () => {
+		const keys = Object.keys(properties);
+		assert.deepEqual(callArgs(parseZap(keys.flatMap((key) => [`--${key}`, "null"]))), Object.fromEntries(keys.map((key) => [key, null])));
+		assert.deepEqual(callArgs(parseZap(["--str=null", "--bool", "null"])), { str: null, bool: null });
+		assert.deepEqual(callArgs(parseZap(["-"], '{"str":"null"}')), { str: "null" });
 	});
 
-	test("edit: malformed blocks are usage errors that say what is wrong", () => {
-		editUsage("", /edit: no <<<<<<< SEARCH \.\.\. >>>>>>> REPLACE block on stdin/);
-		editUsage("\n\n", /no <<<<<<< SEARCH/);
-		editUsage(`here is the change:\n${block("a", "b")}`, /line 1 is outside a <<<<<<< SEARCH/);
-		editUsage(`${block("a", "b")}done\n`, /line 6 is outside a <<<<<<< SEARCH/);
-		editUsage("<<<<<<< SEARCH\na\n", /the block on line 1 has no =======/);
-		editUsage("<<<<<<< SEARCH\na\n=======\nb\n", /the block on line 1 has no >>>>>>> REPLACE/);
-		editUsage("<<<<<<< SEARCH\na\n>>>>>>> REPLACE\n", /line 3 is >>>>>>> REPLACE, but the block on line 1 has no ======= yet/);
-		editUsage("<<<<<<< SEARCH\na\n=======\nb\n<<<<<<< SEARCH\n", /line 5 is <<<<<<< SEARCH, but the block on line 1 has no >>>>>>> REPLACE yet/);
-		editUsage("<<<<<<< SEARCH\na\n=======\nb\n=======\nc\n>>>>>>> REPLACE\n", /line 5 is =======, but the block on line 1 has no >>>>>>> REPLACE yet/);
-		editUsage("<<<<<<< SEARCH\n=======\nb\n>>>>>>> REPLACE\n", /the block on line 1 has an empty SEARCH/);
-		editUsage(block("a", "b").replace(">>>>>>> REPLACE", "> REPLACE"), /has no >>>>>>> REPLACE/);
-		editUsage("", /Run tool edit --help/);
+	test("a flag that rejects null reads `null` as its type", () => {
+		assert.deepEqual(callArgs(parse(["probe", "--text", "null"])), { text: "null" });
+		assertUsage(parse(["probe", "--text", "t", "--limit", "null"]), /--limit expects an integer, got "null"/);
+		assertUsage(parse(["probe", "--text", "t", "--force", "null"]), /unexpected argument "null"/);
+	});
+});
+
+describe("a flag whose every alternative pins its value with enum or const", () => {
+	// TypeBox writes a union of literals as `const` branches, and a number literal as type number.
+	const $defs = { State: { type: "string", enum: ["submitted", "in_progress", "waiting_on_customer", "resolved"] } };
+	const properties = {
+		status: { anyOf: [{ type: "string", const: "open" }, { type: "string", const: "closed" }] },
+		priority: { anyOf: [{ type: "string", const: "low" }, { type: "null" }, { type: "string", const: "high" }] },
+		state: { anyOf: [{ $ref: "#/$defs/State" }, { type: "null" }], description: "Its new state" },
+		type: { anyOf: [{ type: "integer", enum: [1, 2, 3, 8] }, { type: "null" }] },
+		size: { anyOf: [{ type: "number", const: 1 }, { type: "number", const: 2 }] },
+		mode: { anyOf: [{ type: "string", const: "auto" }, { type: "string" }] },
+	};
+	const scope = only({ name: "ticket", description: "Update a ticket.", parameters: { type: "object", $defs, properties, required: ["status"] } });
+	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
+
+	test("shows its choices in --list up to the limit, and all of them in --help, and none when an alternative is open", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(list.stdout, "ticket --status <open|closed> [--priority <low|high>] [--state <str>] [--type <1|2|3|8>] [--size <1|2>] [--mode <str>]: Update a ticket.\n");
+		const help = await runCommand(parseCommand(["tools", "ticket", "--help"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
+			"  --status <open|closed> (required)",
+			"  --priority <low|high>",
+			"  --state <submitted|in_progress|waiting_on_customer|resolved>  Its new state",
+			"  --type <1|2|3|8>",
+			"  --size <1|2>",
+			"  --mode <string>",
+		]);
 	});
 
-	test("write: stdin is the file content, verbatim", () => {
-		const content = "line 1\r\n  \\d+ $HOME\n\n<<<<<<< SEARCH\n";
-		assert.deepEqual(callArgs(parseCommand(["write", "notes/a.txt"], content, textTools)), { path: "notes/a.txt", content });
-		assert.deepEqual(callArgs(parseCommand(["write", "empty.txt"], "", textTools)), { path: "empty.txt", content: "" });
+	test("shows choices that would not read plainly as JSON in --help, and choices of another type not at all", async () => {
+		const odd = {
+			sep: { type: "string", enum: [",", "|", "\t"] },
+			empty: { type: "string", enum: ["", "asc"] },
+			spaced: { type: "string", enum: ["in progress", "done"] },
+			mixed: { type: "integer", enum: [1, "a", 2.5, 2] },
+		};
+		const oddScope = only({ name: "sort", description: "Sort rows.", parameters: { type: "object", properties: odd } });
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, oddScope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(list.stdout, "sort [--sep <str>] [--empty <str>] [--spaced <in progress|done>] [--mixed <1|2>]: Sort rows.\n");
+		const help = await runCommand(parseCommand(["tools", "sort", "--help"], undefined, oddScope), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
+			'  --sep <string, one of [",","|","\\t"]>',
+			'  --empty <string, one of ["","asc"]>',
+			"  --spaced <in progress|done>",
+			"  --mixed <1|2>",
+		]);
 	});
+});
 
-	test("--json before the name still asks for structured output", () => {
-		const command = parseCommand(["--json", "write", "a.txt"], "x", textTools);
-		assert.equal(command.kind === "call" && command.json, true);
-	});
+describe("whether a required parameter's schema accepts null", () => {
+	const $defs = { Maybe: { type: ["string", "null"] }, Loop: { anyOf: [{ type: "null" }, { $ref: "#/$defs/Loop" }] }, Self: { $ref: "#/$defs/Self" } };
+	const accepts = {
+		ref: { $ref: "#/$defs/Maybe" },
+		definitions: { $ref: "#/definitions/Maybe" },
+		allOf: { allOf: [{ type: ["string", "null"] }, { $ref: "#/$defs/Maybe" }] },
+		loop: { $ref: "#/$defs/Loop" },
+		nullableEnum: { type: "string", nullable: true, enum: ["a", null] },
+	};
+	const rejects = {
+		enumWithoutNull: { type: ["string", "null"], enum: ["a", "b"] },
+		typeWithoutNull: { type: "string", enum: ["a", null] },
+		constNotNull: { type: ["string", "null"], const: "a" },
+		allOfNotNull: { allOf: [{ type: ["string", "null"] }, { type: "string" }] },
+		selfRef: { $ref: "#/$defs/Self" },
+		remoteRef: { $ref: "https://example.com/maybe.json" },
+		anything: {},
+	};
+	const parameters = { type: "object", $defs, definitions: { Maybe: $defs.Maybe }, properties: { ...accepts, ...rejects }, required: [...Object.keys(accepts), ...Object.keys(rejects)] };
+	const scope = only({ name: "find", description: "Find a record.", parameters });
+	const parseFind = (argv: string[], stdin?: string) => parseCommand(["tools", "find", ...argv], stdin, scope);
 
-	test("a tool without a text form gets a usage error that names the forms it accepts", () => {
-		assertUsage(parseCommand(["probe", "a.txt"], "x", textTools), /probe: unexpected argument "a\.txt"; pass --key value flags, or one JSON object on stdin with tool probe -/);
-	});
-
-	test("a path next to flags, or two paths, stays a stray argument", () => {
-		assertUsage(parseCommand(["write", "a.txt", "--content", "c"], undefined, textTools), /unexpected argument "a\.txt"/);
-		assertUsage(parseCommand(["edit", "a.txt", "b.txt"], undefined, textTools), /unexpected argument "a\.txt"/);
+	test("is null when left out only when every keyword allows null, one says so, and its $refs agree", () => {
+		const message = `find: missing required ${Object.keys(rejects).map((key) => `--${key}`).join(", ")}`;
+		assert.deepEqual(parseFind([]), { kind: "usage", message });
+		const given = Object.fromEntries(Object.keys(rejects).map((key) => [key, "a"]));
+		assert.deepEqual(callArgs(parseFind(["-"], JSON.stringify(given))), { ...given, ...Object.fromEntries(Object.keys(accepts).map((key) => [key, null])) });
 	});
 });
 
 describe("readsStdin", () => {
-	test("is true for tool <name> - and tool <name> <path>, with or without --json", () => {
-		for (const argv of [["write", "-"], ["--json", "write", "-"], ["edit", "a.txt"], ["--json", "edit", "src/a.js"], ["probe", "x"]]) {
-			assert.equal(readsStdin(argv), true, argv.join(" "));
-		}
+	test("is true for shellmode <group> <tool> -, with or without --json on either side of the group", () => {
+		const argvs = [
+			["tools", "upload", "-"],
+			["--json", "tools", "upload", "-"],
+			["zapier", "upload", "-"],
+			["--json", "zapier", "upload", "-"],
+			["zapier", "--json", "upload", "-"],
+			["--json", "zapier", "--json", "upload", "-"],
+		];
+		for (const argv of argvs) assert.equal(readsStdin(argv), true, argv.join(" "));
 	});
 
-	test("is false for flags-only calls, flag values, help, and extra arguments", () => {
+	test("is false for a tool without its group, flags-only calls, flag values, help, and other arguments", () => {
 		const argvs = [
-			["write", "--path", "a.txt", "--content", "-"],
-			["write", "--path=a.txt"],
-			["edit", "--help"],
-			["edit", "-x"],
-			["edit"],
-			["edit", "a.txt", "b.txt"],
-			["edit", "a.txt", "--json"],
+			["upload", "-"],
+			["--json", "upload", "-"],
+			["tools", "upload", "--path", "a.txt", "--content", "-"],
+			["tools", "upload", "--path=a.txt"],
+			["tools", "upload", "--help"],
+			["tools", "upload", "-x"],
+			["tools", "upload"],
+			["tools", "upload", "a.txt"],
+			["tools", "upload", "a.txt", "b.txt"],
+			["tools", "upload", "-", "--json"],
 			["--list"],
 			["--list", "extra"],
-			["--foo", "bar"],
-			["--json", "--foo", "bar"],
+			["--foo", "bar", "-"],
+			["--json", "--foo", "bar", "-"],
+			["zapier", "--content", "-"],
+			["zapier", "upload", "a.txt", "-"],
+			["zapier", "upload", "-", "--json"],
 		];
 		for (const argv of argvs) assert.equal(readsStdin(argv), false, argv.join(" "));
 	});
 });
 
 describe("runCommand", () => {
-	const runInBash = (command: ParsedCommand, tools: readonly ToolSpec[], callTool: CallTool) => runCommand(command, tools, callTool, BASH_SYNTAX);
+	const runInBash = (command: ParsedCommand, callTool: CallTool) => runCommand(command, callTool, BASH_SYNTAX, noImages);
 	const outcome = (result: CallOutcome["result"], isError = false): CallOutcome => ({ isError, result });
 
-	test("prints text content to stdout, images as placeholders", async () => {
-		const reply = await runInBash(parse(["write", "--path", "a", "--content", "b"]), tools, async () =>
-			outcome({ content: [{ type: "text", text: "wrote a" }, { type: "image", mimeType: "image/png" }] }),
-		);
-		assert.deepEqual(reply, { exitCode: 0, stdout: "wrote a\n[image omitted: image/png]\n", stderr: "" });
+	test("prints text content to stdout, and in place of each image the line attaching it", async () => {
+		const attached: unknown[] = [];
+		const attach: AttachImage = (image) => {
+			attached.push(image);
+			return `[image ${attached.length} attached: ${image.mimeType}]`;
+		};
+		const image = { type: "image", data: "aGk=", mimeType: "image/png" } as const;
+		const reply = await runCommand(parse(["upload", "--path", "a", "--content", "b"]), async () => outcome({ content: [{ type: "text", text: "wrote a" }, image] }), BASH_SYNTAX, attach);
+		assert.deepEqual(reply, { exitCode: 0, stdout: "wrote a\n[image 1 attached: image/png]\n", stderr: "" });
+		assert.deepEqual(attached, [image]);
+	});
+
+	test("attaches only image parts with data, and prints any other part as JSON", async () => {
+		const attached: unknown[] = [];
+		const attach: AttachImage = (image) => {
+			attached.push(image);
+			return "[attached]";
+		};
+		const parts = [{ type: "image", data: 42, mimeType: "image/png" }, { type: "resource", resource: { uri: "file:///a.txt" } }, { type: "text", text: "t" }];
+		const reply = await runCommand(parse(["upload", "--path", "a", "--content", "b"]), async () => outcome({ content: parts }), BASH_SYNTAX, attach);
+		assert.equal(reply.stdout, '{"type":"image","data":42,"mimeType":"image/png"}\n{"type":"resource","resource":{"uri":"file:///a.txt"}}\nt\n');
+		assert.deepEqual(attached, []);
 	});
 
 	test("--json prints structuredContent when present, text otherwise", async () => {
-		const command = parse(["--json", "write", "--path", "a", "--content", "b"]);
-		const structured = await runInBash(command, tools, async () =>
-			outcome({ content: [{ type: "text", text: "wrote a" }], structuredContent: { bytes: 1 } }),
-		);
+		const command = parseCommand(["--json", "tools", "upload", "--path", "a", "--content", "b"], undefined, toolScope);
+		const structured = await runInBash(command, async () => outcome({ content: [{ type: "text", text: "wrote a" }], structuredContent: { bytes: 1 } }));
 		assert.equal(structured.stdout, '{"bytes":1}\n');
-		const plain = await runInBash(command, tools, async () => outcome({ content: [{ type: "text", text: "wrote a" }] }));
+		const plain = await runInBash(command, async () => outcome({ content: [{ type: "text", text: "wrote a" }] }));
 		assert.equal(plain.stdout, "wrote a\n");
 	});
 
 	test("passes the parsed arguments to the tool and maps errors to exit 1 on stderr", async () => {
 		const calls: unknown[] = [];
-		const reply = await runInBash(parse(["write", "--path", "a", "--content", "b"]), tools, async (name, args) => {
+		const reply = await runInBash(parse(["upload", "--path", "a", "--content", "b"]), async (name, args) => {
 			calls.push([name, args]);
 			return outcome({ content: [{ type: "text", text: "blocked" }] }, true);
 		});
-		assert.deepEqual(calls, [["write", { path: "a", content: "b" }]]);
+		assert.deepEqual(calls, [["upload", { path: "a", content: "b" }]]);
 		assert.deepEqual(reply, { exitCode: 1, stdout: "", stderr: "blocked\n" });
 	});
 
 	test("usage errors exit 2 without calling the tool", async () => {
 		let called = false;
-		const reply = await runInBash(parse(["write", "--nope", "x"]), tools, async () => {
+		const reply = await runInBash(parse(["upload", "--nope", "x"]), async () => {
 			called = true;
 			return outcome({ content: [] });
 		});
@@ -309,29 +519,34 @@ describe("runCommand", () => {
 		assert.equal(called, false);
 	});
 
-	test("--list prints each tool's flags and first description line, without excluded tools", async () => {
-		const reply = await runInBash(parse(["--list"]), tools, async () => outcome({ content: [] }));
+	test("shellmode tools --list prints each tool's flags and first description line, without excluded tools", async () => {
+		const reply = await runInBash(parse(["--list"]), async () => outcome({ content: [] }));
 		assert.equal(
 			reply.stdout,
 			[
 				"probe --text <str> [--count <num>] [--limit <int>] [--force] [--options <json>] [--items <json>] [--either <json>]: Exercise every flag type.",
-				"write --path <str> --content <str>: Write a file.",
+				"upload --path <str> --content <str>: Upload a file.",
 				"",
 			].join("\n"),
 		);
 	});
 
-	test("<name> --help lists flags from the schema", async () => {
-		const reply = await runInBash(parse(["probe", "--help"]), tools, async () => outcome({ content: [] }));
-		assert.match(reply.stdout, /--text <string> \(required\)  Some text/);
+	test("shellmode --list prints one line per group that has tools", async () => {
+		const reply = await runInBash(parseCommand(["--list"], undefined, toolScope), async () => outcome({ content: [] }));
+		assert.equal(reply.stdout, "tools: 2 tools. shellmode tools --list lists them\n");
+	});
+
+	test("<tool> --help lists flags from the schema", async () => {
+		const reply = await runInBash(parse(["probe", "--help"]), async () => outcome({ content: [] }));
+		assert.match(reply.stdout, /--text <string> \(required\) {2}Some text/);
 		assert.match(reply.stdout, /--count <number>\n/);
 		assert.match(reply.stdout, /--options <object as JSON>/);
 		assert.match(reply.stdout, /--either <value as JSON>/);
-		assert.match(reply.stdout, /tool probe - <<'EOF'/);
-		assert.doesNotMatch(reply.stdout, /<path>/);
+		assert.match(reply.stdout, /\nUsage: shellmode tools \[--json\] probe \[flags\]\n/);
+		assert.match(reply.stdout, /`shellmode tools probe - <<'EOF'`/);
 	});
 
-	test("<name> --help shows a JSON flag's nested schema, the only place a hidden tool's nested arguments show", async () => {
+	test("<tool> --help shows a JSON flag's nested schema, the only place a hidden tool's nested arguments show", async () => {
 		const query = {
 			type: "object",
 			description: "What to find",
@@ -339,40 +554,61 @@ describe("runCommand", () => {
 			required: ["recordId", "direction"],
 		};
 		const lookup: ToolSpec = { name: "lookup", description: "Look a record up.", parameters: { type: "object", properties: { query } } };
-		const reply = await runInBash(parseCommand(["lookup", "--help"], undefined, [lookup]), [lookup], async () => outcome({ content: [] }));
+		const reply = await runInBash(parseCommand(["tools", "lookup", "--help"], undefined, only(lookup)), async () => outcome({ content: [] }));
 		const { description: _description, ...shape } = query;
 		assert.match(reply.stdout, /\n {2}--query <object as JSON> {2}What to find\n {6}(.*)\n/);
 		assert.deepEqual(JSON.parse(/\n {6}(.*)\n/.exec(reply.stdout)?.[1] ?? ""), shape);
-		const plain = await runInBash(parse(["probe", "--help"]), tools, async () => outcome({ content: [] }));
+		const plain = await runInBash(parse(["probe", "--help"]), async () => outcome({ content: [] }));
 		assert.match(plain.stdout, /--options <object as JSON>\n {2}--items/);
 	});
 
-	test("edit and write --help describe their text forms", async () => {
-		const help = async (name: string) => (await runInBash(parseCommand([name, "--help"], undefined, [edit, write]), tools, async () => outcome({ content: [] }))).stdout;
-		assert.match(await help("edit"), /\ntool edit <path> <<'EOF'\n<<<<<<< SEARCH\nold lines\n=======\nnew lines\n>>>>>>> REPLACE\nEOF\n/);
-		assert.match(await help("write"), /tool write <path> <<'EOF'/);
+	test("<tool> --help keeps a JSON flag's type when it is a list of types", async () => {
+		const id: ToolSpec = { name: "get", description: "Get a record.", parameters: { type: "object", properties: { id: { type: ["string", "integer"], description: "Its id" } } } };
+		const reply = await runInBash(parseCommand(["tools", "get", "--help"], undefined, only(id)), async () => outcome({ content: [] }));
+		assert.match(reply.stdout, /\n {2}--id <value as JSON> {2}Its id\n {6}\{"type":\["string","integer"\]\}\n/);
 	});
 
-	test("a malformed edit block exits 2 without calling the tool", async () => {
-		let called = false;
-		const reply = await runInBash(parseCommand(["edit", "a.txt"], "<<<<<<< SEARCH\na\n", [edit]), [edit], async () => {
-			called = true;
-			return outcome({ content: [] });
-		});
-		assert.equal(reply.exitCode, 2);
-		assert.match(reply.stderr, /has no =======/);
-		assert.equal(called, false);
+	test("the usage teaches shellmode <group> <tool>", async () => {
+		const reply = await runInBash(parseCommand(["--help"], undefined, toolScope), async () => outcome({ content: [] }));
+		assert.equal(
+			reply.stdout,
+			[
+				"Usage:",
+				"  shellmode [--json] <group> <tool> [--key value | --key=value]...",
+				"  shellmode [--json] <group> <tool> -    all arguments as one JSON object on stdin",
+				"  shellmode <group> <tool> --help        the tool's flags",
+				"  shellmode <group> --list               the group's tools, with their flags",
+				"  shellmode --list                       the groups: tools, then one per server",
+				"",
+			].join("\n"),
+		);
+	});
+
+	test("a flag it does not own, and --, are usage errors", async () => {
+		for (const flag of ["--version", "--", "-x"]) {
+			const reply = await runInBash(parseCommand([flag, "install"], undefined, toolScope), async () => outcome({ content: [] }));
+			assert.equal(reply.exitCode, 2, flag);
+			assert.match(reply.stderr, new RegExp(`^expected a group name, got ${flag}\nUsage:\n`), flag);
+		}
 	});
 });
 
 describe("describeShell with bash syntax", () => {
-	const guidance = /^- Make code changes with .*$/m;
+	test("appends the Shellmode section, which lists the tools of the tools group", () => {
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"], NO_GUIDELINES);
+		assert.match(description, /^Run a command\.\n\nIn this shell, `shellmode` runs Pi tools/);
+		assert.match(description, /\n- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists below\./);
+		assert.match(description, /\nGroups:\n- tools \(2 tools\):\n {2}- probe --text <str> .*: Exercise every flag type\.\n {2}- upload --path <str> --content <str>: Upload a file\.$/);
+		assert.doesNotMatch(description, /^ *- (read|edit|write)\b/m);
+	});
 
-	test("appends the Shellmode section listing the callable tools", () => {
-		const description = describeShell(BASH_SYNTAX, "Run a command.", tools, ["bash"], NO_GUIDELINES);
-		assert.match(description, /^Run a command\.\n\nThis shell has a `tool` command/);
-		assert.match(description, /\nTools:\n- probe --text <str> .*: Exercise every flag type\.\n- write --path <str> --content <str>: Write a file\.$/);
-		assert.doesNotMatch(description, /- read\b/);
+	test("names the command it is given", () => {
+		const description = describeShell(BASH_SYNTAX, "epsilon", "Run a command.", [upload], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		assert.doesNotMatch(description, /`shellmode\b|\bshellmode </);
+		assert.match(
+			description,
+			/In this shell, `epsilon` runs Pi tools[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` only works/,
+		);
 	});
 
 	test("gives each tool its flags: required first, optional in brackets, typed placeholders", () => {
@@ -396,88 +632,201 @@ describe("describeShell with bash syntax", () => {
 				required: ["run_id", "job"],
 			},
 		};
-		const lines = describeShell(BASH_SYNTAX, "Run a command.", [log], ["bash"], NO_GUIDELINES).split("\n");
+		const lines = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [log], ["bash"], NO_GUIDELINES).split("\n");
 		assert.equal(
 			lines.at(-1),
-			"- get_log --run_id <int> --job <str> [--offset <int>] [--verbose] [--scale <num>] [--status <success|failure|cancelled>] [--order <str>] [--filter <json>] [--ids <json>] [--either <json>]: Read a job's log.",
+			"  - get_log --run_id <int> --job <str> [--offset <int>] [--verbose] [--scale <num>] [--status <success|failure|cancelled>] [--order <str>] [--filter <json>] [--ids <json>] [--either <json>]: Read a job's log.",
 		);
-	});
-
-	test("points code changes at tool edit, with a block example, when edit is callable but not declared", () => {
-		const description = describeShell(BASH_SYNTAX, "Run a command.", [edit, write], ["bash"], NO_GUIDELINES);
-		assert.match(description, guidance);
-		const line = guidance.exec(description)?.[0] ?? "";
-		assert.match(line, /`tool edit`/);
-		assert.match(line, /create files with `tool write <path> <<'EOF'`/);
-		assert.match(line, /Shell commands remain the right tool for mechanical rewrites across many files/);
-		assert.match(line, /one or more blocks/);
-		assert.doesNotMatch(description, /tool edit -|"oldText"/);
-		const example = /^tool edit (\S+) <<'EOF'\n([^]*?)\nEOF$/m.exec(description);
-		assert.ok(example, description);
-		assert.deepEqual(callArgs(parseCommand(["edit", example[1]!], `${example[2]}\n`, [edit])), {
-			path: "src/app.js",
-			edits: [{ oldText: "const retries = 3;", newText: "const retries = 5;" }],
-		});
-	});
-
-	test("names the declared edit and write tools themselves, without the tool edit example", () => {
-		const description = describeShell(BASH_SYNTAX, "Run a command.", [edit, write], ["bash", "edit", "write"], NO_GUIDELINES);
-		const line = guidance.exec(description)?.[0] ?? "";
-		assert.match(line, /the `edit` tool/);
-		assert.match(line, /create files with the `write` tool\./);
-		assert.doesNotMatch(description, /`tool edit`|tool edit |<<<<<<< SEARCH|tool write </);
-	});
-
-	test("leaves out file creation when write is not callable", () => {
-		const line = guidance.exec(describeShell(BASH_SYNTAX, "Run a command.", [edit], ["bash"], NO_GUIDELINES))?.[0] ?? "";
-		assert.match(line, /`tool edit`/);
-		assert.doesNotMatch(line, /create files/);
-	});
-
-	test("has no edit guidance when edit is not callable", () => {
-		const description = describeShell(BASH_SYNTAX, "Run a command.", tools, ["bash", "edit"], NO_GUIDELINES);
-		assert.doesNotMatch(description, /code changes|tool edit/);
 	});
 
 	test("shows an undeclared tool's guidelines under its line", () => {
 		const guidelines = new Map([["probe", ["Call probe once per file.", "  ", "  Prefer --text over --options.  "]]]);
-		const description = describeShell(BASH_SYNTAX, "Run a command.", tools, ["bash"], guidelines);
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"], guidelines);
 		const listing = description.split("\n").slice(-4);
-		assert.match(listing[0]!, /^- probe --text <str> .*: Exercise every flag type\.$/);
-		assert.deepEqual(listing.slice(1), ["  - Call probe once per file.", "  - Prefer --text over --options.", "- write --path <str> --content <str>: Write a file."]);
+		assert.match(listing[0]!, /^ {2}- probe --text <str> .*: Exercise every flag type\.$/);
+		assert.deepEqual(listing.slice(1), ["    - Call probe once per file.", "    - Prefer --text over --options.", "  - upload --path <str> --content <str>: Upload a file."]);
 	});
 
-	test("leaves out the guidelines of declared tools, which the system prompt has, and of the file tools, which the edit line covers", () => {
-		const guidelines = new Map([
-			["probe", ["Call probe once per file."]],
-			["edit", ["Each edits[].oldText must match."]],
-			["write", ["Use write only for new files."]],
-		]);
-		const description = describeShell(BASH_SYNTAX, "Run a command.", [probe, edit, write], ["bash", "probe"], guidelines);
-		assert.doesNotMatch(description, /^ {2}- /m);
+	test("leaves out the guidelines of declared tools, which the system prompt has", () => {
+		const guidelines = new Map([["probe", ["Call probe once per file."]]]);
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [probe, upload], ["bash", "probe"], guidelines);
+		assert.doesNotMatch(description, /^ {4}- /m);
 	});
 
-	test("leaves the description alone when tool has nothing to call", () => {
-		assert.equal(describeShell(BASH_SYNTAX, "Run a command.", excluded, ["bash"], NO_GUIDELINES), "Run a command.");
+	test("leaves the description alone when the command has nothing to call", () => {
+		assert.equal(describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(splitTools("shellmode", excluded, () => undefined, new Map())), ["bash"], NO_GUIDELINES), "Run a command.");
 	});
 
-	test("gives each namespace one line after the tools, with its count and description", () => {
+	test("gives each namespace's group one line after the tools group, with its count and description", () => {
 		const groups = [{ name: "ci", description: "CI for this repository\nGitHub Actions", count: 5 }, { name: "wiki", count: 1 }];
-		const lines = describeShell(BASH_SYNTAX, "Run a command.", [write], ["bash"], NO_GUIDELINES, groups).split("\n");
-		assert.deepEqual(lines.slice(-5), [
-			"Tools:",
-			"- write --path <str> --content <str>: Write a file.",
-			"More tools, by namespace. `tool --list | grep <word>` lists them with their flags:",
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [upload], ["bash"], NO_GUIDELINES, groups);
+		assert.match(description, /\n- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`\./);
+		assert.deepEqual(description.split("\n").slice(-5), [
+			"Groups:",
+			"- tools (1 tool):",
+			"  - upload --path <str> --content <str>: Upload a file.",
 			"- ci (5 tools): CI for this repository",
 			"- wiki (1 tool)",
 		]);
 	});
 
-	test("writes the section when only namespaces have tools", () => {
-		const description = describeShell(BASH_SYNTAX, "Run a command.", excluded, ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
-		assert.match(description, /^Run a command\.\n\nThis shell has a `tool` command/);
-		assert.doesNotMatch(description, /Tools:/);
-		assert.match(description, /\nMore tools, by namespace\. .*:\n- ci \(2 tools\)$/);
+	test("teaches the same grammar when only namespaces have tools", () => {
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		assert.equal(
+			description,
+			[
+				"Run a command.",
+				"",
+				"In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
+				"- `shellmode <group> <tool> --key value` or `--key=value`, with the flags `shellmode <group> --list` lists. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.",
+				"- `shellmode <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.",
+				"- `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.",
+				"- Output goes to stdout and errors to stderr. Exit codes: 0 ok, 1 the tool failed or was blocked, 2 usage error (nothing ran), 3 bridge unavailable. `shellmode` only works while this bash call runs, so background jobs that outlive the call get 3.",
+				"- Run independent calls in parallel with `&` and `wait`, or `xargs -P`.",
+				"Groups:",
+				"- ci (2 tools)",
+			].join("\n"),
+		);
+	});
+});
+
+describe("groupNames", () => {
+	const mcp = (...names: string[]) => names.map((name) => ({ namespace: `mcp__${name}` }));
+
+	test("gives an MCP server its name as its tools spell it, whichever alias names it", () => {
+		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "mcp__ci_runs", alias: "ci-runs" }, ...mcp("zapier")])), { mcp__ci_runs: "ci_runs", mcp__zapier: "zapier" });
+	});
+
+	test("gives another namespace its alias, else its own name", () => {
+		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "tickets_ns", alias: "tickets" }, { namespace: "_internal" }])), { tickets_ns: "tickets", _internal: "_internal" });
+	});
+
+	test("falls back to Pi's name for tools or a flag, and leaves any other word, a name a tool has among them, alone", () => {
+		assert.deepEqual(Object.fromEntries(groupNames(mcp("tools", "--list", "-x", "config", "install", "list", "zapier", "probe"))), {
+			mcp__tools: "mcp__tools",
+			"mcp__--list": "mcp__--list",
+			"mcp__-x": "mcp__-x",
+			mcp__config: "config",
+			mcp__install: "install",
+			mcp__list: "list",
+			mcp__zapier: "zapier",
+			mcp__probe: "probe",
+		});
+	});
+
+	test("gives none of the namespaces that want one name that name, whatever their order", () => {
+		const docs = [{ namespace: "mcp__docs" }, { namespace: "docs" }, { namespace: "manuals", alias: "docs" }];
+		for (const order of [docs, [...docs].reverse()]) {
+			assert.deepEqual(Object.fromEntries(groupNames(order)), { mcp__docs: "mcp__docs", docs: "docs", manuals: "manuals" });
+		}
+		// The name one namespace wants as Pi's is the name another wants as its own.
+		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "mcp__mcp__docs" }, { namespace: "mcp__docs" }])), { mcp__mcp__docs: "mcp__mcp__docs", mcp__docs: "docs" });
+	});
+
+	test("gives no group to a namespace whose own name and Pi's are both taken, or are no word", () => {
+		assert.deepEqual(Object.fromEntries(groupNames([{ namespace: "my tools" }, { namespace: "tools" }, { namespace: "-x", alias: "--list" }])), {});
+	});
+});
+
+describe("splitTools", () => {
+	const ns = (name: string): ToolSpec => ({ name, description: `${name} tool`, parameters: { type: "object", properties: {} } });
+	const namespaceOf = (name: string) => /^(mcp__[^_]+(?:_[^_]+)*?)__/.exec(name)?.[1];
+	const leavesOf = (scope: CommandScope) => scope.groups.filter(({ namespace }) => namespace).map(({ name, tools }) => [name, tools.map((tool) => [tool.name, tool.piName])]);
+	const namesOf = (scope: CommandScope) => toolsOf(scope).map(({ name }) => name);
+
+	test("moves a namespace's tools to its group under their leaf names, and the rest to the tools group, first", () => {
+		const scope = splitTools("shellmode", [upload, ns("mcp__zapier__find_files"), ns("mcp__zapier__send")], namespaceOf, new Map([["mcp__zapier", "zapier"]]));
+		assert.deepEqual(scope.groups[0], { name: "tools", tools: [{ ...upload, guidelines: [] }] });
+		assert.deepEqual(leavesOf(scope), [["zapier", [["find_files", "mcp__zapier__find_files"], ["send", "mcp__zapier__send"]]]]);
+	});
+
+	test("leaves out Pi's excluded tools by their full names, so a server's write tool stays", () => {
+		const scope = splitTools("shellmode", [...excluded, ns("mcp__fs__write")], namespaceOf, new Map([["mcp__fs", "fs"]]));
+		assert.deepEqual(namesOf(scope), []);
+		assert.deepEqual(leavesOf(scope), [["fs", [["write", "mcp__fs__write"]]]]);
+	});
+
+	test("keeps a tool's full name when its leaf is empty or starts with -, which no command could run", () => {
+		const scope = splitTools("shellmode", [ns("mcp__ci__"), ns("mcp__ci__-x"), ns("mcp__ci__run")], namespaceOf, new Map([["mcp__ci", "ci"]]));
+		assert.deepEqual(leavesOf(scope), [["ci", [["mcp__ci__", "mcp__ci__"], ["mcp__ci__-x", "mcp__ci__-x"], ["run", "mcp__ci__run"]]]]);
+	});
+
+	test("ends when two tools have the same name", () => {
+		const scope = splitTools("shellmode", [ns("mcp__ci__run"), ns("mcp__ci__run")], namespaceOf, new Map([["mcp__ci", "ci"]]));
+		assert.deepEqual(leavesOf(scope), [["ci", [["mcp__ci__run", "mcp__ci__run"], ["mcp__ci__run", "mcp__ci__run"]]]]);
+	});
+
+	test("gives a namespace without a name no group, and a group without tools an empty one", () => {
+		const scope = splitTools("shellmode", [ns("mcp__wiki__read")], namespaceOf, new Map([["mcp__ci", "ci"]]));
+		assert.deepEqual(scope.groups, [
+			{ name: "tools", tools: [] },
+			{ name: "ci", namespace: "mcp__ci", tools: [] },
+		]);
+	});
+});
+
+describe("a namespace's group", () => {
+	const scope = splitTools("shellmode", [{ ...upload, name: "mcp__zapier__upload" }, probe], (name) => (name.startsWith("mcp__zapier__") ? "mcp__zapier" : undefined), new Map([["mcp__zapier", "zapier"]]), () => [
+		"Use absolute paths.",
+		" ",
+	]);
+	const calls: unknown[] = [];
+	const run = (argv: string[], stdin?: string) =>
+		runCommand(
+			parseCommand(argv, stdin, scope),
+			async (name, args) => {
+				calls.push([name, args]);
+				return { isError: false, result: { content: [{ type: "text", text: "done" }], structuredContent: { ok: true } } };
+			},
+			BASH_SYNTAX,
+			noImages,
+		);
+
+	test("runs its tools by their leaf names, with flags, with --json on either side of it, and from stdin", async () => {
+		calls.length = 0;
+		assert.equal((await run(["zapier", "upload", "--path", "a", "--content", "b"])).stdout, "done\n");
+		assert.equal((await run(["--json", "zapier", "upload", "--path", "a", "--content", "b"])).stdout, '{"ok":true}\n');
+		assert.equal((await run(["zapier", "--json", "upload", "--path", "a", "--content", "b"])).stdout, '{"ok":true}\n');
+		assert.equal((await run(["zapier", "upload", "-"], '{"path":"a","content":"b"}')).stdout, "done\n");
+		assert.equal((await run(["tools", "probe", "--text", "t"])).stdout, "done\n");
+		assert.deepEqual(calls, [...Array.from({ length: 4 }, () => ["mcp__zapier__upload", { path: "a", content: "b" }]), ["probe", { text: "t" }]]);
+	});
+
+	test("names itself in its usage, help and errors", async () => {
+		assert.equal(
+			(await run(["zapier"])).stderr,
+			[
+				"Usage:",
+				"  shellmode zapier [--json] <tool> [--key value | --key=value]...",
+				"  shellmode zapier [--json] <tool> -    all arguments as one JSON object on stdin",
+				"  shellmode zapier <tool> --help        the tool's flags",
+				"  shellmode zapier --list               the group's tools, with their flags",
+				"",
+			].join("\n"),
+		);
+		assert.equal((await run(["zapier", "--help"])).stdout, (await run(["zapier"])).stderr);
+		const help = (await run(["zapier", "upload", "--help"])).stdout;
+		assert.match(help, /^Upload a file\.\n- Use absolute paths\.\n\nUsage: shellmode zapier \[--json\] upload \[flags\]\n/);
+		assert.match(help, /`shellmode zapier upload - <<'EOF'`\n$/);
+		assert.equal((await run(["zapier", "nosuch"])).stderr, 'unknown tool "nosuch" of shellmode zapier\nTools: upload\n');
+		assert.equal((await run(["zapier", "upload", "--nope", "x"])).stderr, "upload: unknown flag --nope. Run shellmode zapier upload --help\n");
+		assert.equal((await run(["zapier", "upload", "--path", "a", "--content", "b", "--json"])).stderr, "--json goes before the tool name: shellmode zapier --json <tool> ...\n");
+	});
+
+	test("lists its tools by their leaf names, each with its guidelines", async () => {
+		assert.equal((await run(["zapier", "--list"])).stdout, "upload --path <str> --content <str>: Upload a file.\n  - Use absolute paths.\n");
+		assert.equal((await run(["tools", "--list"])).stdout, "probe --text <str> [--count <num>] [--limit <int>] [--force] [--options <json>] [--items <json>] [--either <json>]: Exercise every flag type.\n  - Use absolute paths.\n");
+	});
+
+	test("gets one line in shellmode --list, after the tools group", async () => {
+		assert.equal((await run(["--list"])).stdout, "tools: 1 tool. shellmode tools --list lists it\nzapier: 1 tool. shellmode zapier --list lists it\n");
+	});
+
+	test("is named, with the tools group, by an unknown group's error, a bare tool's name among them", async () => {
+		assert.equal((await run(["zappier", "--list"])).stderr, 'unknown group "zappier"\nGroups: tools, zapier\n');
+		assert.equal((await run(["Install"])).stderr, 'unknown group "Install"\nGroups: tools, zapier\n');
+		assert.equal((await run(["probe", "--text", "t"])).stderr, 'unknown group "probe"\nGroups: tools, zapier\n');
+		assert.equal((await run(["--json", "upload", "-"], "{}")).stderr, 'unknown group "upload"\nGroups: tools, zapier\n');
 	});
 });
 
@@ -486,58 +835,63 @@ describe("rewriteServersSection", () => {
 		entry: { name, source: "test", config: { command: "server", exposure, ...(description && { description }) } },
 	});
 
-	test("points Pi's section for codemode and tool_search servers at tool --list, and keeps the descriptions", () => {
-		const section = renderServersSection([server("docs", "codemode", "Product docs"), server("ci", "deferred", "CI runs")]) ?? "";
+	const nameOf = (namespace: string) => namespace.replace(/^mcp__/, "");
+
+	test("names each codemode and tool_search server by its group, says how to run one with the command, and keeps the descriptions", () => {
+		const section = renderServersSection([server("docs", "codemode", "Product docs"), server("git", "deferred", "Git history")]) ?? "";
 		assert.match(section, /`codemode`.*`tool_search`/);
 		assert.equal(
-			rewriteServersSection(section),
+			rewriteServersSection(section, "shellmode", (namespace) => (namespace === "mcp__git" ? "mcp__git" : nameOf(namespace))),
 			[
-				"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command, and `tool --list` finds them.",
-				"- mcp__ci: CI runs",
-				"- mcp__docs: Product docs",
+				"MCP servers whose tools are not declared to you. Each server below is a group of the `shellmode` shell command: `shellmode <server> --list` lists its tools with their flags, `shellmode <server> <tool> --key value` runs one, and `shellmode <server> <tool> --help` describes it.",
+				"- docs: Product docs",
+				"- mcp__git: Git history",
 			].join("\n"),
 		);
+		assert.match(rewriteServersSection(section, "epsilon", nameOf), /^MCP servers whose tools are not declared to you\. Each server below is a group of the `epsilon` shell command: `epsilon <server> --list`/);
 	});
 
-	test("finds the servers past the section's limit with tool --list", () => {
+	test("finds the servers past the section's limit with shellmode --list", () => {
 		const servers = Array.from({ length: 200 }, (_, index) => server(`server_${index}`, "deferred"));
-		const lines = rewriteServersSection(renderServersSection(servers) ?? "").split("\n");
-		assert.match(lines[0]!, /`tool --list` finds them\.$/);
-		assert.match(lines.at(-1)!, /^- … \d+ more servers; find their tools with `tool --list`$/);
-		assert.ok(lines.slice(1, -1).every((line) => /^- mcp__server_\d+$/.test(line)), lines.join("\n"));
+		const lines = rewriteServersSection(renderServersSection(servers) ?? "", "shellmode", nameOf).split("\n");
+		assert.match(lines[0]!, /`shellmode <server> <tool> --help` describes it\.$/);
+		assert.match(lines.at(-1)!, /^- … \d+ more servers; find their tools with `shellmode --list`$/);
+		assert.ok(lines.slice(1, -1).every((line) => /^- server_\d+$/.test(line)), lines.join("\n"));
+	});
+
+	test("leaves a server without a group, and what Pi says of codemode and tool_search, as Pi wrote them", () => {
+		const section = renderServersSection([server("docs", "codemode", "Product docs"), server("git", "deferred", "Git history")]) ?? "";
+		assert.equal(rewriteServersSection(section, "shellmode", (namespace) => (namespace === "mcp__docs" ? "docs" : undefined)), section.replace(/^- mcp__docs \(codemode\)/m, "- docs"));
+		const many = renderServersSection(Array.from({ length: 200 }, (_, index) => server(`server_${index}`, "deferred"))) ?? "";
+		const rewritten = rewriteServersSection(many, "shellmode", (namespace) => (namespace === "mcp__server_0" ? undefined : nameOf(namespace)));
+		assert.equal(rewritten.split("\n")[0], many.split("\n")[0]);
+		assert.match(rewritten, /\n- … \d+ more servers; find their tools with searchTools\(\)$/);
 	});
 
 	test("leaves text it does not know alone, such as a server description that quotes the section", () => {
 		const text = "Servers you can reach.\n- mcp__ci (remote): CI runs";
-		assert.equal(rewriteServersSection(text), text);
+		assert.equal(rewriteServersSection(text, "shellmode", nameOf), text);
 		const quoting = renderServersSection([server("docs", "deferred", "Docs; find their tools with searchTools()")]) ?? "";
-		assert.match(rewriteServersSection(quoting), /\n- mcp__docs: Docs; find their tools with searchTools\(\)$/);
+		assert.match(rewriteServersSection(quoting, "shellmode", nameOf), /\n- docs: Docs; find their tools with searchTools\(\)$/);
+	});
+
+	test("sectionServers finds each listed server's namespace", () => {
+		const section = renderServersSection([server("docs", "codemode"), server("ci-runs", "deferred")]) ?? "";
+		assert.deepEqual(sectionServers(section), [{ namespace: "mcp__ci_runs" }, { namespace: "mcp__docs" }]);
 	});
 });
 
 describe("describeShell with PowerShell syntax", () => {
-	test("writes the section in PowerShell: here-strings, $LASTEXITCODE, Select-String, and no bash syntax", () => {
-		const description = describeShell(PWSH_SYNTAX, "Run a command.", [edit, write], ["powershell"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
-		assert.match(description, /^- A here-string piped to `tool <name> -`, holding one JSON object of all arguments: /m);
+	test("writes the section in PowerShell: here-strings, $LASTEXITCODE, and no bash syntax", () => {
+		const description = describeShell(PWSH_SYNTAX, "shellmode", "Run a command.", [upload], ["powershell"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		assert.match(description, /^- A here-string piped to `shellmode <group> <tool> -`, holding one JSON object of all arguments: /m);
 		assert.match(description, /`\$LASTEXITCODE` holds the exit code: 0 ok, .* while this powershell call runs/);
-		assert.match(description, /create files with a here-string piped to `tool write <path>`\./);
-		assert.match(description, /^More tools, by namespace\. `tool --list \| Select-String <word>` lists them/m);
+		assert.match(description, /^Groups:\n- tools \(1 tool\):$/m);
 		assert.doesNotMatch(description, /<<'EOF'|^EOF$|this bash call|xargs|`&` and `wait`|grep/m);
 	});
 
-	test("the edit example is a here-string whose text tool edit reads as one block", () => {
-		const description = describeShell(PWSH_SYNTAX, "Run a command.", [edit, write], ["powershell"], NO_GUIDELINES);
-		const example = /^@'\n([^]*?)\n'@ \| tool edit (\S+)$/m.exec(description);
-		assert.ok(example, description);
-		// The shim ends each piped line with a newline.
-		assert.deepEqual(callArgs(parseCommand(["edit", example[2]!], `${example[1]}\n`, [edit])), {
-			path: "src/app.js",
-			edits: [{ oldText: "const retries = 3;", newText: "const retries = 5;" }],
-		});
-	});
-
 	test("names the parallel form of the PowerShell that runs", () => {
-		const parallel = (syntax: ShellSyntax) => /^- Run independent calls in parallel with (.*)\.$/m.exec(describeShell(syntax, "", [write], [], NO_GUIDELINES))?.[1];
+		const parallel = (syntax: ShellSyntax) => /^- Run independent calls in parallel with (.*)\.$/m.exec(describeShell(syntax, "shellmode", "", [upload], [], NO_GUIDELINES))?.[1];
 		assert.equal(parallel(PWSH_SYNTAX), "`ForEach-Object -Parallel`");
 		assert.equal(
 			parallel(WINDOWS_POWERSHELL_SYNTAX),
@@ -546,75 +900,9 @@ describe("describeShell with PowerShell syntax", () => {
 		assert.equal(parallel(BASH_SYNTAX), "`&` and `wait`, or `xargs -P`");
 	});
 
-	test("tool <name> --help shows stdin as a here-string", async () => {
-		const help = async (name: string) =>
-			(await runCommand(parseCommand([name, "--help"], undefined, [edit, write]), [edit, write], async () => ({ isError: false, result: { content: [] } }), PWSH_SYNTAX)).stdout;
-		assert.match(await help("edit"), /\n@'\n<<<<<<< SEARCH\nold lines\n=======\nnew lines\n>>>>>>> REPLACE\n'@ \| tool edit <path>\n/);
-		assert.match(await help("write"), /one JSON object on stdin: a here-string piped to `tool write -`\n.*a here-string piped to `tool write <path>`/);
-		assert.doesNotMatch(await help("edit"), /<<'EOF'/);
-	});
-});
-
-describe("rebaseFilePath", () => {
-	/** Where Pi's edit and write tools put `path` when they resolve it against `cwd`, by Pi's own resolver. */
-	const piPuts = (path: unknown, cwd: string) => resolveToCwd(path as string, cwd);
-	const outside = resolve("elsewhere");
-	const forms = [
-		"cfg.txt",
-		"./a/b.txt",
-		"../up.txt",
-		".",
-		"..",
-		"@cfg.txt",
-		"@sub2/cfg.txt",
-		"@@cfg.txt",
-		"~backup.txt",
-		"~$report.docx",
-		"~/notes.txt",
-		"~",
-		String.raw`~\notes.txt`,
-		"file:notes.txt",
-		"../@cfg.txt",
-		"../@@cfg.txt",
-		"../~/notes.txt",
-		// On Windows, file c's alternate data stream, which Pi would read as a path on drive C when relative.
-		"../c:ads1",
-		pathToFileURL(join(outside, "url.txt")).href,
-		join(outside, "abs.txt"),
-	];
-
-	for (const piCwd of [resolve("project"), resolve("My\u00A0Project")]) {
-		test(`after a cd, Pi in ${basename(piCwd)} finds each path form where the shell would`, () => {
-			// Pi would read a relative `@app/...` as a file mention and `~/...` as a home path.
-			for (const movedTo of [join(piCwd, "sub"), join(piCwd, "@app"), join(piCwd, "~"), outside]) {
-				for (const path of forms) {
-					const rebased = rebaseFilePath("write", { path, content: "x" }, movedTo, [piCwd]);
-					assert.equal(piPuts(rebased.path, piCwd), piPuts(path, movedTo), `${path} from ${movedTo}`);
-				}
-			}
-		});
-	}
-
-	test("a path that stays inside Pi's directory stays relative, as in Pi's own calls", () => {
-		const piCwd = resolve("project");
-		assert.deepEqual(rebaseFilePath("edit", { path: "cfg.txt", edits: [] }, join(piCwd, "sub"), [piCwd]), { path: join("sub", "cfg.txt"), edits: [] });
-	});
-
-	test("a path inside the real directory of a linked Pi directory stays relative too", () => {
-		// Pi works in `link`, whose real path is `real`. A shell child reports the real path after `cd sub`.
-		const [link, real] = [resolve("link"), resolve("real")];
-		assert.deepEqual(rebaseFilePath("write", { path: "cfg.txt" }, join(real, "sub"), [link, real]), { path: join("sub", "cfg.txt") });
-	});
-
-	test("keeps the very same arguments while the shell has not moved, for other tools, and for a path that is not a string", () => {
-		const piCwd = resolve("project");
-		const movedTo = join(piCwd, "sub");
-		const args = { path: "cfg.txt", content: "x" };
-		assert.equal(rebaseFilePath("write", args, undefined, [piCwd]), args);
-		// A GitHub tool's path names a file in a repo.
-		const github = { owner: "o", repo: "r", path: "src/index.ts" };
-		assert.equal(rebaseFilePath("get_file_contents", github, movedTo, [piCwd]), github);
-		const invalid = { path: 7, content: "x" };
-		assert.equal(rebaseFilePath("write", invalid, movedTo, [piCwd]), invalid);
+	test("shellmode tools <tool> --help shows stdin as a here-string", async () => {
+		const reply = await runCommand(parseCommand(["tools", "upload", "--help"], undefined, only(upload)), async () => ({ isError: false, result: { content: [] } }), PWSH_SYNTAX, noImages);
+		assert.match(reply.stdout, /\nOr pass every argument as one JSON object on stdin: a here-string piped to `shellmode tools upload -`\n$/);
+		assert.doesNotMatch(reply.stdout, /<<'EOF'/);
 	});
 });

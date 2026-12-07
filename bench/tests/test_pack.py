@@ -10,16 +10,21 @@ from pack import WORKTREE
 
 
 @pytest.mark.parametrize("ref", ["2a18d4d", WORKTREE])
-def test_pack_keeps_the_npm_files_and_the_shim_exec_bit(ref, tmp_path):
+def test_pack_keeps_the_npm_files(ref, tmp_path):
     package = pack.pack(ref, tmp_path)
     with tarfile.open(package.path) as archive:
         members = {member.name: member for member in archive.getmembers()}
-    assert members["pi-shellmode/bin/tool"].mode == 0o755
-    assert members["pi-shellmode/bin/tool.ps1"].mode == 0o644
     assert "pi-shellmode/package.json" in members
     assert "pi-shellmode/src/index.ts" in members
     assert not any(name.startswith(("pi-shellmode/test/", "pi-shellmode/docs/")) for name in members)
     assert len(package.commit) == 40
+
+
+def test_pack_keeps_a_committed_shim_exec_bit(tmp_path):
+    with tarfile.open(pack.pack("2a18d4d", tmp_path).path) as archive:
+        members = {member.name: member for member in archive.getmembers()}
+    assert members["pi-shellmode/bin/tool"].mode == 0o755
+    assert members["pi-shellmode/bin/tool.ps1"].mode == 0o644
 
 
 def test_pack_is_deterministic(tmp_path):

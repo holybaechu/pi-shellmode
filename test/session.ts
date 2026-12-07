@@ -1,18 +1,23 @@
 // A real Pi session for tests: a faux model that issues one shell call per prompt, real shells, no discovered resources.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type JsonObject, type Message, type Tool, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
+import { fileURLToPath } from "node:url";
+import { type JsonObject, type Message, type Tool, type ToolResultMessage, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	createAgentSession,
+	createMcpExtension,
 	DefaultResourceLoader,
 	type ExtensionFactory,
+	type ExtensionAPI,
+	type ExtensionUIContext,
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { Shell } from "../src/command.ts";
 
 export interface ShellResult {
@@ -23,6 +28,8 @@ export interface ShellResult {
 	readonly declared: ReadonlyMap<string, Tool>;
 	/** The text of the request's system messages, as the provider received them. */
 	readonly system: string;
+	/** The result's content as the next request carried it to the provider. */
+	readonly sent: ToolResultMessage["content"];
 }
 
 export interface TestSession {
@@ -47,17 +54,54 @@ export interface SessionOptions {
 	readonly defaultTools?: readonly string[];
 	/** The `shellPath` setting. */
 	readonly shellPath?: string;
-	/** Pi's working directory is a link to the real one: a junction on Windows, a symlink elsewhere. */
-	readonly linkedCwd?: boolean;
+	/** The `shellCommandPrefix` setting. */
+	readonly shellCommandPrefix?: string;
+}
+
+/** Binds a UI that records each message extensions show with `notify`, as `<type>: <message>`, and each error of their handlers. */
+export async function recordUI(session: AgentSession): Promise<{ notices: string[]; errors: string[] }> {
+	const notices: string[] = [];
+	const errors: string[] = [];
+	const uiContext = { notify: (message: string, type = "info") => notices.push(`${type}: ${message}`) } as unknown as ExtensionUIContext;
+	await session.bindExtensions({ uiContext, onError: ({ error }) => errors.push(error) });
+	return { notices, errors };
+}
+
+/** An extension tool that echoes its arguments as JSON, so a test sees exactly what reached it. `--s fail` makes it fail. */
+export function probeTool(pi: ExtensionAPI) {
+	pi.registerTool({
+		name: "probe",
+		label: "probe",
+		description: "Echo the arguments as JSON.",
+		parameters: Type.Object({ n: Type.Integer(), s: Type.Optional(Type.String()), x: Type.Optional(Type.Number()) }),
+		execute: async (_toolCallId, params) => {
+			if (params.s === "fail") throw new Error("probe failed");
+			return { content: [{ type: "text", text: JSON.stringify(params) }], details: undefined };
+		},
+	});
+}
+
+const MCP_SERVER = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+
+/**
+ * Registers test/fixtures/mcp-server.mjs as the MCP server `name`, described as "Echoes text back". It connects `delayMs`
+ * after it starts.
+ */
+export function mcpServer(name: string, exposure: "codemode" | "deferred" | "direct", delayMs = 0) {
+	return (pi: ExtensionAPI) =>
+		pi.registerMcpServer(name, { command: process.execPath, args: [MCP_SERVER, String(delayMs)], exposure, description: "Echoes text back" });
+}
+
+/** Pi's MCP extension without mcp.json, so the registered servers are the only ones. Pi loads it after every other extension. */
+export function mcpExtension(logPath: string) {
+	return createMcpExtension({ loadConfig: () => ({ servers: [], errors: [] }), logPath });
 }
 
 export async function openSession(options: SessionOptions): Promise<TestSession> {
 	const root = await mkdtemp(join(tmpdir(), "shellmode-e2e-"));
-	const work = join(root, "work");
-	const cwd = options.linkedCwd ? join(root, "link") : work;
+	const cwd = join(root, "work");
 	const agentDir = join(root, "agent");
-	await mkdir(work);
-	if (options.linkedCwd) await symlink(work, cwd, "junction");
+	await mkdir(cwd);
 	await mkdir(agentDir);
 
 	const faux = fauxProvider();
@@ -71,6 +115,7 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 	const settingsManager = SettingsManager.inMemory({
 		...(options.defaultTools && { defaultTools: [...options.defaultTools] }),
 		...(options.shellPath && { shellPath: options.shellPath }),
+		...(options.shellCommandPrefix && { shellCommandPrefix: options.shellCommandPrefix }),
 	});
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
@@ -100,19 +145,24 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 		const id = `${name}-${++calls}`;
 		let declared: ReadonlyMap<string, Tool> = new Map();
 		let system = "";
+		let sent: ToolResultMessage["content"] = [];
 		faux.setResponses([
 			(context) => {
 				declared = declaredTools(context.messages);
 				system = context.messages.flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : [])).join("\n\n");
 				return fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
 			},
-			fauxAssistantMessage("done"),
+			(context) => {
+				const result = context.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
+				sent = result?.role === "toolResult" ? result.content : [];
+				return fauxAssistantMessage("done");
+			},
 		]);
 		await session.prompt(`run ${id}`);
 		const result = session.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
 		assert.ok(result && result.role === "toolResult", `no tool result for ${id}`);
 		const output = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-		return { id, output, isError: result.isError, declared, system };
+		return { id, output, isError: result.isError, declared, system, sent };
 	};
 	const run = (shell: Shell, command: string) => call(shell, { command });
 	return {

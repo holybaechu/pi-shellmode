@@ -40,4 +40,4 @@ Fixed on 2026-12-05 for every experiment, from the calibrations in `frozen.json`
   - Ten runs only show the flip rate is likely under 30%.
 - Judge cost is recorded separately and never enters R.
 
-Freehand compared round means and raw dollar differences; we compare per-task medians as log ratios.
+We compare per-task medians as log ratios, not round means or raw dollar differences.

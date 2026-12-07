@@ -13,7 +13,7 @@
   <img src="docs/assets/hero-light.svg" alt="A bash loop that calls an MCP fetch tool">
 </picture>
 
-The model gets one tool, its shell. `edit`, `write` and your extensions' tools become `tool` commands inside it. Above, one bash call loops over three homepages, fetches each with an MCP server's tool, and greps out the install lines. Each `tool` call still goes through Pi's hooks and permission checks.
+The model gets one tool, its shell, and edits files with it. Your extensions' tools and MCP servers become `shellmode` commands inside it. Above, one bash call loops over three homepages, fetches each with the `fetch` server, and greps out the install lines. Each call still goes through Pi's hooks and permission checks.
 
 ## Try it
 
@@ -26,7 +26,7 @@ You need Pi 1.7.0 or later. On Windows, Pi's `bash` is Git Bash. To use PowerShe
 
 ## Documentation
 
-- [The `tool` command](docs/tool-command.md)
+- [The `shellmode` command](docs/command.md)
 - [Configuration](docs/configuration.md)
 - [How it works](docs/how-it-works.md)
 - [Windows](docs/windows.md)

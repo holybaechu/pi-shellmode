@@ -279,6 +279,11 @@ def arm_order(index: int, rep: int) -> tuple[Arm, Arm]:
     return ("baseline", "candidate") if (index + rep) % 2 else ("candidate", "baseline")
 
 
+def pick(tasks: list[dict], split: str, sources: list[str] | None) -> list[dict]:
+    """The frozen tasks of one split, of the given sources only when some are given."""
+    return [entry for entry in tasks if entry["split"] == split and (not sources or entry["source"] in sources)]
+
+
 def ab(args: argparse.Namespace) -> int:
     frozen = harbor_io.read_json(FROZEN)
     if not frozen:
@@ -288,7 +293,7 @@ def ab(args: argparse.Namespace) -> int:
     if not prereg.is_file():
         print(f"{prereg}: no pre-registration. Fill in bench/preregistration.md first, as a copy.")
         return 1
-    picked = [entry for entry in frozen["tasks"] if entry["split"] == args.split]
+    picked = pick(frozen["tasks"], args.split, args.sources)
     drift = []
     for entry in picked:
         task = Task(entry["source"], entry["task"])
@@ -313,7 +318,7 @@ def ab(args: argparse.Namespace) -> int:
     exp = new_experiment(args.name or f"ab-{args.split}-{args.model.removeprefix('claude-')}-{stamp()}")
     shutil.copyfile(prereg, exp / "preregistration.md")
     plan = {"name": exp.name, "kind": "ab", "created": stamp(), "model": args.model, "judge_model": args.judge_model,
-            "split": args.split, "reps": args.reps, "frozen_sha256": sha256_file(FROZEN),
+            "split": args.split, "sources": args.sources, "reps": args.reps, "frozen_sha256": sha256_file(FROZEN),
             "prereg_sha256": sha256_file(prereg),
             "arms": package_arms(exp, {"baseline": args.baseline, "candidate": args.candidate}),
             "runs": runs, "max_concurrent": args.n, "token_file": path.as_posix()}
@@ -549,6 +554,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--baseline", required=True, help="git ref")
     command.add_argument("--candidate", default=WORKTREE, help="git ref; default the working tree")
     command.add_argument("--split", required=True, choices=suite.SPLITS)
+    command.add_argument("--sources", nargs="*", choices=suite.SOURCES, help="only these sources' tasks; default all")
     command.add_argument("--reps", type=int, default=3)
     command.add_argument("--prereg", required=True, help="the filled-in pre-registration")
     experiment_args(command)

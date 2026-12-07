@@ -1,4 +1,4 @@
-// The bridge a shell call opens for `tool`, and the dispatcher that talks to it, without a Pi session.
+// The bridge a shell call opens for `shellmode`, and the dispatcher that talks to it, without a Pi session.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { connect } from "node:net";
@@ -25,11 +25,11 @@ async function bridgeWith(handler: BridgeHandler): Promise<{ bridge: Bridge; sta
 function call(bridge: Bridge) {
 	const socket = connect(bridge.endpoint);
 	socket.on("error", () => {});
-	socket.write(`${JSON.stringify({ token: bridge.token, argv: ["slow"] })}\n`);
+	socket.write(`${JSON.stringify({ token: bridge.token, command: "shellmode", argv: ["slow"] })}\n`);
 	return socket;
 }
 
-test("a tool process that goes away mid-call aborts its call", { timeout: 10_000 }, async () => {
+test("a shellmode process that goes away mid-call aborts its call", { timeout: 10_000 }, async () => {
 	const { promise: aborted, resolve } = Promise.withResolvers<void>();
 	const { bridge, started } = await bridgeWith(
 		(_call, signal) =>
@@ -66,7 +66,7 @@ test("closing the bridge aborts the calls in flight without waiting for one that
 });
 
 test("a request split across several chunks arrives whole", { timeout: 10_000 }, async () => {
-	const { promise: received, resolve } = Promise.withResolvers<{ argv: string[]; stdin: string | undefined; cwd: string | undefined }>();
+	const { promise: received, resolve } = Promise.withResolvers<{ command: string; argv: string[]; stdin: string | undefined }>();
 	const { bridge } = await bridgeWith(async (call) => {
 		resolve(call);
 		return OK;
@@ -74,7 +74,7 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 	try {
 		// Multi-byte characters land on chunk boundaries, and the text's own newlines are escaped in the JSON line.
 		const stdin = "é한\n".repeat(50_000);
-		const line = `${JSON.stringify({ token: bridge.token, argv: ["write", "a.txt"], stdin, cwd: "/work/sub" })}\n`;
+		const line = `${JSON.stringify({ token: bridge.token, command: "shellmode", argv: ["probe", "-"], stdin })}\n`;
 		const socket = connect(bridge.endpoint);
 		socket.on("error", () => {});
 		const bytes = Buffer.from(line);
@@ -82,17 +82,17 @@ test("a request split across several chunks arrives whole", { timeout: 10_000 },
 			socket.write(bytes.subarray(at, at + 4093));
 			await delay(1);
 		}
-		assert.deepEqual(await received, { argv: ["write", "a.txt"], stdin, cwd: "/work/sub" });
+		assert.deepEqual(await received, { command: "shellmode", argv: ["probe", "-"], stdin });
 		socket.destroy();
 	} finally {
 		await bridge.close();
 	}
 });
 
-test("tool output piped into a reader that stops early ends quietly", { timeout: 10_000 }, async () => {
+test("shellmode output piped into a reader that stops early ends quietly", { timeout: 10_000 }, async () => {
 	const { bridge } = await bridgeWith(async () => ({ exitCode: EXIT.ok, stdout: "x".repeat(4 << 20), stderr: "" }));
 	try {
-		const child = spawn(process.execPath, [DISPATCHER, "big"], {
+		const child = spawn(process.execPath, [DISPATCHER, "shellmode", "big"], {
 			env: { ...process.env, [ENV.socket]: bridge.endpoint, [ENV.token]: bridge.token },
 			stdio: ["ignore", "pipe", "pipe"],
 		});
@@ -104,6 +104,25 @@ test("tool output piped into a reader that stops early ends quietly", { timeout:
 		const code = await new Promise((resolve) => child.on("close", resolve));
 		assert.equal(stderr, "");
 		assert.equal(code, EXIT.ok);
+	} finally {
+		await bridge.close();
+	}
+});
+
+test("a command whose call the bridge rejects names itself", { timeout: 10_000 }, async () => {
+	const { bridge } = await bridgeWith(async () => OK);
+	try {
+		const child = spawn(process.execPath, [DISPATCHER, "zapier", "--list"], {
+			env: { ...process.env, [ENV.socket]: bridge.endpoint, [ENV.token]: "not the token" },
+			stdio: ["ignore", "ignore", "pipe"],
+		});
+		let stderr = "";
+		child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+			stderr += chunk;
+		});
+		const code = await new Promise((resolve) => child.on("close", resolve));
+		assert.equal(stderr, "zapier: Shellmode bridge rejected the call\n");
+		assert.equal(code, EXIT.unavailable);
 	} finally {
 		await bridge.close();
 	}

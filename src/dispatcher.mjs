@@ -1,50 +1,39 @@
-// The `tool` command: forwards argv (and stdin for `-` and text forms) to the shell call's bridge with the shell's
-// working directory, and replays its reply.
-// `bin/tool` passes them as its own arguments and stdin, `bin/tool.ps1` as a request file.
+// Shellmode's command: forwards the command, its argv (and stdin for `-`) to the shell call's bridge, and replays its
+// reply. The sh shim passes them as its own arguments and stdin, the PowerShell shim as a request file (src/shims.ts).
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { ENV, EXIT, readsStdin, REQUEST_FILE_FLAG } from "./protocol.mjs";
 
-// A reader that stops early, such as `tool <name> | head -1`, closes the pipe. The rest of the output has nowhere to go.
+// A reader that stops early, such as `shellmode <group> <tool> | head -1`, closes the pipe. The rest of the output has nowhere to go.
 for (const stream of [process.stdout, process.stderr]) {
 	stream.on("error", (error) => {
 		if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EPIPE") throw error;
 	});
 }
 
-const args = process.argv.slice(2);
+const [first = "", ...rest] = process.argv.slice(2);
+const fromFile = first === REQUEST_FILE_FLAG;
+/** @type {import("./protocol.mjs").ToolInvocation} */
+const invocation = fromFile ? JSON.parse(readFileSync(rest[0] ?? "", "utf8")) : { command: first, argv: rest };
+const { command } = invocation;
 const endpoint = process.env[ENV.socket];
 const token = process.env[ENV.token];
 
 if (!endpoint || !token) {
-	process.stderr.write("tool: no Shellmode bridge here; `tool` only works inside Pi's bash and powershell tools\n");
+	process.stderr.write(`${command}: no Shellmode bridge here; \`${command}\` only works inside Pi's bash and powershell tools\n`);
 	process.exitCode = EXIT.unavailable;
 } else {
-	const requestFile = args.length === 2 && args[0] === REQUEST_FILE_FLAG ? args[1] : undefined;
-	/** @type {import("./protocol.mjs").ToolInvocation} */
-	const invocation =
-		requestFile === undefined
-			? { argv: args, stdin: readsStdin(args) ? await readStdin() : undefined }
-			: JSON.parse(readFileSync(requestFile, "utf8"));
+	if (!fromFile && readsStdin(invocation.argv)) invocation.stdin = await readStdin();
 	try {
 		/** @type {import("./protocol.mjs").BridgeReply} */
-		const reply = JSON.parse(await send(endpoint, JSON.stringify({ token, ...invocation, cwd: shellDirectory() })));
+		const reply = JSON.parse(await send(endpoint, JSON.stringify({ token, ...invocation })));
 		process.stdout.write(reply.stdout);
 		process.stderr.write(reply.stderr);
 		process.exitCode = reply.exitCode;
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		process.stderr.write(`tool: Shellmode bridge unavailable (${reason}); the shell call that started this command has ended\n`);
+		process.stderr.write(`${command}: Shellmode bridge unavailable (${reason}); the shell call that started this command has ended\n`);
 		process.exitCode = EXIT.unavailable;
-	}
-}
-
-/** Where the shell is, or nothing on Linux and macOS when a command removed that directory. */
-function shellDirectory() {
-	try {
-		return process.cwd();
-	} catch {
-		return undefined;
 	}
 }
 

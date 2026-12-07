@@ -1,5 +1,0 @@
-#!/bin/sh
-# Shellmode: run a Pi tool from inside Pi's bash tool. See README.md.
-# Git Bash would rewrite path-like arguments ("// x" becomes "/ x"). Pi's tools convert /c/... paths themselves.
-export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
-exec "$SHELLMODE_NODE" "$SHELLMODE_DISPATCHER" "$@"

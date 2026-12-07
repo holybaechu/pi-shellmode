@@ -1,7 +1,9 @@
-// Shellmode: Pi's shell tools gain a `tool` command that runs other Pi tools through `ctx.executeTool()`.
-// Each shell call owns its bridge. The overrides are `model-only`, so `tool` can never reach a shell itself.
-import { realpathSync } from "node:fs";
-import { delimiter, relative, win32 } from "node:path";
+// Shellmode: Pi's shell tools gain one command, `shellmode` unless the `command` option names another, that runs
+// other Pi tools through `ctx.executeTool()`: `shellmode tools <tool>` for a tool of no namespace, and
+// `shellmode <group> <tool>` for a tool namespace, such as an MCP server. Each shell call owns its bridge. The overrides
+// are `model-only`, so no command can ever reach a shell itself.
+import { rm } from "node:fs/promises";
+import { delimiter, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type BashSpawnContext,
@@ -16,24 +18,26 @@ import { openBridge, type Bridge } from "./bridge.ts";
 import {
 	BASH_SYNTAX,
 	describeShell,
+	groupNames,
+	type NamespaceName,
 	parseCommand,
 	PWSH_SYNTAX,
-	rebaseFilePath,
 	rewriteServersSection,
 	runCommand,
+	sectionServers,
 	type Shell,
 	shellmodeTools,
 	type ShellSyntax,
+	splitTools,
 	type ToolGroup,
-	type ToolSpec,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
+import { attachments } from "./images.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
-import { bashExecute, powershellExecute, type ShellTransport } from "./transport.ts";
+import { writeShims } from "./shims.ts";
+import { bashExecute, findProgram, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
 
-/** Holds both shims: `tool` for sh, and `tool.ps1`, which PowerShell finds before the extensionless `tool`. */
-const BIN_DIR = fileURLToPath(new URL("../bin", import.meta.url));
 const DISPATCHER = fileURLToPath(new URL("./dispatcher.mjs", import.meta.url));
 
 interface ShellEntry {
@@ -56,42 +60,87 @@ const SHELLS: Record<Shell, ShellEntry> = {
 	},
 };
 
-/** Tools that `tool` replaces: `tool --list` finds what `tool_search` loads, and `tool` calls what codemode scripts call. */
+/** Tools that the command replaces: `shellmode --list` finds what `tool_search` loads, and `shellmode` calls what codemode scripts call. */
 const REPLACED = new Set(["tool_search", "codemode"]);
 
+/** One shell word that starts with a letter, as PowerShell reads `1gb-2` as a number, and a file name everywhere. */
+const COMMAND_NAME = /^[A-Za-z][\w-]*$/;
+
+/** The device names that Windows gives no file, in lower case. */
+const DEVICES = new Set(["con", "prn", "aux", "nul", ..."123456789".split("").flatMap((digit) => [`com${digit}`, `lpt${digit}`])]);
+
 /**
- * Requests declare the active shell tools and the tools named in `declare`, and leave out the ones `tool` calls or
- * replaces. Every tool stays active, so `tool` reaches hidden and declared tools alike. A name that matches no active
- * tool does nothing.
+ * `command` names the command that runs the other tools: `shellmode` when left out.
+ * Requests declare the active shell tools and the tools named in `declare`, and leave out Pi's file tools, whose work the
+ * shell does, and the tools the command calls or replaces. Every tool stays active, so the command reaches the tools it
+ * calls whether hidden or declared. A name that matches no active tool does nothing.
  * `outputCap` caps the text each shell call returns to the model (src/output-cap.ts): {@link DEFAULT_OUTPUT_CAP} when
  * left out, other limits, or `false` for none.
  */
 export interface ShellmodeOptions {
+	readonly command?: string;
 	readonly declare?: readonly string[];
 	readonly outputCap?: OutputCap | false;
 }
 
 /** Overrides each shell tool Pi provides here. Which of them are active stays Pi's selection. */
 export function createShellmodeExtension(options: ShellmodeOptions = {}): ExtensionFactory {
+	const command = options.command ?? "shellmode";
+	if (!COMMAND_NAME.test(command) || DEVICES.has(command.toLowerCase())) {
+		throw new Error(`Shellmode: command must be one word of letters, digits, _ and - that starts with a letter, and no Windows device name, got ${JSON.stringify(command)}`);
+	}
 	const hides = (name: string) => !(options.declare ?? []).includes(name);
 	const cap = options.outputCap ?? DEFAULT_OUTPUT_CAP;
 	return (pi: ExtensionAPI) => {
 		const shells = (Object.keys(SHELLS) as Shell[]).filter((shell) => SHELLS[shell].available);
 		const syntaxes: Partial<Record<Shell, ShellSyntax>> = {};
 		const syntaxOf = (shell: Shell) => (syntaxes[shell] ??= SHELLS[shell].resolveSyntax());
+		const activeShells = () => {
+			const active = pi.getActiveTools();
+			return shells.filter((shell) => active.includes(shell));
+		};
+
+		/**
+		 * Each namespace's group for the session, undefined for none, so that all of Shellmode agrees on it. A namespace
+		 * keeps the first name it gets, and a later one never takes it.
+		 */
+		const groups = new Map<string, string | undefined>();
+		/** Names the namespaces of `tools` and the `servers` listed that have none yet, and returns every group by namespace. */
+		const nameGroups = (tools: readonly { readonly namespace?: ToolNamespace }[], servers: readonly NamespaceName[] = []) => {
+			const fresh = [...tools.flatMap(({ namespace }) => (namespace ? [namespaceName(namespace)] : [])), ...servers].filter(({ namespace }) => !groups.has(namespace));
+			const named = groupNames(fresh, new Set([...groups.values()].filter((name) => name !== undefined)));
+			for (const { namespace } of fresh) groups.set(namespace, named.get(namespace));
+			return new Map([...groups].filter((entry): entry is [string, string] => entry[1] !== undefined));
+		};
+		/** The directory that holds the command's shims, from the session's first shell call to its end. */
+		let shimDir: string | undefined;
 
 		// Pi's MCP extension loads after every other extension and writes its `mcp_servers` section last, so each request
-		// rewrites it instead. The transcript keeps Pi's text.
+		// rewrites it instead. The transcript keeps Pi's text. A server it lists has its group here, before it connects.
 		pi.on("context_with_system", (event) => {
-			const active = pi.getActiveTools();
-			if (!shells.some((name) => active.includes(name))) return undefined;
+			if (activeShells().length === 0) return undefined;
+			const sections = event.messages.flatMap((message) => (message.role === "system" && typeof message.sections?.mcp_servers === "string" ? [message.sections.mcp_servers] : []));
+			const named = nameGroups(pi.getAllTools(), sections.flatMap(sectionServers));
 			return {
 				messages: event.messages.map((message) =>
 					message.role === "system" && typeof message.sections?.mcp_servers === "string"
-						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers) } }
+						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers, command, (namespace) => named.get(namespace)) } }
 						: message,
 				),
 			};
+		});
+
+		pi.on("session_start", (_event, ctx) => {
+			const active = activeShells();
+			const program = active.length > 0 ? findProgram(command, active) : undefined;
+			if (program) ctx.ui.notify(`Shellmode: in Pi's shells, ${command} runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`, "warning");
+		});
+
+		pi.on("session_shutdown", async () => {
+			const dir = shimDir;
+			shimDir = undefined;
+			groups.clear();
+			if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 		});
 
 		for (const shell of shells) {
@@ -105,47 +154,68 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// only when the selection (`--tools`, `defaultTools`, `setActiveTools()`) names them.
 				defaultActive: false,
 				prepareLoadout: (loadout) => {
-					// Like codemode's "only": hide the direct tools, whose work `tool` or the shell does, the other tools `tool`
-					// calls, such as deferred ones tool_search loaded, and the ones `tool` replaces. Other model-only tools, the
-					// shells among them, stay declared.
-					const reached = new Set(shellmodeTools(loadout.callable).map((tool) => tool.name));
 					const names = loadout.declared.map((tool) => tool.name);
+					const callable = shellmodeTools(loadout.callable);
+					const registered = loadout.registered.map(({ name }) => ({ namespace: loadout.getNamespace(name) }));
+					const scope = splitTools(command, loadout.callable, (name) => loadout.getNamespace(name)?.name, nameGroups(registered));
+					// `tools` lists its tools, and a namespace's tools get one line together, so a large MCP server stays short.
+					const own = scope.groups.find(({ namespace }) => namespace === undefined)?.tools ?? [];
+					const namespaced = scope.groups.filter(({ namespace }) => namespace !== undefined);
+					// Like codemode's "only": hide the tools that the command runs, the direct tools whose work the shell
+					// does, and the ones the command replaces once it runs every tool they reach. A tool of a namespace
+					// without a group, and other model-only tools, the shells among them, stay declared.
+					const assigned = new Set(scope.groups.flatMap(({ tools }) => tools).map((tool) => tool.piName ?? tool.name));
+					const reached = new Set(callable.map(({ name }) => name));
+					const replaced = callable.every(({ name }) => assigned.has(name) || loadout.getExposure(name) === "direct");
 					const hidden = names.filter(
-						(name) => hides(name) && (loadout.getExposure(name) === "direct" || reached.has(name) || REPLACED.has(name)),
+						(name) => hides(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
 					);
 					const declared = names.filter((name) => !hidden.includes(name));
-					// A namespace's deferred tools get one line together, so a large MCP server stays short.
-					const grouped = loadout.callable.filter((tool) => loadout.getExposure(tool.name) === "deferred" && loadout.getNamespace(tool.name));
-					const listed = loadout.callable.filter((tool) => !grouped.includes(tool));
-					const guidelines = new Map(listed.map((tool) => [tool.name, loadout.getPromptGuidelines(tool.name)]));
-					const groups = namespaceGroups(shellmodeTools(grouped), loadout.getNamespace);
+					const guidelines = new Map(own.map(({ name }) => [name, loadout.getPromptGuidelines(name)]));
+					const groups = namespaced.flatMap(({ name, tools }): ToolGroup[] =>
+						tools[0] ? [{ name, description: loadout.getNamespace(tools[0].piName ?? tools[0].name)?.description, count: tools.length }] : [],
+					);
 					return {
-						descriptions: { [shell]: describeShell(syntaxOf(shell), base.description, listed, declared, guidelines, groups) },
+						descriptions: { [shell]: describeShell(syntaxOf(shell), command, base.description, own, declared, guidelines, groups) },
 						hiddenDeclarations: hidden,
 					};
 				},
-				// Like codemode: every tool for `tool --list`, else the words of the command, so that extensions that
-				// register tools late, such as MCP servers still connecting, finish the ones a call names first. A command
-				// that never mentions `tool` reaches nothing, so ordinary shell work never waits for them.
-				reachesTools: ({ command }) => {
-					if (typeof command !== "string" || !/\btool\b/.test(command)) return [];
-					return /\btool\s+--list\b/.test(command) ? "all" : (command.match(/\w+/g) ?? []);
+				// Like codemode: every tool for `shellmode --list`, else the words of the command and the namespaces of the
+				// groups they name, so that extensions that register tools late, such as MCP servers still connecting,
+				// finish the ones a call names first. A command that never names `shellmode` reaches nothing, so ordinary shell
+				// work never waits for them.
+				reachesTools: ({ command: text }) => {
+					if (typeof text !== "string") return [];
+					const words: string[] = text.match(/[\w-]+/g) ?? [];
+					const calls = words.flatMap((word, index) => (foldCase(word) === foldCase(command) ? [index] : []));
+					if (calls.length === 0) return [];
+					if (calls.some((index) => words[index + 1] === "--list")) return "all";
+					const named = [...nameGroups(pi.getAllTools())].flatMap(([namespace, name]) => (words.includes(name) ? [namespace] : []));
+					return [...new Set([...words, ...named])];
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
-					const piDir = realDir(ctx.cwd);
-					const bridge = await openBridge(({ argv, stdin, cwd }, bridgeSignal) => {
+					const dir = (shimDir ??= writeShims(command));
+					const images = attachments();
+					const bridge = await openBridge(({ argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
-						// Real paths decide whether the shell moved. Its own spelling stays the base, because PowerShell
-						// resolves `..` from a junction's or symlink's path, not from its target.
-						const movedTo = cwd !== undefined && relative(piDir, realDir(cwd)) !== "" ? cwd : undefined;
-						const call = (name: string, args: Record<string, unknown>) =>
-							ctx.executeTool(name, rebaseFilePath(name, args, movedTo, [ctx.cwd, piDir]), { signal: nestedSignal });
-						return runCommand(parseCommand(argv, stdin, ctx.tools), ctx.tools, call, syntaxOf(shell));
+						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
+						// The model sees no hidden tool declared, so its guidelines show in `shellmode <group> --list` and `shellmode <group> <tool> --help`.
+						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
+						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
+						return runCommand(parseCommand(argv, stdin, scope), call, syntaxOf(shell), images.attach);
 					});
 					try {
-						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge) }));
-						const run = () => execute(toolCallId, params, signal, onUpdate, ctx);
-						return await (cap ? capOutput(run, cap, shell) : run());
+						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
+						// The images end with the shell, before the cap writes its file.
+						const run = () => execute(toolCallId, params, signal, onUpdate, ctx).finally(images.close);
+						const result = await (cap ? capOutput(run, cap, shell) : run());
+						return { ...result, content: [...result.content, ...images.close()] };
+					} catch (error) {
+						// A shell that exits with an error still returns the images it attached, after its text, as Pi
+						// returns a thrown error's message.
+						const attached = images.close();
+						if (attached.length === 0 || !(error instanceof Error)) throw error;
+						return { content: [{ type: "text", text: error.message }, ...attached], details: undefined, isError: true };
 					} finally {
 						await bridge.close();
 					}
@@ -157,18 +227,6 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 
 export default createShellmodeExtension();
 
-/** One group per namespace of `tools`, in the order the namespaces first appear. */
-function namespaceGroups(tools: readonly ToolSpec[], namespaceOf: (name: string) => ToolNamespace | undefined): ToolGroup[] {
-	const groups = new Map<string, ToolGroup>();
-	for (const tool of tools) {
-		const namespace = namespaceOf(tool.name);
-		if (!namespace) continue;
-		const count = (groups.get(namespace.name)?.count ?? 0) + 1;
-		groups.set(namespace.name, { name: namespace.name, description: namespace.description, count });
-	}
-	return [...groups.values()];
-}
-
 /** Whether Pi's powershell tool starts Windows PowerShell 5.1 rather than PowerShell 7. */
 function windowsPowerShell(): boolean {
 	try {
@@ -179,25 +237,22 @@ function windowsPowerShell(): boolean {
 	}
 }
 
-/**
- * A directory's real path, so the shell's directory compares equal to Pi's when they differ only in spelling: PowerShell
- * hands its children the long form of an 8.3 name such as `C:\PROGRA~1`, and on Linux and macOS a child's
- * `process.cwd()` has its symlinks resolved.
- */
-function realDir(dir: string): string {
-	try {
-		return realpathSync.native(dir);
-	} catch {
-		return dir;
-	}
+function namespaceName(namespace: ToolNamespace): NamespaceName {
+	return { namespace: namespace.name, alias: namespace.aliases?.[0] };
 }
 
-function shellmodeEnv({ env }: BashSpawnContext, bridge: Bridge): NodeJS.ProcessEnv {
-	// Windows env keys are case-insensitive and usually spell it `Path`. Git Bash converts it on start.
-	const pathKey = (process.platform === "win32" && Object.keys(env).find((key) => key.toLowerCase() === "path")) || "PATH";
+/** A command's name as the shells match it: Windows and macOS find a command whatever the case it is typed in. */
+function foldCase(name: string): string {
+	return process.platform === "win32" || process.platform === "darwin" ? name.toLowerCase() : name;
+}
+
+/** `shimDir` holds the command's shims, first on PATH. */
+function shellmodeEnv({ env }: BashSpawnContext, bridge: Bridge, shimDir: string): NodeJS.ProcessEnv {
+	// Git Bash converts `Path` on start.
+	const key = pathKey(env);
 	return {
 		...env,
-		[pathKey]: [BIN_DIR, env[pathKey]].filter(Boolean).join(delimiter),
+		[key]: [shimDir, env[key]].filter(Boolean).join(delimiter),
 		[ENV.socket]: bridge.endpoint,
 		[ENV.token]: bridge.token,
 		[ENV.node]: process.execPath,
