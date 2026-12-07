@@ -36,7 +36,7 @@ shellmode zapier --list
 
 A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. A flag whose schema is one of these types or null, such as `{"anyOf": [{"type": "string"}, {"type": "null"}]}`, takes that type, so `--title cash` needs no JSON quotes. Objects, arrays and unions of several types take JSON.
 
-Where a flag's schema accepts null, the value `null` sends null. To send the string `null` to such a flag, use `-`. A required flag whose schema accepts null can be left out, and the tool gets null. `-` cannot be mixed with flags.
+Where a flag's schema accepts null, the value `null` sends null. To send the string `null` to such a flag, use `-`. A required flag can be left out when its schema declares a `default`, and the tool gets a copy of it, or else when its schema accepts null, and the tool gets null. `--help` shows each flag's default. `-` cannot be mixed with flags.
 
 ## Output
 

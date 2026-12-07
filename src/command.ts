@@ -340,10 +340,7 @@ export function parseCommand(argv: readonly string[], stdin: string | undefined,
 	return parsed.kind === "call" ? { ...parsed, json: parsed.json || json } : parsed;
 }
 
-/**
- * Parses `[--json] <tool> ...` against one group's tools. A required argument left out whose schema accepts null is
- * null.
- */
+/** Parses `[--json] <tool> ...` against one group's tools. A required argument left out gets its flag's `fill`. */
 function parseGroupCommand(argv: readonly string[], stdin: string | undefined, scope: GroupScope): ParsedCommand {
 	const { command, tools } = scope;
 	const words = leading(argv, scope, "tool");
@@ -359,9 +356,10 @@ function parseGroupCommand(argv: readonly string[], stdin: string | undefined, s
 	if ("error" in parsed) return usage(parsed.error);
 
 	const absent = (schema.required ?? []).filter((key) => !Object.hasOwn(parsed.args, key));
-	const missing = absent.filter((key) => !flags.find((flag) => flag.key === key)?.nullable);
-	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.map((key) => `--${key}`).join(", ")}`);
-	return { kind: "call", tool, args: { ...parsed.args, ...Object.fromEntries(absent.map((key) => [key, null])) }, json };
+	const fills = absent.map((key) => [key, flags.find((flag) => flag.key === key)?.fill] as const);
+	const missing = fills.flatMap(([key, fill]) => (fill ? [] : [`--${key}`]));
+	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.join(", ")}`);
+	return { kind: "call", tool, args: { ...parsed.args, ...Object.fromEntries(fills.map(([key, fill]) => [key, structuredClone(fill?.value)])) }, json };
 }
 
 /** `--list`, `--help`, or a usage error for argv that names no group or tool, else `[json, name, rest]`. */
@@ -416,6 +414,7 @@ interface PropertySchema {
 	allOf?: readonly PropertySchema[];
 	$ref?: string;
 	nullable?: boolean;
+	default?: unknown;
 	description?: string;
 }
 
@@ -479,8 +478,10 @@ interface Flag {
 	readonly choices: readonly unknown[];
 	/** Whether its schema accepts null, so that `null` passes null. */
 	readonly nullable: boolean;
-	/** Whether a call must give it: it is required, and its schema accepts no null, which a call that leaves it out sends. */
+	/** Whether a call must give it: it is required, and has no `fill`. */
 	readonly required: boolean;
+	/** What a call that leaves out this required flag sends: a copy of its default, else null when its schema accepts null. */
+	readonly fill?: { readonly value: unknown };
 }
 
 /** The flags of a tool's parameter schema, in its order. */
@@ -488,7 +489,8 @@ function flagsOf(schema: ObjectSchema): Flag[] {
 	const required = new Set(schema.required ?? []);
 	return Object.entries(schema.properties ?? {}).map(([key, property]) => {
 		const nullable = acceptsNull(property, schema);
-		return { key, schema: property, ...kindOf(property, schema), nullable, required: required.has(key) && !nullable };
+		const fill = !required.has(key) ? undefined : Object.hasOwn(property, "default") ? { value: property.default } : nullable ? { value: null } : undefined;
+		return { key, schema: property, ...kindOf(property, schema), nullable, required: required.has(key) && !fill, fill };
 	});
 }
 
@@ -592,9 +594,9 @@ function formatList(scope: CommandScope | GroupScope): string {
 function formatHelp(tool: CommandTool, syntax: ShellSyntax, command: string): string {
 	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, required }) => {
 		const type = kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : kind;
-		const note = required ? " (required)" : "";
+		const note = required ? " (required)" : Object.hasOwn(property, "default") ? ` (default ${JSON.stringify(property.default)})` : "";
 		// A JSON flag's own schema is the only place a hidden tool's nested arguments show.
-		const { description, type: _type, ...shape } = property as Record<string, unknown>;
+		const { description, type: _type, default: _default, ...shape } = property as Record<string, unknown>;
 		const nested = kind === "json" && Object.keys(shape).length > 0 ? [`      ${JSON.stringify({ type: property.type, ...shape })}`] : [];
 		return [`  --${key} <${type}>${note}${description ? `  ${description}` : ""}`, ...nested];
 	});

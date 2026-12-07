@@ -244,6 +244,51 @@ describe("a required parameter whose schema accepts null", () => {
 	});
 });
 
+describe("a required parameter with a default", () => {
+	// As AutomationBench's gmail_find_email declares them.
+	const properties = {
+		query: { type: "string" },
+		max_results: { anyOf: [{ type: "integer" }, { type: "null" }], default: 10, description: "How many to return" },
+		include_spam_trash: { anyOf: [{ type: "boolean" }, { type: "null" }], default: false },
+		format: { anyOf: [{ type: "string", enum: ["full", "minimal"] }, { type: "null" }], default: "full" },
+		labels: { type: "array", default: ["INBOX"] },
+		page: { type: "integer", default: 1 },
+	};
+	const required = ["query", "max_results", "include_spam_trash", "format", "labels"];
+	const scope = only({ name: "find_email", description: "Find email.", parameters: { type: "object", properties, required } });
+	const parseFind = (argv: string[], stdin?: string) => parseCommand(["tools", "find_email", ...argv], stdin, scope);
+	const defaults = { max_results: 10, include_spam_trash: false, format: "full", labels: ["INBOX"] };
+
+	test("gets its default when left out, in flags and on stdin, rather than null", () => {
+		assert.deepEqual(callArgs(parseFind(["--query", "q"])), { query: "q", ...defaults });
+		assert.deepEqual(callArgs(parseFind(["-"], '{"query":"q"}')), { query: "q", ...defaults });
+		assert.deepEqual(callArgs(parseFind(["--query", "q", "--max_results", "5", "--format", "null"])), { query: "q", ...defaults, max_results: 5, format: null });
+		assert.deepEqual(parseFind([]), { kind: "usage", message: "find_email: missing required --query" });
+	});
+
+	test("gets a copy of its default, which a tool cannot change for the next call", () => {
+		const first = callArgs(parseFind(["--query", "q"]));
+		(first.labels as string[]).push("SPAM");
+		assert.deepEqual(callArgs(parseFind(["--query", "q"])).labels, ["INBOX"]);
+		assert.deepEqual(properties.labels.default, ["INBOX"]);
+	});
+
+	test("is optional in --list, and --help shows each default", async () => {
+		const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
+		const list = await runCommand(parseCommand(["tools", "--list"], undefined, scope), nothing, BASH_SYNTAX, noImages);
+		assert.equal(list.stdout, "find_email --query <str> [--max_results <int>] [--include_spam_trash] [--format <full|minimal>] [--labels <json>] [--page <int>]: Find email.\n");
+		const help = await runCommand(parseFind(["--help"]), nothing, BASH_SYNTAX, noImages);
+		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
+			"  --query <string> (required)",
+			"  --max_results <integer> (default 10)  How many to return",
+			"  --include_spam_trash <boolean> (default false)",
+			'  --format <string> (default "full")',
+			'  --labels <array as JSON> (default ["INBOX"])',
+			"  --page <integer> (default 1)",
+		]);
+	});
+});
+
 describe("a flag whose schema is one simple type or null", () => {
 	const $defs = { Title: { anyOf: [{ type: "string" }, { type: "null" }] } };
 	const properties = {
