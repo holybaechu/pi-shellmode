@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Each MCP server is a shell command, such as `zapier <tool> --key value` and `zapier --list`, instead of `tool` commands. `tool --list` ends with a line per server.
+- A server's command never shadows `tool`, another server's command in any case, or a command the shell has. It falls back to `mcp-<server>`, then numbers it. `<server> <tool> --help` shows the tool's usage notes.
 - `tool` no longer calls Pi's `edit` and `write`, and their stdin forms are gone. The model edits files with the shell, and `declare` keeps `edit` or `write` as a tool of its own.
 - Until a deferred or codemode MCP server connects, a session with no other tool to call gets no Shellmode section.
 - Deferred tools, such as MCP servers' tools, get one line per namespace in the shell's description.
