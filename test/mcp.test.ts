@@ -1,41 +1,50 @@
-// Pi's MCP extension with a real stdio server: its tools are deferred, and Shellmode reaches them through `tool`.
+// Pi's MCP extension with real stdio servers: each server is a shell command, such as `demo upper --text hi`.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import {
-	createCodemodeExtension,
-	createMcpExtension,
-	createToolSearchExtension,
-	type ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createShellmodeExtension } from "../src/index.ts";
-import { openSession, type ShellResult, type TestSession } from "./session.ts";
+import { mcpExtension, mcpServer, openSession, type ShellResult, type TestSession } from "./session.ts";
 
-const SERVER = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+const SECTION_INTRO =
+	"MCP servers whose tools are not declared to you. Each server below is a shell command: `<server> --list` lists its tools with their flags, and `<server> <tool> --key value` runs one.";
+
+/** The `mcp_servers` section of a request's system prompt. */
+function serversSection(system: string): string | undefined {
+	return /<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(system)?.[1];
+}
 
 for (const exposure of ["deferred", "codemode"] as const) {
 	describe(`an MCP server at ${exposure} exposure`, () => {
 		let testSession: TestSession;
 		let logDir: string;
 		let first: ShellResult;
+		/** Whether the server had registered its tools when the first bash call started. */
+		let connectedAtFirstCall: boolean | undefined;
+		const watch = (pi: ExtensionAPI) => {
+			pi.on("tool_call", () => {
+				connectedAtFirstCall ??= pi.getAllTools().some((tool) => tool.name === "mcp__demo__upper");
+			});
+		};
 
 		before(async () => {
 			logDir = await mkdtemp(join(tmpdir(), "shellmode-mcp-"));
-			const server = (pi: ExtensionAPI) =>
-				pi.registerMcpServer("demo", { command: process.execPath, args: [SERVER], exposure, description: "Echoes text back" });
-			// No mcp.json: the test's server is the only one.
-			const mcp = createMcpExtension({ loadConfig: () => ({ servers: [], errors: [] }), logPath: join(logDir, "mcp.log") });
-			// Pi loads its MCP extension after every other one.
+			// The server connects half a second after it starts, well after the first call.
 			testSession = await openSession({
-				extensionFactories: [createShellmodeExtension(), createCodemodeExtension(), createToolSearchExtension(), server, mcp],
+				extensionFactories: [
+					createShellmodeExtension(),
+					createCodemodeExtension(),
+					createToolSearchExtension(),
+					watch,
+					mcpServer("demo", exposure, 500),
+					mcpExtension(join(logDir, "mcp.log")),
+				],
 			});
 			// The MCP extension starts its servers once the session binds its extensions.
 			await testSession.session.bindExtensions({});
-			// The call waits for the server to connect, because bash tells Pi which tools the command names.
-			first = await testSession.bash("tool mcp__demo__upper --text hi");
+			first = await testSession.bash("demo upper --text hi");
 		});
 
 		after(async () => {
@@ -43,34 +52,87 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			await rm(logDir, { recursive: true, force: true, maxRetries: 5 });
 		});
 
-		test("tool calls the server's tools", async () => {
+		test("the server's command runs its tools, and its first call waits for the server to connect", async () => {
+			assert.equal(connectedAtFirstCall, false);
+			assert.doesNotMatch(first.declared.get("bash")?.description ?? "", /demo/);
 			assert.equal(first.isError, false, first.output);
-			assert.equal(first.output.trim(), "HI");
-			const { output, isError } = await testSession.bash("tool mcp__demo__echo --text hi");
+			assert.equal(first.output, "HI\n");
+			const { output, isError } = await testSession.bash("demo echo --text hi");
 			assert.equal(isError, false, output);
-			assert.equal(output.trim(), "echo: hi");
+			assert.equal(output, "echo: hi\n");
 		});
 
-		test("requests declare bash alone, whose description has the server's namespace", async () => {
+		test("requests declare bash alone, whose description gives the server's command one line", async () => {
 			const { declared } = await testSession.bash("true");
 			assert.deepEqual([...declared.keys()], ["bash"]);
-			assert.match(declared.get("bash")?.description ?? "", /\nMore tools, by namespace\. .*\n- mcp__demo \(2 tools\): Echoes text back$/);
+			assert.match(
+				declared.get("bash")?.description ?? "",
+				/\nEach namespace below is a command that works like `tool`: `<command> --list` lists its tools with their flags, and `<command> <tool> --key value` runs one\.\n- demo \(2 tools\): Echoes text back$/,
+			);
 		});
 
-		test("the mcp_servers section the model receives points at tool, from the first request on", async () => {
+		test("the mcp_servers section the model receives names the server's command, from the first request on", async () => {
 			const { system } = await testSession.bash("true");
-			for (const prompt of [first.system, system]) {
-				assert.equal(
-					/<mcp_servers>\n([^]*?)\n<\/mcp_servers>/.exec(prompt)?.[1],
-					"MCP servers whose tools are not declared to you. Their tools run through the shell's `tool` command: `tool --list` lists them with their flags, `tool <name> --key value` runs one, and `tool <name> --help` describes it.\n- mcp__demo: Echoes text back",
-				);
-			}
+			for (const prompt of [first.system, system]) assert.equal(serversSection(prompt), `${SECTION_INTRO}\n- demo: Echoes text back`);
 		});
 
-		test("a grep of tool --list finds the server's tools with their flags", async () => {
-			const { output, isError } = await testSession.bash("tool --list | grep mcp__demo");
+		test("--list lists the server's tools by their own names, and --help names the command", async () => {
+			const list = await testSession.bash("demo --list");
+			assert.equal(list.output, "echo --text <str>: Echo text back\nupper --text <str>: Upper-case text\n");
+			const usage = await testSession.bash("demo --help");
+			assert.match(usage.output, /^Usage:\n {2}demo \[--json\] <name> \[--key value \| --key=value\]\.\.\.\n/);
+			const help = await testSession.bash("demo upper --help");
+			assert.equal(
+				help.output,
+				"Upper-case text\n\nUsage: demo [--json] upper [flags]\nFlags:\n  --text <string> (required)\nOr pass every argument as one JSON object on stdin: `demo upper - <<'EOF'`\n",
+			);
+		});
+
+		test("the server's command reads every argument as JSON on stdin", async () => {
+			const { output, isError } = await testSession.bash(`demo upper - <<'EOF'\n{"text": "a \\"quoted\\" word"}\nEOF`);
 			assert.equal(isError, false, output);
-			assert.deepEqual(output.trim().split("\n").sort(), ["mcp__demo__echo --text <str>: Echo text back", "mcp__demo__upper --text <str>: Upper-case text"]);
+			assert.equal(output, 'A "QUOTED" WORD\n');
+		});
+
+		test("tool --list ends with the server's command, and tool does not run the server's tools", async () => {
+			const list = await testSession.bash("tool --list");
+			assert.equal(list.output, "demo: 2 tools. demo --list lists them\n");
+			const { output } = await testSession.bash('tool mcp__demo__upper --text hi\necho "exit=$?"');
+			assert.equal(output, 'unknown tool "mcp__demo__upper". Run tool --list\nexit=2\n');
 		});
 	});
 }
+
+describe("MCP servers named like commands the shell has", () => {
+	let testSession: TestSession;
+	let dir: string;
+	const { PATH } = process.env;
+
+	before(async () => {
+		// `test` is a bash builtin, and `shadowed` a program on PATH.
+		dir = await mkdtemp(join(tmpdir(), "shellmode-shadowed-"));
+		await mkdir(join(dir, "bin"));
+		await writeFile(join(dir, "bin", "shadowed"), "#!/bin/sh\necho the program\n");
+		await chmod(join(dir, "bin", "shadowed"), 0o755);
+		process.env.PATH = [join(dir, "bin"), PATH].join(delimiter);
+		testSession = await openSession({
+			extensionFactories: [createShellmodeExtension(), createToolSearchExtension(), mcpServer("test", "deferred"), mcpServer("shadowed", "deferred"), mcpExtension(join(dir, "mcp.log"))],
+		});
+		await testSession.session.bindExtensions({});
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+		process.env.PATH = PATH;
+		await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+	});
+
+	test("take their namespace's name with __ turned into -, and the shell's own commands still run", async () => {
+		const { output, isError, system } = await testSession.bash("mcp-test upper --text a && mcp-shadowed upper --text b && test 1 = 1 && shadowed");
+		assert.equal(isError, false, output);
+		assert.equal(output, "A\nB\nthe program\n");
+		assert.equal(serversSection(system), `${SECTION_INTRO}\n- mcp-shadowed: Echoes text back\n- mcp-test: Echoes text back`);
+		const list = await testSession.bash("tool --list");
+		assert.deepEqual(list.output.trim().split("\n").sort(), ["mcp-shadowed: 2 tools. mcp-shadowed --list lists them", "mcp-test: 2 tools. mcp-test --list lists them"]);
+	});
+});

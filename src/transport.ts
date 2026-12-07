@@ -1,15 +1,19 @@
 // How each shell override hands its command to the shell. Pi hands bash its command as a `-c` argument. On Windows,
 // Git Bash halves every run of backslashes in that argument and silently cuts it near 8K characters, which corrupts
 // heredocs and `tool <name> -` JSON. So on Windows the command goes to a script file and bash sources it.
+// Also which names each shell already has as commands, so that a namespace's command never shadows one.
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
 	type BashSpawnContext,
 	createBashToolDefinition,
 	createPowerShellToolDefinition,
 	type ExtensionAPI,
+	getAgentDir,
+	getPowerShellConfig,
 	getShellConfig,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -67,6 +71,47 @@ export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn
 			return { ...adjusted, command: `${POWERSHELL_PRELUDE}${adjusted.command}` };
 		},
 	}).execute(toolCallId, params, signal, onUpdate, ctx);
+
+/**
+ * The names among `names` that the shell Pi starts already has as commands: builtins, keywords, aliases, functions, and
+ * programs on its PATH. Each name is a word of letters, digits, `_` and `-`.
+ */
+export type ShellCommands = (pi: ExtensionAPI, names: readonly string[]) => Promise<string[]>;
+
+/** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. */
+export const bashCommands: ShellCommands = (pi, names) => {
+	const settings = pi.getSettings();
+	const { shell, args, commandTransport } = getShellConfig(SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath());
+	const query = [settings.shellCommandPrefix, `for name in ${names.join(" ")}; do type -- "$name" >/dev/null 2>&1 && echo "$name"; done`]
+		.filter(Boolean)
+		.join("\n");
+	return commandsAmong(names, shell, commandTransport === "stdin" ? args : [...args, query], commandTransport === "stdin" ? query : undefined);
+};
+
+/** Asks the PowerShell Pi starts. A keyword such as `if` is no command there, so its parser finds those. */
+export const powershellCommands: ShellCommands = (_pi, names) => {
+	const { shell, args } = getPowerShellConfig();
+	const query = [
+		`foreach ($name in ${names.map((name) => `'${name}'`).join(",")}) {`,
+		"$tokens = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($name, [ref]$tokens, [ref]$null)",
+		"if (($tokens[0].TokenFlags -band [System.Management.Automation.Language.TokenFlags]::Keyword) -or (Get-Command -Name $name -ErrorAction SilentlyContinue)) { $name } }",
+	].join(" ");
+	return commandsAmong(names, shell, [...args, query]);
+};
+
+/** Runs a shell with Pi's shell environment, and keeps the lines of its output that are among `names`. */
+function commandsAmong(names: readonly string[], file: string, args: readonly string[], input?: string): Promise<string[]> {
+	if (names.length === 0) return Promise.resolve([]);
+	// Like Pi's shell environment: the process's, with Pi's own bin dir on PATH.
+	const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+	const env = { ...process.env, [pathKey]: [join(getAgentDir(), "bin"), process.env[pathKey]].filter(Boolean).join(delimiter) };
+	return new Promise((resolve) => {
+		const child = execFile(file, args, { env, timeout: 10_000, windowsHide: true }, (_error, stdout) =>
+			resolve(stdout.split(/\r?\n/).filter((line) => names.includes(line))),
+		);
+		child.stdin?.end(input);
+	});
+}
 
 function shellQuote(text: string): string {
 	return `'${text.replaceAll("'", `'\\''`)}'`;

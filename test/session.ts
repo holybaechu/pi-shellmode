@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type JsonObject, type Message, type Tool, fauxAssistantMessage, fauxProvider, fauxToolCall, getSystemMessageText } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
 	createAgentSession,
+	createMcpExtension,
 	DefaultResourceLoader,
 	type ExtensionFactory,
 	type ExtensionAPI,
@@ -63,6 +65,22 @@ export function probeTool(pi: ExtensionAPI) {
 			return { content: [{ type: "text", text: JSON.stringify(params) }], details: undefined };
 		},
 	});
+}
+
+const MCP_SERVER = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+
+/**
+ * Registers test/fixtures/mcp-server.mjs as the MCP server `name`, described as "Echoes text back". It connects `delayMs`
+ * after it starts.
+ */
+export function mcpServer(name: string, exposure: "codemode" | "deferred", delayMs = 0) {
+	return (pi: ExtensionAPI) =>
+		pi.registerMcpServer(name, { command: process.execPath, args: [MCP_SERVER, String(delayMs)], exposure, description: "Echoes text back" });
+}
+
+/** Pi's MCP extension without mcp.json, so the registered servers are the only ones. Pi loads it after every other extension. */
+export function mcpExtension(logPath: string) {
+	return createMcpExtension({ loadConfig: () => ({ servers: [], errors: [] }), logPath });
 }
 
 export async function openSession(options: SessionOptions): Promise<TestSession> {

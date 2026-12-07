@@ -146,36 +146,39 @@ describe("tools other extensions register for tool search or late", () => {
 		const { declared } = await testSession.bash("true");
 		assert.match(
 			declared.get("bash")?.description ?? "",
-			/\nTools:\n- lookup_user --id <int>: Look up a user\.\nMore tools, by namespace\. `tool --list \| grep <word>` lists them with their flags:\n- tickets \(2 tools\): The ticket tracker$/,
+			/\nTools:\n- lookup_user --id <int>: Look up a user\.\nEach namespace below is a command that works like `tool`: .*\n- tickets \(2 tools\): The ticket tracker$/,
 		);
 	});
 
-	test("a tool --list line found with grep is enough to call the tool", async () => {
-		const { output, isError } = await testSession.bash("tool --list | grep tickets_get");
+	test("tool --list names the namespace's command, and a line of its list is enough to call the tool", async () => {
+		assert.equal((await testSession.bash("tool --list")).output, "lookup_user --id <int>: Look up a user.\ntickets: 2 tools. tickets --list lists them\n");
+		const { output, isError } = await testSession.bash("tickets --list | grep tickets_get");
 		assert.equal(isError, false, output);
 		assert.equal(output, "tickets_get --id <int>: Look up a ticket.\n");
 		const synopsis = output.slice(0, output.indexOf(":"));
-		const called = await testSession.bash(`tool ${synopsis.replace("<int>", "7")}`);
+		const called = await testSession.bash(`tickets ${synopsis.replace("<int>", "7")}`);
 		assert.equal(called.isError, false, called.output);
 		assert.equal(called.output.trim(), "tickets_get 7");
 	});
 
-	test("a bash call reaches every tool for tool --list, and else the tools its words name", () => {
+	test("a bash call reaches every tool for tool --list, the namespaces whose commands it runs, and else the tools its words name", async () => {
+		await testSession.bash("true");
 		const reach = pi.getAllTools().find((tool) => tool.name === "bash")?.reachesTools;
 		assert.ok(reach, "bash declares no reachesTools");
 		assert.equal(reach({ command: "tool --list | head" }), "all");
-		assert.deepEqual(reach({ command: "tool mcp__docs__search --q 'x y'" }), ["tool", "mcp__docs__search", "q", "x", "y"]);
+		assert.deepEqual(reach({ command: "tool lookup_user --id 'x y'" }), ["tool", "lookup_user", "--id", "x", "y"]);
+		assert.deepEqual(reach({ command: "tickets --list" }), ["tickets"]);
 		assert.deepEqual(reach({}), []);
-		// A command that never mentions tool waits for no server, even when it names one.
+		// A command that never mentions tool or a namespace's command waits for no server, even when it names one.
 		assert.deepEqual(reach({ command: "rg mcp__docs src/" }), []);
 	});
 
 	// Last, because it activates tickets_get for the rest of the session.
-	test("a tool that tool_search loads stays out of the next request, and tool still calls it", async () => {
+	test("a tool that tool_search loads stays out of the next request, and its command still calls it", async () => {
 		const search = await testSession.call("tool_search", { query: "tickets_get", limit: 1 });
 		assert.equal(search.isError, false, search.output);
 		assert.ok(testSession.session.getActiveToolNames().includes("tickets_get"), search.output);
-		const { declared, output, isError } = await testSession.bash("tool tickets_get --id 3");
+		const { declared, output, isError } = await testSession.bash("tickets tickets_get --id 3");
 		assert.equal(isError, false, output);
 		assert.equal(output.trim(), "tickets_get 3");
 		assert.deepEqual([...declared.keys()], ["bash"]);

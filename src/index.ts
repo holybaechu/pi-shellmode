@@ -1,6 +1,7 @@
-// Shellmode: Pi's shell tools gain a `tool` command that runs other Pi tools through `ctx.executeTool()`.
-// Each shell call owns its bridge. The overrides are `model-only`, so `tool` can never reach a shell itself.
-import { delimiter, win32 } from "node:path";
+// Shellmode: Pi's shell tools gain a `tool` command that runs other Pi tools through `ctx.executeTool()`, and a command
+// per tool namespace, such as an MCP server, that runs that namespace's tools. Each shell call owns its bridge. The
+// overrides are `model-only`, so no command can ever reach a shell itself.
+import { delimiter, join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type BashSpawnContext,
@@ -9,29 +10,36 @@ import {
 	type ExtensionAPI,
 	type ExtensionFactory,
 	getPowerShellConfig,
-	type ToolNamespace,
 } from "@earendil-works/pi-coding-agent";
 import { openBridge, type Bridge } from "./bridge.ts";
 import {
 	BASH_SYNTAX,
 	describeShell,
+	type NamespaceName,
+	namespaceScope,
 	parseCommand,
 	PWSH_SYNTAX,
 	rewriteServersSection,
 	runCommand,
+	sectionServers,
 	type Shell,
 	shellmodeTools,
 	type ShellSyntax,
+	splitTools,
 	type ToolGroup,
-	type ToolSpec,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
+import { createNamespaceRegistry } from "./namespaces.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
-import { ENV } from "./protocol.mjs";
-import { bashExecute, powershellExecute, type ShellTransport } from "./transport.ts";
+import { ENV, EXIT } from "./protocol.mjs";
+import { bashCommands, bashExecute, powershellCommands, powershellExecute, type ShellCommands, type ShellTransport } from "./transport.ts";
 
-/** Holds both shims: `tool` for sh, and `tool.ps1`, which PowerShell finds before the extensionless `tool`. */
+/**
+ * Holds both shims: `tool` for sh, and `tool.ps1`, which PowerShell finds before the extensionless `tool`. A namespace's
+ * command is a copy of each.
+ */
 const BIN_DIR = fileURLToPath(new URL("../bin", import.meta.url));
+const SHIMS = ["tool", "tool.ps1"].map((shim) => join(BIN_DIR, shim));
 const DISPATCHER = fileURLToPath(new URL("./dispatcher.mjs", import.meta.url));
 
 interface ShellEntry {
@@ -42,15 +50,17 @@ interface ShellEntry {
 	readonly transport: ShellTransport;
 	/** The syntax of the shell Pi will start. Called once per session, when the section is first written. */
 	readonly resolveSyntax: () => ShellSyntax;
+	readonly commands: ShellCommands;
 }
 
 const SHELLS: Record<Shell, ShellEntry> = {
-	bash: { available: true, definition: createBashToolDefinition, transport: bashExecute, resolveSyntax: () => BASH_SYNTAX },
+	bash: { available: true, definition: createBashToolDefinition, transport: bashExecute, resolveSyntax: () => BASH_SYNTAX, commands: bashCommands },
 	powershell: {
 		available: process.platform === "win32",
 		definition: createPowerShellToolDefinition,
 		transport: powershellExecute,
 		resolveSyntax: () => (windowsPowerShell() ? WINDOWS_POWERSHELL_SYNTAX : PWSH_SYNTAX),
+		commands: powershellCommands,
 	},
 };
 
@@ -77,19 +87,46 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		const shells = (Object.keys(SHELLS) as Shell[]).filter((shell) => SHELLS[shell].available);
 		const syntaxes: Partial<Record<Shell, ShellSyntax>> = {};
 		const syntaxOf = (shell: Shell) => (syntaxes[shell] ??= SHELLS[shell].resolveSyntax());
+		const activeShells = () => {
+			const active = pi.getActiveTools();
+			return shells.filter((shell) => active.includes(shell));
+		};
+
+		// A namespace's command must not shadow a command of any shell the model has when the command is named.
+		const newRegistry = () =>
+			createNamespaceRegistry(async (names) => (await Promise.all(activeShells().map((shell) => SHELLS[shell].commands(pi, names)))).flat(), SHIMS);
+		let registry = newRegistry();
+		/** The namespaces of the tools registered now, each with its first alias. */
+		const registered = (): NamespaceName[] =>
+			pi.getAllTools().flatMap(({ exposure, namespace }) => (namespace && exposure !== "hidden" ? [{ namespace: namespace.name, alias: namespace.aliases?.[0] }] : []));
+		/** Names the commands of new namespaces. The shell descriptions list commands, so the loadout is then prepared again. */
+		const settle = async (namespaces: readonly NamespaceName[]) => {
+			if (activeShells().length > 0 && (await registry.settle(namespaces))) pi.setActiveTools(pi.getActiveTools());
+		};
+
+		// So that the loadout a run prepares names the commands of the namespaces registered by then.
+		pi.on("before_agent_start", () => settle(registered()));
 
 		// Pi's MCP extension loads after every other extension and writes its `mcp_servers` section last, so each request
-		// rewrites it instead. The transcript keeps Pi's text.
-		pi.on("context_with_system", (event) => {
-			const active = pi.getActiveTools();
-			if (!shells.some((name) => active.includes(name))) return undefined;
+		// rewrites it instead. The transcript keeps Pi's text. A server it lists gets its command here, before it connects.
+		pi.on("context_with_system", async (event) => {
+			if (activeShells().length === 0) return undefined;
+			const sections = event.messages.flatMap((message) => (message.role === "system" && typeof message.sections?.mcp_servers === "string" ? [message.sections.mcp_servers] : []));
+			await settle([...registered(), ...sections.flatMap(sectionServers)]);
+			const commandOf = (namespace: string) => registry.commands.get(namespace);
 			return {
 				messages: event.messages.map((message) =>
 					message.role === "system" && typeof message.sections?.mcp_servers === "string"
-						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers) } }
+						? { ...message, sections: { ...message.sections, mcp_servers: rewriteServersSection(message.sections.mcp_servers, commandOf) } }
 						: message,
 				),
 			};
+		});
+
+		pi.on("session_shutdown", async () => {
+			const ended = registry;
+			registry = newRegistry();
+			await ended.dispose();
 		});
 
 		for (const shell of shells) {
@@ -112,31 +149,45 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						(name) => hides(name) && (loadout.getExposure(name) === "direct" || reached.has(name) || REPLACED.has(name)),
 					);
 					const declared = names.filter((name) => !hidden.includes(name));
-					// A namespace's deferred tools get one line together, so a large MCP server stays short.
-					const grouped = loadout.callable.filter((tool) => loadout.getExposure(tool.name) === "deferred" && loadout.getNamespace(tool.name));
-					const listed = loadout.callable.filter((tool) => !grouped.includes(tool));
-					const guidelines = new Map(listed.map((tool) => [tool.name, loadout.getPromptGuidelines(tool.name)]));
-					const groups = namespaceGroups(shellmodeTools(grouped), loadout.getNamespace);
+					// A namespace's tools get one line together, under its command, so a large MCP server stays short.
+					const tool = splitTools(loadout.callable, (name) => loadout.getNamespace(name)?.name, registry.commands);
+					const guidelines = new Map(tool.tools.map(({ name }) => [name, loadout.getPromptGuidelines(name)]));
+					const groups = tool.commands.flatMap(({ command, tools }): ToolGroup[] =>
+						tools[0] ? [{ name: command, description: loadout.getNamespace(tools[0].tool.name)?.description, count: tools.length }] : [],
+					);
 					return {
-						descriptions: { [shell]: describeShell(syntaxOf(shell), base.description, listed, declared, guidelines, groups) },
+						descriptions: { [shell]: describeShell(syntaxOf(shell), base.description, tool.tools, declared, guidelines, groups) },
 						hiddenDeclarations: hidden,
 					};
 				},
 				// Like codemode: every tool for `tool --list`, else the words of the command, so that extensions that
-				// register tools late, such as MCP servers still connecting, finish the ones a call names first. A command
-				// that never mentions `tool` reaches nothing, so ordinary shell work never waits for them.
+				// register tools late, such as MCP servers still connecting, finish the ones a call names first. A namespace's
+				// command reaches its namespace, under Pi's name for it. A command that names neither `tool` nor a namespace's
+				// command reaches nothing, so ordinary shell work never waits for them.
 				reachesTools: ({ command }) => {
-					if (typeof command !== "string" || !/\btool\b/.test(command)) return [];
-					return /\btool\s+--list\b/.test(command) ? "all" : (command.match(/\w+/g) ?? []);
+					if (typeof command !== "string") return [];
+					if (/\btool\s+--list\b/.test(command)) return "all";
+					const words = new Set(command.match(/[\w-]+/g));
+					const namespaces = [...registry.commands].flatMap(([namespace, name]) => (words.has(name) ? [namespace] : []));
+					return /\btool\b/.test(command) ? [...words, ...namespaces] : namespaces;
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
-					const bridge = await openBridge(({ argv, stdin }, bridgeSignal) => {
+					// Names any namespace that registered since the request, so `tool --list` lists its command.
+					await settle(registered());
+					const { commands, dir } = registry;
+					const bridge = await openBridge(({ command, argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
-						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
-						return runCommand(parseCommand(argv, stdin, ctx.tools), ctx.tools, call, syntaxOf(shell));
+						const namespaces = new Map(pi.getAllTools().flatMap(({ name, namespace }) => (namespace ? [[name, namespace.name]] : [])));
+						const tool = splitTools(ctx.tools, (name) => namespaces.get(name), commands);
+						const namespaced = tool.commands.find((candidate) => candidate.command === command);
+						const scope = command === "tool" ? tool : namespaced && namespaceScope(namespaced);
+						if (!scope) return Promise.resolve({ exitCode: EXIT.usage, stdout: "", stderr: `${command}: not a command of this shell call\n` });
+						const piNames = new Map(namespaced?.tools.map(({ leaf, tool }) => [leaf, tool.name]));
+						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(piNames.get(name) ?? name, args, { signal: nestedSignal });
+						return runCommand(parseCommand(argv, stdin, scope), scope, call, syntaxOf(shell));
 					});
 					try {
-						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge) }));
+						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
 						const run = () => execute(toolCallId, params, signal, onUpdate, ctx);
 						return await (cap ? capOutput(run, cap, shell) : run());
 					} finally {
@@ -150,18 +201,6 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 
 export default createShellmodeExtension();
 
-/** One group per namespace of `tools`, in the order the namespaces first appear. */
-function namespaceGroups(tools: readonly ToolSpec[], namespaceOf: (name: string) => ToolNamespace | undefined): ToolGroup[] {
-	const groups = new Map<string, ToolGroup>();
-	for (const tool of tools) {
-		const namespace = namespaceOf(tool.name);
-		if (!namespace) continue;
-		const count = (groups.get(namespace.name)?.count ?? 0) + 1;
-		groups.set(namespace.name, { name: namespace.name, description: namespace.description, count });
-	}
-	return [...groups.values()];
-}
-
 /** Whether Pi's powershell tool starts Windows PowerShell 5.1 rather than PowerShell 7. */
 function windowsPowerShell(): boolean {
 	try {
@@ -172,12 +211,13 @@ function windowsPowerShell(): boolean {
 	}
 }
 
-function shellmodeEnv({ env }: BashSpawnContext, bridge: Bridge): NodeJS.ProcessEnv {
+/** `commandsDir` holds the namespaces' commands, ahead of everything else on PATH. */
+function shellmodeEnv({ env }: BashSpawnContext, bridge: Bridge, commandsDir: string | undefined): NodeJS.ProcessEnv {
 	// Windows env keys are case-insensitive and usually spell it `Path`. Git Bash converts it on start.
 	const pathKey = (process.platform === "win32" && Object.keys(env).find((key) => key.toLowerCase() === "path")) || "PATH";
 	return {
 		...env,
-		[pathKey]: [BIN_DIR, env[pathKey]].filter(Boolean).join(delimiter),
+		[pathKey]: [commandsDir, BIN_DIR, env[pathKey]].filter(Boolean).join(delimiter),
 		[ENV.socket]: bridge.endpoint,
 		[ENV.token]: bridge.token,
 		[ENV.node]: process.execPath,
