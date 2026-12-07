@@ -58,7 +58,7 @@ The exit code, the structured output and the images do not change. The `outputCa
 |---|---|
 | `src/index.ts` | The extension: the shell overrides and their descriptions |
 | `src/command.ts` | Parsing `shellmode`'s arguments, group names, `--help`, `--list` and the description section |
-| `src/shims.ts` | The sh and PowerShell shims. The PowerShell one passes arguments through a temp file, so Windows PowerShell 5.1 cannot drop quotes or change the encoding. |
+| `src/shims.ts` | The sh and PowerShell shims. The PowerShell one passes arguments through a temp file, so Windows PowerShell 5.1 cannot drop quotes. |
 | `src/bridge.ts` | The pipe or socket server of one shell call |
 | `src/transport.ts` | How each shell gets its command ([Windows](windows.md)) |
 | `src/images.ts` | The images a shell call attaches |
