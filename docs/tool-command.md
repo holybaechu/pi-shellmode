@@ -12,6 +12,17 @@ tool --list                  every tool `tool` can call, with its flags
 
 `tool --list` prints one line per tool, as the shell's description does, so `tool --list | grep issue` shows the issue tools and their flags. For a flag that takes JSON, `tool <name> --help` also shows its schema.
 
+## A command per MCP server
+
+Each MCP server, and any other tool namespace, is a command of its own that works like `tool`:
+
+```
+zapier google_drive_find_multiple_files --title cash
+zapier --list
+```
+
+Its tools are not `tool` commands, and `tool --list` ends with one line per server: `zapier: 6 tools. zapier --list lists them`. A server named like a command the shell already has, such as `test`, gets `mcp-test` instead. A server that has not connected yet still has its command, and the first call waits for it.
+
 ## Flags
 
 A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. Objects, arrays and unions take JSON. `-` cannot be mixed with flags.
@@ -46,3 +57,10 @@ Tools:
 ```
 
 Each tool gets one line: its flags, required ones first and optional ones in brackets, then the first line of its description. A hidden tool's usage notes (`promptGuidelines`) follow its line, because Pi leaves them out of the system prompt. PowerShell gets the same section in its own syntax. With Pi's built-in tools alone, `tool` has nothing to call, and the description stays Pi's own.
+
+Each server's command gets one line too, after a sentence that says how to use them:
+
+```text
+Each namespace below is a command that works like `tool`: `<command> --list` lists its tools with their flags, and `<command> <tool> --key value` runs one.
+- zapier (6 tools): Zapier actions
+```

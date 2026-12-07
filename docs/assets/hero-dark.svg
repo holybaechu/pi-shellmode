@@ -3,7 +3,7 @@
 <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14">
 <text x="0" y="17" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">$ </tspan><tspan fill="#e6edf3">for u in https://docs.astral.sh/uv/ https://bun.sh https://deno.com; do</tspan></text>
 <text x="0" y="40" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">    echo </tspan><tspan fill="#a5d6ff">"== $u"</tspan></text>
-<text x="0" y="63" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">    </tspan><tspan fill="#ff7b72">tool</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#d2a8ff">mcp__fetch__fetch</tspan><tspan fill="#e6edf3"> --url $u --max_length 20000 |</tspan></text>
+<text x="0" y="63" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">    </tspan><tspan fill="#ff7b72">fetch</tspan><tspan fill="#e6edf3"> </tspan><tspan fill="#d2a8ff">fetch</tspan><tspan fill="#e6edf3"> --url $u --max_length 20000 |</tspan></text>
 <text x="0" y="86" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">      grep -iE </tspan><tspan fill="#a5d6ff">'(curl|irm|powershell|wget).*(install|astral|bun|deno)'</tspan><tspan fill="#e6edf3"> | head -3</tspan></text>
 <text x="0" y="109" xml:space="preserve" style="white-space:pre"><tspan fill="#e6edf3">  done</tspan></text>
 <text x="0" y="132" xml:space="preserve" style="white-space:pre"><tspan fill="#9198a1">== https://docs.astral.sh/uv/</tspan></text>

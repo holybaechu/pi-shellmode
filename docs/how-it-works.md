@@ -7,11 +7,11 @@ sequenceDiagram
     participant S as bash
     participant T as tool shim
     participant P as Pi
-    M->>O: bash call with tool mcp__fetch__fetch --url https://deno.com | grep curl
+    M->>O: bash call with fetch fetch --url https://deno.com | grep curl
     O->>O: open a bridge with a random token
-    O->>S: run the command, with bin/ on PATH
-    S->>T: tool mcp__fetch__fetch --url https://deno.com
-    T->>O: token, argv and stdin, over the bridge
+    O->>S: run the command, with the shims on PATH
+    S->>T: fetch fetch --url https://deno.com
+    T->>O: token, command, argv and stdin, over the bridge
     O->>P: ctx.executeTool("mcp__fetch__fetch", { url: "https://deno.com" })
     P-->>O: the result, after hooks and permission checks
     O-->>T: exit code, stdout and stderr
@@ -24,7 +24,9 @@ Shellmode overrides each shell tool Pi has active: `bash`, and `powershell` on W
 
 Shellmode also tells Pi which tools a command names, as codemode does. So a tool that registers late, such as one from an MCP server that is still connecting, is ready before the command runs.
 
-Pi's MCP extension registers its tools as `deferred`, so no request declares them. The shell's description gives each namespace of deferred tools one line, and `tool --list` lists the tools. Requests leave out `tool_search` and `codemode`, which `tool` replaces, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to name `tool --list` and the `tool <name> --key value` form instead. The session file keeps Pi's text.
+Each tool namespace, such as an MCP server, gets a command of its own. The first time Shellmode sees a namespace, from Pi's tools or from the servers the `mcp_servers` section lists, it asks each active shell whether the name is already a command: an executable on `PATH`, a builtin, keyword, alias or function. If it is, the command is the namespace's name with `__` as `-`, such as `mcp-test`. Then it copies the shims under the command's name into a temp directory that each shell call puts first on `PATH`. The shim tells the dispatcher its own name. The name holds for the session, and the directory goes when the session ends.
+
+Pi's MCP extension registers its tools as `deferred`, so no request declares them. The shell's description gives each server's command one line, and `<server> --list` lists its tools. Requests leave out `tool_search` and `codemode`, which these commands replace, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to list each server by its command and say how to run one. The session file keeps Pi's text.
 
 ## Output cap
 
@@ -43,8 +45,9 @@ The exit code and the structured output do not change. The `outputCap` option in
 | `src/index.ts` | The extension: the shell overrides and their descriptions |
 | `src/command.ts` | Parsing `tool`'s arguments, `--help`, `--list` and the description section |
 | `src/bridge.ts` | The pipe or socket server of one shell call |
-| `src/transport.ts` | How each shell gets its command ([Windows](windows.md)) |
+| `src/namespaces.ts` | Each namespace's command name and its shim copies |
+| `src/transport.ts` | How each shell gets its command ([Windows](windows.md)), and which names it already has |
 | `src/output-cap.ts` | The output cap |
 | `src/dispatcher.mjs` | The client the shims run, in plain JS because Node does not strip types under `node_modules` |
-| `bin/tool` | The sh shim |
+| `bin/tool` | The sh shim. Each server's command is a copy of it, and of `bin/tool.ps1`. |
 | `bin/tool.ps1` | The PowerShell shim. It passes arguments through a temp file, so Windows PowerShell 5.1 cannot drop quotes or change the encoding. |
