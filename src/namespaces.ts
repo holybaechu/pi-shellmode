@@ -1,6 +1,7 @@
 // Each tool namespace, such as an MCP server, gets a command of its own: copies of the `tool` shims under the command's
-// name, in a directory the session puts on PATH ahead of everything else.
-import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
+// name, in a directory the session puts on PATH ahead of everything but Shellmode's own bin dir.
+import { chmodSync, copyFileSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { NamespaceName } from "./command.ts";
@@ -8,46 +9,67 @@ import type { NamespaceName } from "./command.ts";
 /** One word in bash and PowerShell, and a file name everywhere. */
 const COMMAND_NAME = /^[A-Za-z0-9][\w-]*$/;
 
+/** Names no command takes, in lower case: `tool`, and the device names that Windows gives no file. */
+const RESERVED = new Set(["tool", "con", "prn", "aux", "nul", ..."123456789".split("").flatMap((digit) => [`com${digit}`, `lpt${digit}`])]);
+
+/** The names among some names that the shells already have as commands, or undefined when a shell could not tell. */
+export type ShellsAnswer = readonly string[] | undefined;
+
 export interface NamespaceRegistry {
 	/** The command of each namespace that has one. A namespace keeps its command for the session. */
 	readonly commands: ReadonlyMap<string, string>;
 	/** Holds the commands' shims, once a namespace has a command. */
 	readonly dir: string | undefined;
-	/** Gives each namespace that has no command yet its command and shims. True when any got one. */
-	settle(namespaces: readonly NamespaceName[]): Promise<boolean>;
+	/**
+	 * Gives each namespace that has no command yet its command and shims. `existing` tells which names the shells already
+	 * have. True when any namespace got a command.
+	 */
+	settle(namespaces: readonly NamespaceName[], existing: (names: readonly string[]) => Promise<ShellsAnswer>): Promise<boolean>;
 	/** Waits for `settle` calls in flight, then removes the shims. */
 	dispose(): Promise<void>;
 }
 
 /**
- * `existing` returns the names among its argument that the shells already have as commands. A namespace's command is its
- * alias, or its own name when it has none, unless that is one of them or no command name. Then it is {@link renamed}.
- * Each of `shims` is copied for each command, under the command's name with the shim's extension, and the extensionless
- * copy is made executable.
+ * A namespace's command is the first of its {@link candidates} that is a command name, that no other namespace's command
+ * has in any case, and that the shells do not have. Each of `shims` is copied for each command, under the command's name
+ * with the shim's extension, and the extensionless copy is made executable.
  */
-export function createNamespaceRegistry(existing: (names: readonly string[]) => Promise<readonly string[]>, shims: readonly string[]): NamespaceRegistry {
+export function createNamespaceRegistry(shims: readonly string[]): NamespaceRegistry {
 	const commands = new Map<string, string>();
+	/** The commands, in lower case, since Windows and macOS find a command whatever its case. */
+	const taken = new Set<string>();
 	let dir: string | undefined;
 	let queue: Promise<unknown> = Promise.resolve();
 
-	const settle = async (namespaces: readonly NamespaceName[]): Promise<boolean> => {
-		/** Each new namespace's first choice: its alias, else its own name. */
-		const fresh = new Map<string, string>();
-		for (const { namespace, alias } of namespaces) if (!commands.has(namespace) && !fresh.has(namespace)) fresh.set(namespace, alias ?? namespace);
-		if (fresh.size === 0) return false;
-		const taken = new Set([...(await existing([...fresh.values()].filter((name) => COMMAND_NAME.test(name)))), "tool", ...commands.values()]);
-		let settled = false;
-		for (const [namespace, wanted] of fresh) {
-			const command = COMMAND_NAME.test(wanted) && !taken.has(wanted) ? wanted : renamed(namespace);
-			if (!COMMAND_NAME.test(command) || taken.has(command)) continue;
-			dir ??= await mkdtemp(join(tmpdir(), "shellmode-commands-"));
-			for (const shim of shims) await copyFile(shim, join(dir, command + extname(shim)));
-			await chmod(join(dir, command), 0o755);
-			commands.set(namespace, command);
-			taken.add(command);
-			settled = true;
+	const free = (name: string) => COMMAND_NAME.test(name) && !RESERVED.has(name.toLowerCase()) && !taken.has(name.toLowerCase());
+
+	/** Yields the names to ask the shells about, takes back their answer, and returns whether any namespace got a command. */
+	function* name(namespaces: readonly NamespaceName[]): Generator<readonly string[], boolean, ShellsAnswer> {
+		const unnamed = new Map(namespaces.flatMap((namespace) => (commands.has(namespace.namespace) ? [] : [[namespace.namespace, candidates(namespace)] as const])));
+		let named = false;
+		while (unnamed.size > 0) {
+			// A few names each, so that one answer usually settles a namespace whose first choice is taken.
+			const asked = new Map([...unnamed].map(([namespace, names]) => [namespace, take(names, free, 3)]));
+			const existing = yield [...asked.values()].flat();
+			if (!existing) return named;
+			for (const [namespace, names] of asked) {
+				const command = names.find((name) => free(name) && !existing.includes(name));
+				if (command && !commands.has(namespace)) {
+					add(namespace, command);
+					named = true;
+				}
+				if (commands.has(namespace)) unnamed.delete(namespace);
+			}
 		}
-		return settled;
+		return named;
+	}
+
+	const add = (namespace: string, command: string) => {
+		dir ??= mkdtempSync(join(tmpdir(), "shellmode-commands-"));
+		for (const shim of shims) copyFileSync(shim, join(dir, command + extname(shim)));
+		chmodSync(join(dir, command), 0o755);
+		commands.set(namespace, command);
+		taken.add(command.toLowerCase());
 	};
 
 	return {
@@ -55,8 +77,11 @@ export function createNamespaceRegistry(existing: (names: readonly string[]) => 
 		get dir() {
 			return dir;
 		},
-		settle(namespaces) {
-			const settling = queue.then(() => settle(namespaces));
+		settle(namespaces, existing) {
+			const settling = queue.then(async () => {
+				const steps = name(namespaces);
+				for (let step = steps.next(); ; step = steps.next(await existing(step.value))) if (step.done) return step.value;
+			});
 			queue = settling.catch(() => {});
 			return settling;
 		},
@@ -67,7 +92,25 @@ export function createNamespaceRegistry(existing: (names: readonly string[]) => 
 	};
 }
 
-/** `mcp__git` is `mcp-git`: the namespace's name as tool names spell it, with `__` turned into `-`. */
-function renamed(namespace: string): string {
-	return namespace.replace(/[^A-Za-z0-9_]/g, "_").replaceAll("__", "-");
+/**
+ * The names a namespace's command may take, best first. An MCP server's namespace, such as `mcp__ci_runs`, first wants the
+ * server's name as the namespace spells it, and another namespace its alias or else its own name. Then comes the
+ * fallback, the namespace's name as tool names spell it with `__` turned into `-` (`mcp-ci_runs`), then the fallback
+ * numbered from 2.
+ */
+function* candidates({ namespace, alias }: NamespaceName): Generator<string, never> {
+	yield namespace.startsWith("mcp__") ? namespace.slice("mcp__".length) : (alias ?? namespace);
+	const fallback = namespace.replace(/[^A-Za-z0-9_]/g, "_").replaceAll("__", "-").replace(/^[_-]+/, "") || "namespace";
+	yield fallback;
+	for (let number = 2; ; number++) yield `${fallback}-${number}`;
+}
+
+/** The next `count` names from `names` that pass `keep`. `names` never ends. */
+function take(names: Iterator<string, never>, keep: (name: string) => boolean, count: number): string[] {
+	const kept: string[] = [];
+	while (kept.length < count) {
+		const { value } = names.next();
+		if (keep(value) && !kept.includes(value)) kept.push(value);
+	}
+	return kept;
 }

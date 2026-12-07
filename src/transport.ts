@@ -73,44 +73,77 @@ export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn
 	}).execute(toolCallId, params, signal, onUpdate, ctx);
 
 /**
- * The names among `names` that the shell Pi starts already has as commands: builtins, keywords, aliases, functions, and
- * programs on its PATH. Each name is a word of letters, digits, `_` and `-`.
+ * The command that asks the shell Pi starts which of `names` it already has as commands: builtins, keywords, aliases,
+ * functions, and programs on its PATH. It prints each such name on a line. Each name is a word of letters, digits, `_`
+ * and `-`. Throws when Pi finds no such shell.
  */
-export type ShellCommands = (pi: ExtensionAPI, names: readonly string[]) => Promise<string[]>;
+export type ShellCommands = (pi: ExtensionAPI, names: readonly string[]) => CommandsQuery;
 
-/** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. */
+export interface CommandsQuery {
+	readonly file: string;
+	readonly args: readonly string[];
+	readonly input?: string;
+}
+
+/** Asks bash with the settings' shell and command prefix, as Pi's own bash runs a call. `command -v` works in any POSIX sh. */
 export const bashCommands: ShellCommands = (pi, names) => {
 	const settings = pi.getSettings();
 	const { shell, args, commandTransport } = getShellConfig(SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath());
-	const query = [settings.shellCommandPrefix, `for name in ${names.join(" ")}; do type -- "$name" >/dev/null 2>&1 && echo "$name"; done`]
+	const query = [settings.shellCommandPrefix, `for name in ${names.join(" ")}; do if command -v "$name" >/dev/null 2>&1; then echo "$name"; fi; done`]
 		.filter(Boolean)
 		.join("\n");
-	return commandsAmong(names, shell, commandTransport === "stdin" ? args : [...args, query], commandTransport === "stdin" ? query : undefined);
+	return commandTransport === "stdin" ? { file: shell, args, input: query } : { file: shell, args: [...args, query] };
 };
 
-/** Asks the PowerShell Pi starts. A keyword such as `if` is no command there, so its parser finds those. */
+/**
+ * Asks the PowerShell Pi starts. A name whose first token is no command name there, such as the keyword `if` or the
+ * number `1gb`, counts as taken.
+ */
 export const powershellCommands: ShellCommands = (_pi, names) => {
 	const { shell, args } = getPowerShellConfig();
 	const query = [
 		`foreach ($name in ${names.map((name) => `'${name}'`).join(",")}) {`,
-		"$tokens = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($name, [ref]$tokens, [ref]$null)",
-		"if (($tokens[0].TokenFlags -band [System.Management.Automation.Language.TokenFlags]::Keyword) -or (Get-Command -Name $name -ErrorAction SilentlyContinue)) { $name } }",
+		"$tokens = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($name, [ref]$tokens, [ref]$null);",
+		"if (-not ($tokens[0].TokenFlags -band [System.Management.Automation.Language.TokenFlags]::CommandName) -or (Get-Command -Name $name -ErrorAction SilentlyContinue)) { $name } }",
 	].join(" ");
-	return commandsAmong(names, shell, [...args, query]);
+	return { file: shell, args: [...args, query] };
 };
 
-/** Runs a shell with Pi's shell environment, and keeps the lines of its output that are among `names`. */
-function commandsAmong(names: readonly string[], file: string, args: readonly string[], input?: string): Promise<string[]> {
-	if (names.length === 0) return Promise.resolve([]);
-	// Like Pi's shell environment: the process's, with Pi's own bin dir on PATH.
-	const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
-	const env = { ...process.env, [pathKey]: [join(getAgentDir(), "bin"), process.env[pathKey]].filter(Boolean).join(delimiter) };
+/**
+ * Runs `query` for `names` with Pi's shell environment, and returns the names among `names` it prints: none when Pi finds
+ * no such shell, which then shadows nothing, and undefined when the shell fails or times out.
+ */
+export function commandsAmong(names: readonly string[], query: () => CommandsQuery): Promise<string[] | undefined> {
+	const asked = ask(names, query);
+	if (Array.isArray(asked)) return Promise.resolve(asked);
 	return new Promise((resolve) => {
-		const child = execFile(file, args, { env, timeout: 10_000, windowsHide: true }, (_error, stdout) =>
-			resolve(stdout.split(/\r?\n/).filter((line) => names.includes(line))),
+		const child = execFile(asked.file, asked.args, { env: shellEnv(), timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (error, stdout) =>
+			resolve(error ? undefined : among(stdout, names)),
 		);
-		child.stdin?.end(input);
+		child.stdin?.end(asked.input);
 	});
+}
+
+const PROBE_TIMEOUT_MS = 10_000;
+
+/** The query for `names`, or the answer when there is nothing to ask: no names, or no shell. */
+function ask(names: readonly string[], query: () => CommandsQuery): CommandsQuery | string[] {
+	if (names.length === 0) return [];
+	try {
+		return query();
+	} catch {
+		return [];
+	}
+}
+
+/** Like Pi's shell environment: the process's, with Pi's own bin dir on PATH. */
+function shellEnv(): NodeJS.ProcessEnv {
+	const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+	return { ...process.env, [pathKey]: [join(getAgentDir(), "bin"), process.env[pathKey]].filter(Boolean).join(delimiter) };
+}
+
+function among(stdout: string, names: readonly string[]): string[] {
+	return stdout.split(/\r?\n/).filter((line) => names.includes(line));
 }
 
 function shellQuote(text: string): string {

@@ -18,7 +18,7 @@ export interface NamespaceCommand {
 	readonly tools: readonly { readonly leaf: string; readonly tool: ToolSpec }[];
 }
 
-/** A namespace Shellmode may give a command: Pi's name for it, and the name its command would take. */
+/** A namespace Shellmode may give a command: Pi's name for it, and its first alias. */
 export interface NamespaceName {
 	readonly namespace: string;
 	readonly alias?: string;
@@ -202,9 +202,9 @@ const PI_REACH = /(?: Call the tools of `codemode` servers from codemode scripts
 /** A server's line in Pi's `mcp_servers` section, which names its namespace and how Pi reaches its tools. */
 const SERVER_LINE = /^- (\S+) \((?:codemode|tool_search)\)/gm;
 
-/** The servers Pi's `mcp_servers` section lists. An `mcp__<server>` namespace's command would be `<server>`. */
+/** The servers Pi's `mcp_servers` section lists. */
 export function sectionServers(section: string): NamespaceName[] {
-	return [...section.matchAll(SERVER_LINE)].map(([, namespace = ""]) => ({ namespace, alias: namespace.replace(/^mcp__/, "") }));
+	return [...section.matchAll(SERVER_LINE)].map(([, namespace = ""]) => ({ namespace }));
 }
 
 /**

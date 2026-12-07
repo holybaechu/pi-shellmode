@@ -470,12 +470,9 @@ describe("rewriteServersSection", () => {
 		assert.match(rewriteServersSection(quoting, commandOf), /\n- docs: Docs; find their tools with searchTools\(\)$/);
 	});
 
-	test("sectionServers finds each listed server's namespace, with the server's name as its alias", () => {
+	test("sectionServers finds each listed server's namespace", () => {
 		const section = renderServersSection([server("docs", "codemode"), server("ci-runs", "deferred")]) ?? "";
-		assert.deepEqual(sectionServers(section), [
-			{ namespace: "mcp__ci_runs", alias: "ci_runs" },
-			{ namespace: "mcp__docs", alias: "docs" },
-		]);
+		assert.deepEqual(sectionServers(section), [{ namespace: "mcp__ci_runs" }, { namespace: "mcp__docs" }]);
 	});
 });
 

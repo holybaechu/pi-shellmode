@@ -6,30 +6,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { bashCommands, powershellCommands } from "../src/transport.ts";
+import { bashCommands, commandsAmong, powershellCommands, type ShellCommands } from "../src/transport.ts";
 
 /** Enough of Pi for the shells' settings: `shellPath` picks the shell bash commands run in. */
 function piWith(shellPath?: string): ExtensionAPI {
 	return { getSettings: () => ({ shellPath }) } as unknown as ExtensionAPI;
 }
 
+/** The names among `names` that `shell` already has as commands. */
+function commandsOf(shell: ShellCommands, pi: ExtensionAPI, names: readonly string[]) {
+	return commandsAmong(names, () => shell(pi, names));
+}
+
 const DASH = ["/bin/dash", "/usr/bin/dash"].find((path) => existsSync(path));
 
 test("bash finds its builtins and the programs on PATH", async () => {
-	assert.deepEqual(await bashCommands(piWith(), ["test", "node", "no-such-command-here"]), ["test", "node"]);
+	assert.deepEqual(await commandsOf(bashCommands, piWith(), ["test", "node", "no-such-command-here"]), ["test", "node"]);
 });
 
 test("a POSIX sh such as dash finds them too", { skip: !DASH && "no dash here" }, async () => {
-	assert.deepEqual(await bashCommands(piWith(DASH), ["test", "node", "no-such-command-here"]), ["test", "node"]);
+	assert.deepEqual(await commandsOf(bashCommands, piWith(DASH), ["test", "node", "no-such-command-here"]), ["test", "node"]);
 });
 
 test("a shell Pi cannot find has no commands", async () => {
-	assert.deepEqual(await bashCommands(piWith(join(tmpdir(), "no-such-shell")), ["test"]), []);
+	assert.deepEqual(await commandsOf(bashCommands, piWith(join(tmpdir(), "no-such-shell")), ["test"]), []);
 });
 
 test("a shell that fails to answer cannot tell", async () => {
 	// Node takes `-c` for its syntax check, and the query for a script file it cannot find.
-	assert.equal(await bashCommands(piWith(process.execPath), ["test"]), undefined);
+	assert.equal(await commandsOf(bashCommands, piWith(process.execPath), ["test"]), undefined);
 });
 
 test("bash finds the programs in Pi's bin dir, whatever else spells PATH", { skip: process.platform === "win32" && "Windows has one Path" }, async () => {
@@ -45,7 +50,7 @@ test("bash finds the programs in Pi's bin dir, whatever else spells PATH", { ski
 		delete process.env.PATH;
 		process.env.Path = "/nowhere";
 		process.env.PATH = PATH;
-		assert.deepEqual(await bashCommands(piWith(), ["pi-only-program"]), ["pi-only-program"]);
+		assert.deepEqual(await commandsOf(bashCommands, piWith(), ["pi-only-program"]), ["pi-only-program"]);
 	} finally {
 		for (const key of Object.keys(process.env)) delete process.env[key];
 		Object.assign(process.env, env);
@@ -54,5 +59,5 @@ test("bash finds the programs in Pi's bin dir, whatever else spells PATH", { ski
 });
 
 test("PowerShell has its keywords, and numbers, which it would not run as commands", { skip: process.platform !== "win32" && "PowerShell runs on Windows here" }, async () => {
-	assert.deepEqual(await powershellCommands(piWith(), ["if", "123", "0x10", "1gb", "Get-Item", "no-such-command-here"]), ["if", "123", "0x10", "1gb", "Get-Item"]);
+	assert.deepEqual(await commandsOf(powershellCommands, piWith(), ["if", "123", "0x10", "1gb", "Get-Item", "no-such-command-here"]), ["if", "123", "0x10", "1gb", "Get-Item"]);
 });

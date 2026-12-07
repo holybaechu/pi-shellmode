@@ -15,13 +15,14 @@ after(() => Promise.all(registries.map((registry) => registry.dispose())));
  */
 function registryWith(programs: readonly string[], ...answers: (readonly string[] | undefined)[]) {
 	const has = new Set(programs.map((program) => program.toLowerCase()));
-	const registry = createNamespaceRegistry(async (names) => (answers.length > 0 ? answers.shift() : names.filter((name) => has.has(name.toLowerCase()))), SHIMS);
+	const existing = async (names: readonly string[]) => (answers.length > 0 ? answers.shift() : names.filter((name) => has.has(name.toLowerCase())));
+	const registry = createNamespaceRegistry(SHIMS);
 	registries.push(registry);
 	return {
 		registry,
 		/** Settles each group of namespaces in turn, and returns the commands. */
 		async settle(...groups: NamespaceName[][]) {
-			for (const namespaces of groups) await registry.settle(namespaces);
+			for (const namespaces of groups) await registry.settle(namespaces, existing);
 			return Object.fromEntries(registry.commands);
 		},
 	};

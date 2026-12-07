@@ -29,10 +29,10 @@ import {
 	type ToolGroup,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
-import { createNamespaceRegistry } from "./namespaces.ts";
+import { createNamespaceRegistry, type ShellsAnswer } from "./namespaces.ts";
 import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
 import { ENV, EXIT } from "./protocol.mjs";
-import { bashCommands, bashExecute, powershellCommands, powershellExecute, type ShellCommands, type ShellTransport } from "./transport.ts";
+import { bashCommands, bashExecute, commandsAmong, powershellCommands, powershellExecute, type ShellCommands, type ShellTransport } from "./transport.ts";
 
 /**
  * Holds both shims: `tool` for sh, and `tool.ps1`, which PowerShell finds before the extensionless `tool`. A namespace's
@@ -92,16 +92,16 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 			return shells.filter((shell) => active.includes(shell));
 		};
 
+		let registry = createNamespaceRegistry(SHIMS);
 		// A namespace's command must not shadow a command of any shell the model has when the command is named.
-		const newRegistry = () =>
-			createNamespaceRegistry(async (names) => (await Promise.all(activeShells().map((shell) => SHELLS[shell].commands(pi, names)))).flat(), SHIMS);
-		let registry = newRegistry();
+		const existing = async (names: readonly string[]) =>
+			answerOfAll(await Promise.all(activeShells().map((shell) => commandsAmong(names, () => SHELLS[shell].commands(pi, names)))));
 		/** The namespaces of the tools registered now, each with its first alias. */
 		const registered = (): NamespaceName[] =>
 			pi.getAllTools().flatMap(({ exposure, namespace }) => (namespace && exposure !== "hidden" ? [{ namespace: namespace.name, alias: namespace.aliases?.[0] }] : []));
 		/** Names the commands of new namespaces. The shell descriptions list commands, so the loadout is then prepared again. */
 		const settle = async (namespaces: readonly NamespaceName[]) => {
-			if (activeShells().length > 0 && (await registry.settle(namespaces))) pi.setActiveTools(pi.getActiveTools());
+			if (activeShells().length > 0 && (await registry.settle(namespaces, existing))) pi.setActiveTools(pi.getActiveTools());
 		};
 
 		// So that the loadout a run prepares names the commands of the namespaces registered by then.
@@ -125,7 +125,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 
 		pi.on("session_shutdown", async () => {
 			const ended = registry;
-			registry = newRegistry();
+			registry = createNamespaceRegistry(SHIMS);
 			await ended.dispose();
 		});
 
@@ -211,13 +211,22 @@ function windowsPowerShell(): boolean {
 	}
 }
 
-/** `commandsDir` holds the namespaces' commands, ahead of everything else on PATH. */
+/** The shells' answers, merged: undefined when one of them could not tell. */
+function answerOfAll(answers: readonly ShellsAnswer[]): ShellsAnswer {
+	const known = answers.filter((answer) => answer !== undefined);
+	return known.length === answers.length ? known.flat() : undefined;
+}
+
+/**
+ * `commandsDir` holds the namespaces' commands, ahead of everything on PATH but `tool`, so that no command shadows `tool`
+ * where file names ignore case.
+ */
 function shellmodeEnv({ env }: BashSpawnContext, bridge: Bridge, commandsDir: string | undefined): NodeJS.ProcessEnv {
 	// Windows env keys are case-insensitive and usually spell it `Path`. Git Bash converts it on start.
 	const pathKey = (process.platform === "win32" && Object.keys(env).find((key) => key.toLowerCase() === "path")) || "PATH";
 	return {
 		...env,
-		[pathKey]: [commandsDir, BIN_DIR, env[pathKey]].filter(Boolean).join(delimiter),
+		[pathKey]: [BIN_DIR, commandsDir, env[pathKey]].filter(Boolean).join(delimiter),
 		[ENV.socket]: bridge.endpoint,
 		[ENV.token]: bridge.token,
 		[ENV.node]: process.execPath,
