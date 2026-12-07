@@ -49,7 +49,6 @@ const EDITIONS: readonly Edition[] = [
 
 interface ToolCallRecord {
 	readonly toolName: string;
-	readonly toolCallId: string;
 	readonly parentToolCallId: string | undefined;
 	readonly input: unknown;
 }
@@ -84,7 +83,7 @@ for (const edition of EDITIONS) {
 		const toolCalls: ToolCallRecord[] = [];
 		const record = (pi: ExtensionAPI) => {
 			pi.on("tool_call", (event) => {
-				toolCalls.push({ toolName: event.toolName, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId, input: event.input });
+				toolCalls.push({ toolName: event.toolName, parentToolCallId: event.parentToolCallId, input: event.input });
 			});
 		};
 		const powershell = (command: string) => testSession.run("powershell", command);

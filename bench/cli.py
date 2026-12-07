@@ -59,8 +59,12 @@ def merge_targets(tasks: list[Task]) -> dict:
     return {"tasks": paths, "datasets": list(datasets.values())}
 
 
-def missing_local(tasks: list[Task]) -> list[Task]:
-    return [task for task in tasks if task.local_dir is not None and not (task.local_dir / "task.toml").is_file()]
+def unfetched(tasks: list[Task]) -> bool:
+    """Whether a task's local dir is missing, after naming each such task."""
+    missing = [task for task in tasks if task.local_dir is not None and not (task.local_dir / "task.toml").is_file()]
+    if missing:
+        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    return bool(missing)
 
 
 def fetch(args: argparse.Namespace) -> int:
@@ -80,8 +84,7 @@ def oracle(args: argparse.Namespace) -> int:
         return 1
     if args.only:
         tasks = [task for task in tasks if task.name in args.only]
-    if missing := missing_local(tasks):
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    if unfetched(tasks):
         return 1
     groups = {"verified": [t for t in tasks if not t.judged], "unverified": [t for t in tasks if t.judged]}
     status = 0
@@ -149,8 +152,7 @@ def dry_cmd(args: argparse.Namespace) -> int:
     keys = args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]
     tasks = [find_task(key) for key in keys]
     judge_task = find_task(args.judge_task) if args.judge_task else None
-    if missing := missing_local([*tasks, *([judge_task] if judge_task else [])]):
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    if unfetched([*tasks, *([judge_task] if judge_task else [])]):
         return 1
     root = JOBS / f"dry-{stamp()}"
     packages = [pack.pack(args.baseline, root / "packages"), pack.pack(pack.WORKTREE, root / "packages")]
@@ -253,8 +255,7 @@ def calibrate(args: argparse.Namespace) -> int:
             found = tasks_for([source])
             print(f"{source}: {len(found)} candidates" + ("" if found else " (none yet; skipped)"))
             tasks += found
-    if missing := missing_local(tasks):
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    if unfetched(tasks):
         return 1
     runs = [{"key": {"task": t.key, "arm": "baseline", "rep": rep, "model": args.model},
              "source": t.source, "name": t.name, "split": None}

@@ -23,7 +23,7 @@ export function attachments(): Attachments {
 			if (images.length >= MAX_IMAGES || bytes + size > MAX_IMAGE_BYTES) {
 				return `[image omitted: ${image.mimeType}; a shell call attaches at most ${MAX_IMAGES} images and ${MAX_IMAGE_BYTES / 1024 / 1024} MiB]`;
 			}
-			images.push({ type: "image", data: image.data, mimeType: image.mimeType });
+			images.push(image);
 			bytes += size;
 			return `[image ${images.length} attached: ${image.mimeType}]`;
 		},

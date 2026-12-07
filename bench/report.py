@@ -10,7 +10,7 @@ import harbor_io
 import runs
 import stats
 from runs import RunKey, Status
-from suite import Selection
+from suite import BENCH, Selection
 
 FREEZE_SEED = 20261205
 GRADED = ("solved", "unsolved")
@@ -47,7 +47,7 @@ def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
         "judge_input_tokens": judge.get("input_tokens"),
         "judge_output_tokens": judge.get("output_tokens"),
         "settings": metadata.get("settings"),
-        "trial_dir": trial.resolve().relative_to(harbor_io.BENCH).as_posix(),
+        "trial_dir": trial.resolve().relative_to(BENCH).as_posix(),
     }
     return rec
 
@@ -116,7 +116,7 @@ def judge_lines(recs: list[dict]) -> list[str]:
     out = []
     for r in recs:
         if r.get("judge_cost_usd") is not None:
-            flag = "  JUDGE COSTS MORE" if (r["judge_cost_usd"] or 0) > (r.get("cost_usd") or 0) else ""
+            flag = "  JUDGE COSTS MORE" if r["judge_cost_usd"] > (r.get("cost_usd") or 0) else ""
             out.append(f"  {r['task']:45} {r['arm']:9} agent {money(r.get('cost_usd'))}  "
                        f"judge {money(r['judge_cost_usd'])}{flag}")
     return out

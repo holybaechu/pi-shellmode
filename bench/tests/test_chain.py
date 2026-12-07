@@ -22,8 +22,8 @@ class Killed(BaseException):
 
 
 class World:
-    def __init__(self, root, polls=1):
-        self.root, self.polls = root, polls
+    def __init__(self, root):
+        self.root, self.polls = root, 1
         self.calls, self.launches = [], []
         self.sleeps_left: dict[str, int] = {}
         self.codes = {"freeze": 0}

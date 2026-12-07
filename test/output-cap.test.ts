@@ -22,7 +22,7 @@ function parseCapped(text: string): { head: string[]; tail: string[]; omitted: n
 	return { head: lines.slice(0, at), tail: lines.slice(at + 1), omitted: Number(omitted), path: path!, marker: markers[0]! };
 }
 
-/** `"1"` to `"<to>"`, as `seq` prints them. */
+/** `"<from>"` to `"<to>"`, as `seq` prints them. */
 function numbers(from: number, to: number): string[] {
 	return Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
 }

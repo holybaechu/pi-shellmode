@@ -12,7 +12,7 @@ Run every command from the repo root as `uv run --project bench python bench/cli
 ```sh
 fetch                                   # ShellBench and AutomationBench task dirs
 oracle swe-rebench                      # each task's reference solution passes (no model calls)
-oracle shellbench
+oracle shellbench                       # the judge is off, so this checks only that each reference solution runs
 oracle automationbench
 oracle terminal-bench
 dry                                     # both arms against a local stub with a fake token, and each arm's first-request size (no model calls)
