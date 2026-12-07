@@ -202,6 +202,17 @@ def test_a_stopped_experiment_ends_the_chain_instead_of_being_restarted(world):
     assert world.launches == []
 
 
+def test_a_step_that_exits_with_a_message_ends_the_chain_and_logs_the_message(world, monkeypatch):
+    logged = []
+    monkeypatch.setattr(supervisor, "log", logged.append)
+
+    def run(argv):
+        raise SystemExit("cannot read the token file t: No such file or directory")
+
+    assert chain.drive(make(), run) == 1
+    assert any("cannot read the token file t: No such file or directory" in line for line in logged), logged
+
+
 def test_a_failed_plain_step_ends_the_chain_before_the_next_step(world):
     world.codes["freeze"] = 2
     directory = make()
