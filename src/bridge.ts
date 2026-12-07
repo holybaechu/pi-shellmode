@@ -33,7 +33,7 @@ export async function openBridge(handler: BridgeHandler): Promise<Bridge> {
 	const answer = async (line: string, signal: AbortSignal): Promise<BridgeReply> => {
 		const request = JSON.parse(line) as BridgeRequest;
 		if (signal.aborted || request.token !== token) {
-			return { exitCode: EXIT.unavailable, stdout: "", stderr: "tool: Shellmode bridge rejected the call\n" };
+			return { exitCode: EXIT.unavailable, stdout: "", stderr: `${request.command}: Shellmode bridge rejected the call\n` };
 		}
 		return handler({ command: request.command, argv: request.argv, stdin: request.stdin }, signal);
 	};
