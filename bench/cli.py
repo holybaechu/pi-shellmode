@@ -500,7 +500,7 @@ def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cli.py", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    command = commands.add_parser("fetch", help="build local task dirs (ShellBench clone plus overlay)")
+    command = commands.add_parser("fetch", help="build the ShellBench and AutomationBench task dirs")
     command.set_defaults(run=fetch)
 
     command = commands.add_parser("oracle", help="oracle job over one source's candidates; no model calls")
