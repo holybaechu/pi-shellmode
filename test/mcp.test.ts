@@ -95,7 +95,7 @@ for (const exposure of ["deferred", "codemode"] as const) {
 		test("requests declare bash alone, whose description gives the server one line", async () => {
 			const { declared } = await testSession.bash("true");
 			assert.deepEqual([...declared.keys()], ["bash"]);
-			assert.match(declared.get("bash")?.description ?? "", /\n\nThis shell has a `shellmode` command [^]*\nGroups:\n- demo \(2 tools\): Echoes text back$/);
+			assert.match(declared.get("bash")?.description ?? "", /\n\nIn this shell, `shellmode` runs Pi tools[^]*\nGroups:\n- demo \(2 tools\): Echoes text back$/);
 		});
 
 		test("the mcp_servers section the model receives names the server, from the first request on", async () => {
@@ -286,7 +286,7 @@ async function serversOf(namespaces: readonly string[]) {
 	}
 }
 
-describe("namespaces named like a shell's commands", () => {
+describe("namespaces named like shell commands", () => {
 	test("take their own names, as the shell never runs them", async () => {
 		assert.deepEqual(await serversOf(["find", "mcp__Get-Item", "mcp__open-meteo", "test"]), ["find", "Get-Item", "open-meteo", "test"]);
 	});
@@ -392,7 +392,7 @@ describe("a namespace that registers while a shell call runs", () => {
 		await testSession?.dispose();
 	});
 
-	test("is a server from then on, in that call too", async () => {
+	test("is a group from then on, in that call too", async () => {
 		const { output } = await testSession.bash("sleep 1; shellmode late --list");
 		assert.equal(output, "probe --n <int>: Echo n.\n");
 		const next = await testSession.bash("shellmode late probe --n 1");
@@ -411,7 +411,7 @@ describe("namespaces of extension tools", () => {
 		await testSession?.dispose();
 	});
 
-	test("a namespace is a server under its own name, and a hidden tool's guidelines show in its --list and --help", async () => {
+	test("a namespace is a group under its own name, and a hidden tool's guidelines show in its --list and --help", async () => {
 		const { output, isError, declared } = await testSession.bash("shellmode _internal probe --n 1");
 		assert.equal(isError, false, output);
 		assert.equal(output, "probe: 1\n");
@@ -435,7 +435,7 @@ describe("namespaces of extension tools", () => {
 	});
 });
 
-describe("a session's servers", () => {
+describe("a session's groups", () => {
 	test("include a namespace that registers later, and naming them starts no process", async () => {
 		let api: ExtensionAPI | undefined;
 		const keepApi = (pi: ExtensionAPI) => {
@@ -460,7 +460,7 @@ describe("a session's servers", () => {
 		}
 	});
 
-	test("include the servers the mcp_servers section lists before they register, and leave the active tools alone", async () => {
+	test("include the servers the mcp_servers section lists, before they register, and leave the active tools alone", async () => {
 		const listsLater = (pi: ExtensionAPI) => {
 			pi.on("before_agent_start", (event) => {
 				event.systemPromptOptions.sections.mcp_servers = "MCP servers whose tools are not declared to you. Call the tools of `codemode` servers from codemode scripts.\n- mcp__later (codemode): Comes later";

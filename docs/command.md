@@ -58,7 +58,7 @@ An image in a tool's result goes to the model with the shell call's result, afte
 Shellmode adds a section to each shell's description. With one extension tool, `get_issue`, and the MCP server `zapier`, the `bash` description ends with this:
 
 ```text
-This shell has a `shellmode` command that runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
+In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
 - `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.
 - `shellmode <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.
 - `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.

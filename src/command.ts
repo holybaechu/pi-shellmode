@@ -173,7 +173,7 @@ export interface ToolGroup {
 /** The shell tools Shellmode overrides. */
 export type Shell = "bash" | "powershell";
 
-/** How the Shellmode section and `<command> <tool> --help` write one shell's code. */
+/** How the Shellmode section and `<command> <group> <tool> --help` write one shell's code. */
 export interface ShellSyntax {
 	readonly shell: Shell;
 	/** What tool calls mix with. */
@@ -252,7 +252,7 @@ export function describeShell(
 	const call = `${command} <group> <tool>`;
 	const flags = tools.length === 0 ? `\`${command} <group> --list\` lists` : groups.length === 0 ? "each tool lists below" : `each tool lists, below or in \`${command} <group> --list\``;
 	const lines = [
-		`This shell has a \`${command}\` command that runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
+		`In this shell, \`${command}\` runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
 		`- \`${call} --key value\` or \`--key=value\`, with the flags ${flags}. \`<json>\` takes JSON, a bare boolean flag means true, and \`null\` means null where allowed.`,
 		`- ${syntax.jsonForm(call)}: use it for nested values. It cannot be mixed with flags.`,
 		`- \`${command} --json <group> <tool> ...\` prints the tool's structured output as JSON when it has one. \`${call} --help\` describes a tool and its flags.`,

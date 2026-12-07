@@ -128,7 +128,7 @@ for (const edition of EDITIONS) {
 		test("the powershell description carries the Shellmode section in PowerShell syntax", async () => {
 			const description = (await testSession.declarations()).get("powershell")?.description ?? "";
 			assert.match(description, /^Execute a PowerShell command/);
-			assert.match(description, /\n\nThis shell has a `shellmode` command/);
+			assert.match(description, /\n\nIn this shell, `shellmode` runs Pi tools/);
 			assert.match(description, /`\$LASTEXITCODE` holds the exit code/);
 			assert.ok(description.includes(`- Run independent calls in parallel with ${edition.parallel.cmdlet}.\n`), description);
 			assert.match(description, /\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
@@ -342,8 +342,8 @@ describe("bash and powershell both selected", { skip: !WINDOWS && "the powershel
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "powershell"]);
 		const bash = declared.get("bash")?.description ?? "";
 		const powershell = declared.get("powershell")?.description ?? "";
-		assert.match(bash, /\n\nThis shell has .*\n[^]*^- Run independent calls in parallel with `&` and `wait`/m);
-		assert.match(powershell, /\n\nThis shell has .*\n[^]*^- A here-string piped to `shellmode <group> <tool> -`/m);
+		assert.match(bash, /\n\nIn this shell, .*\n[^]*^- Run independent calls in parallel with `&` and `wait`/m);
+		assert.match(powershell, /\n\nIn this shell, .*\n[^]*^- A here-string piped to `shellmode <group> <tool> -`/m);
 		for (const shell of ["bash", "powershell"] as const) {
 			const { output, isError } = await testSession.run(shell, "shellmode tools probe --n 1");
 			assert.equal(isError, false, `${shell}: ${output}`);

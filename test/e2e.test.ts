@@ -190,7 +190,7 @@ test("long output is capped by default: the first and last 128 of 1,000 lines, a
 test("the model sees the Shellmode section in the bash description", () => {
 	assert.ok(bashDescription, "the faux model saw no bash declaration");
 	assert.match(bashDescription, /^Execute a bash command/);
-	assert.match(bashDescription, /This shell has a `shellmode` command/);
+	assert.match(bashDescription, /In this shell, `shellmode` runs Pi tools/);
 	assert.match(bashDescription, /\nGroups:\n- tools \(1 tool\):\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
 	// Nothing about Pi's file tools: no edit guidance and no search/replace markers.
 	assert.doesNotMatch(bashDescription, /\b(edit|write)\b|<{7}|>{7}/);
@@ -315,7 +315,7 @@ describe("a command named epsilon", () => {
 
 	test("runs the tools, and says its name in the section, its usage and its errors", async () => {
 		const { output, declared } = await epsilon.bash('epsilon tools probe --n 1\nepsilon --help\nepsilon zappier; echo "exit=$?"');
-		assert.match(declared.get("bash")?.description ?? "", /This shell has a `epsilon` command/);
+		assert.match(declared.get("bash")?.description ?? "", /In this shell, `epsilon` runs Pi tools/);
 		assert.match(output, /^\{"n":1\}\nUsage:\n {2}epsilon \[--json\] <group> <tool> /);
 		assert.match(output, /unknown group "zappier"\nGroups: tools\nexit=2\n$/);
 		assert.doesNotMatch(output, /\bshellmode\b/);

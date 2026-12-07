@@ -548,7 +548,7 @@ describe("runCommand", () => {
 describe("describeShell with bash syntax", () => {
 	test("appends the Shellmode section, which lists the tools of the tools group", () => {
 		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"], NO_GUIDELINES);
-		assert.match(description, /^Run a command\.\n\nThis shell has a `shellmode` command/);
+		assert.match(description, /^Run a command\.\n\nIn this shell, `shellmode` runs Pi tools/);
 		assert.match(description, /\n- `shellmode <group> <tool> --key value` or `--key=value`, with the flags each tool lists below\./);
 		assert.match(description, /\nGroups:\n- tools \(2 tools\):\n {2}- probe --text <str> .*: Exercise every flag type\.\n {2}- upload --path <str> --content <str>: Upload a file\.$/);
 		assert.doesNotMatch(description, /^ *- (read|edit|write)\b/m);
@@ -559,7 +559,7 @@ describe("describeShell with bash syntax", () => {
 		assert.doesNotMatch(description, /`shellmode\b|\bshellmode </);
 		assert.match(
 			description,
-			/This shell has a `epsilon` command[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` only works/,
+			/In this shell, `epsilon` runs Pi tools[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` only works/,
 		);
 	});
 
@@ -629,7 +629,7 @@ describe("describeShell with bash syntax", () => {
 			[
 				"Run a command.",
 				"",
-				"This shell has a `shellmode` command that runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
+				"In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
 				"- `shellmode <group> <tool> --key value` or `--key=value`, with the flags `shellmode <group> --list` lists. `<json>` takes JSON, a bare boolean flag means true, and `null` means null where allowed.",
 				"- `shellmode <group> <tool> - <<'EOF'` followed by one JSON object of all arguments and `EOF`: use it for nested values. It cannot be mixed with flags.",
 				"- `shellmode --json <group> <tool> ...` prints the tool's structured output as JSON when it has one. `shellmode <group> <tool> --help` describes a tool and its flags.",
