@@ -188,7 +188,9 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					// Names any namespace that registered since the request, so `tool --list` lists its command.
 					await settle(registered());
-					const { commands, dir } = registry;
+					// The commands this call's PATH runs: a namespace named while it runs is the next call's.
+					const commands = new Map(registry.commands);
+					const { dir } = registry;
 					const bridge = await openBridge(({ command, argv, stdin }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
