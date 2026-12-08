@@ -87,11 +87,12 @@ async function capText(text: string, cap: OutputCap, tool: string, pi: PiDetails
 }
 
 /**
- * Pi's line at the end of `text`, when `pi` names the file it names, or Pi could not save one: how many lines the output
- * has, the file, and Pi's status line, if any.
+ * Pi's line at the end of `text`, when `pi` says Pi cut the output and names the file the line names, or Pi could not
+ * save one: how many lines the output has, the file, and Pi's status line, if any.
  */
 function piLine(text: string, pi: PiDetails): { total: number; path: string | undefined; status: string } | undefined {
-	if (pi?.fullOutputPath === undefined && pi?.fullOutputError === undefined) return undefined;
+	// Pi can open its file without cutting, as it opens it by raw bytes and cuts by decoded ones. It then adds no line.
+	if (!pi?.truncation?.truncated || (pi.fullOutputPath === undefined && pi.fullOutputError === undefined)) return undefined;
 	const match = PI_LINE.exec(text);
 	if (!match) return undefined;
 	const [, count, partLine, path, status = ""] = match;

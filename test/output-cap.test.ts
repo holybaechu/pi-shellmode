@@ -31,9 +31,27 @@ function text(result: { content: readonly ({ type: "text"; text: string } | { ty
 	return result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
+/** `details` as Pi's shell tools give them once they cut the output: Pi's file, or why Pi could not save one. */
+function piCut(file: { fullOutputPath: string } | { fullOutputError: string }) {
+	const truncation = {
+		content: "",
+		truncated: true,
+		truncatedBy: "lines" as const,
+		totalLines: 3000,
+		totalBytes: 13_893,
+		outputLines: 2000,
+		outputBytes: 9_000,
+		lastLinePartial: false,
+		firstLineExceedsLimit: false,
+		maxLines: 2000,
+		maxBytes: 51_200,
+	};
+	return { truncation, ...file };
+}
+
 describe("capOutput", () => {
 	const cap: OutputCap = { maxLines: 10, maxBytes: 1000 };
-	const run = (output: string, rest: { isError?: boolean; details?: { fullOutputPath?: string; fullOutputError?: string } } = {}) =>
+	const run = (output: string, rest: { isError?: boolean; details?: ReturnType<typeof piCut> | { fullOutputPath?: string; fullOutputError?: string } } = {}) =>
 		capOutput(async () => ({ content: [{ type: "text", text: output }], details: rest.details, structuredContent: { output }, isError: rest.isError }), cap, "bash");
 
 	test("leaves text within both limits untouched", async () => {
@@ -195,7 +213,7 @@ describe("capOutput", () => {
 		);
 		const failed = capOutput(
 			async (onUpdate) => {
-				onUpdate({ content: [], details: { fullOutputError: "ENOSPC: no space left on device" } });
+				onUpdate({ content: [], details: piCut({ fullOutputError: "ENOSPC: no space left on device" }) });
 				throw piTruncated;
 			},
 			cap,
@@ -244,7 +262,15 @@ describe("capOutput", () => {
 
 	test("leaves a result Pi truncated whole when Pi could not save the full output", async () => {
 		const output = `${numbers(1001, 3000).join("\n")}\n\n[Showing lines 1001-3000 of 3000. Could not save the full output: ENOSPC: no space left on device]`;
-		assert.equal(text(await run(output, { details: { fullOutputError: "ENOSPC: no space left on device" } })), output);
+		assert.equal(text(await run(output, { details: piCut({ fullOutputError: "ENOSPC: no space left on device" }) })), output);
+	});
+
+	test("caps a text that ends in a line like Pi's when Pi opened a file but did not cut the output", async () => {
+		// The command printed the line. Pi adds its own only when it cuts.
+		const output = `${numbers(1, 100).join("\n")}\n\n[Showing lines 1-1 of 1. Could not save the full output: fake]\n\nCommand aborted`;
+		for (const details of [{ fullOutputPath: "pi-bash.log" }, { fullOutputError: "ENOSPC: no space left on device" }]) {
+			assert.deepEqual(parseCapped(text(await run(output, { details }))).head, numbers(1, 5));
+		}
 	});
 
 	test("caps a result Pi did not truncate even when Pi could not save a file", async () => {
@@ -292,13 +318,13 @@ describe("capOutput after Pi kept only the end of the output", () => {
 
 	/** A result whose `details` say Pi saved the output to `path`. */
 	const run = (piText: string, path: string, isError?: boolean, limits = cap) =>
-		capOutput(async () => ({ content: [{ type: "text", text: piText }], details: { fullOutputPath: path }, isError }), limits, "bash");
+		capOutput(async () => ({ content: [{ type: "text", text: piText }], details: piCut({ fullOutputPath: path }), isError }), limits, "bash");
 
 	/** The message of an error thrown after Pi's last update said Pi saved the output to `path`, as on a timeout. */
 	const thrown = (message: string, path: string) =>
 		capOutput(
 			async (onUpdate) => {
-				onUpdate({ content: [], details: { fullOutputPath: path } });
+				onUpdate({ content: [], details: piCut({ fullOutputPath: path }) });
 				throw new Error(message);
 			},
 			cap,
