@@ -15,6 +15,7 @@ from harbor.agents.installed.base import NonZeroAgentExitCodeError
 import harbor_io
 import runs
 import suite
+from arms import agent_kwargs
 from runs import RunKey, Status, Verdict
 from shellmode_agent import AGENT_IMPORT, ANTHROPIC_URL, TOKEN_FILE_ENV, PiRunError, TokenError, read_token
 from suite import BENCH, Task
@@ -86,7 +87,6 @@ UNGRADED = sorted({"AgentTimeoutError", PiRunError.__name__,
 
 def job_config(plan: dict, run: dict, jobs_dir: Path) -> tuple[dict, dict[str, str]]:
     task = Task(run["source"], run["name"])
-    arm = plan["arms"][run["key"]["arm"]]
     config = {
         "job_name": "job",
         "jobs_dir": jobs_dir.as_posix(),
@@ -94,7 +94,7 @@ def job_config(plan: dict, run: dict, jobs_dir: Path) -> tuple[dict, dict[str, s
         "agents": [{
             "import_path": AGENT_IMPORT,
             "model_name": f"anthropic/{plan['model']}",
-            "kwargs": {"shellmode": arm["shellmode"], "package": arm["package"]},
+            "kwargs": agent_kwargs(plan["arms"][run["key"]["arm"]]),
             **agent_timeouts(task),
         }],
         "override_error_policy": {name: {"should_grade": False} for name in UNGRADED},
