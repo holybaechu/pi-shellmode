@@ -50,7 +50,7 @@ When a shell call prints more than 1,000 lines or 32 KiB, the model gets the fir
 [... 500 lines omitted. Full output: C:/Users/me/AppData/Local/Temp/pi-bash-3a485f16ad0f72af.log]
 ```
 
-Each end shows the whole lines that fit its 16 KiB. A line over 512 bytes that does not fit the bytes left shows its start above that line or its end below it, and the line then says so, as in `[... the middle of the line above omitted. The line below is its end. Full output: ...]` for one long line of JSON. A shorter line is left out whole.
+Each end shows the whole lines that fit its 16 KiB. A line over 512 bytes that does not fit the bytes left shows its start above that line or its end below it, and the line then says so, as in `[... the middle of the line above omitted. The line below is its end. Full output: ...]` for one long line of JSON. A shorter line is left out whole, unless that end shows nothing else.
 
 Pi's shell tools keep only the last 2,000 lines or 50 KiB of longer output, and save all of it to a file. Shellmode then reads both ends from that file, so the start the model gets is the start of the output, and the line names Pi's file in place of Pi's own `[Showing ...]` line. If Pi could not save the file, the model gets all Pi kept.
 

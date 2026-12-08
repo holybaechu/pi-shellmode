@@ -157,8 +157,9 @@ test("the model sees the Shellmode section in the bash description", async () =>
 	assert.match(bashDescription, /^Execute a bash command/);
 	assert.match(bashDescription, /In this shell, `shellmode` runs Pi tools/);
 	assert.match(bashDescription, /\nGroups:\n- tools \(1 tool\):\n {2}- probe --n <int> \[--s <str>\] \[--x <num>\]: Echo the arguments as JSON\.$/);
-	// Nothing about Pi's file tools: no edit guidance and no search/replace markers.
-	assert.doesNotMatch(bashDescription, /\b(edit|write)\b|<{7}|>{7}/);
+	// The groups name neither edit nor write, and carry no search/replace markers. The notes on the hidden edit and write
+	// come before them, in the description's first part.
+	assert.doesNotMatch(bashDescription.slice(bashDescription.indexOf("\nGroups:\n")), /\b(edit|write)\b|<{7}|>{7}/i);
 });
 
 test("a shellPath setting in Git Bash's /c/ form runs, as it does in Pi's own bash", { skip: process.platform !== "win32" }, async () => {

@@ -6,7 +6,7 @@
 // Past 2,000 lines or 50 KiB, Pi's shell tools keep only the end of the output and save all of it to a file. The head
 // and the tail then come from that file, so the head is the start of the output, not the start of what Pi kept.
 import { randomBytes } from "node:crypto";
-import { open, writeFile } from "node:fs/promises";
+import { type FileHandle, open, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShellExecute } from "./transport.ts";
@@ -20,6 +20,9 @@ export interface OutputCap {
 export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 32_768, maxLines: 1_000 };
 
 type ShellResult = Awaited<ReturnType<ShellExecute>>;
+type ShellUpdate = NonNullable<Parameters<ShellExecute>[3]>;
+/** What Pi's shell tools say of the file they saved the output to, in a result's or an update's `details`. */
+type PiDetails = ShellResult["details"];
 
 /**
  * A line that does not fit what is left of a half shows in part only when it is longer than this, or when the half
@@ -35,46 +38,46 @@ const READ_PAST = LONG_LINE + 4;
 
 /**
  * The line Pi's shell tools add after the end of the output they kept, and the status line after it when the call
- * failed: the first line Pi kept, and the file Pi saved all of the output to, or why it could not.
+ * failed: the line count, or the line Pi kept the end of, and the file Pi saved all of the output to, if it could. Only
+ * Pi's own status lines may follow it, so a line like it that the command printed before Pi's never matches.
  */
-const PI_TRUNCATED = /\n\n\[Showing (?:lines |last [^\n]*? of line )(\d+)[^\n]*?\. (?:Full output: ([^\n]*)|Could not save the full output: [^\n]*)\](\n\n[^\n]*)?$/;
+const PI_LINE = /\n\n\[Showing (?:lines \d+-\d+ of (\d+)(?: \(\S+ limit\))?|last \S+ of line (\d+) \(line is \S+\))\. (?:Full output: ([^\n]*)|Could not save the full output: [^\n]*)\](\n\nCommand (?:exited with code -?\d+|timed out after [^\n]*|aborted|terminated without an exit code))?$/;
 
 /**
  * Runs a shell call and caps each text it returns to the model, a thrown error's message included. Everything else in
- * the result stays as it was.
+ * the result stays as it was. Each update `run` sends goes on to `onUpdate`.
  */
-export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap, tool: string): Promise<ShellResult> {
+export async function capOutput(run: (onUpdate: ShellUpdate) => Promise<ShellResult>, cap: OutputCap, tool: string, onUpdate?: ShellUpdate): Promise<ShellResult> {
+	// A thrown error has no `details`, so the file comes from Pi's last update, which follows the last of the output.
+	// Pi sends none when only its final flush crosses its limit; the error then gets the plain cap.
+	let updated: PiDetails;
 	let result: ShellResult;
 	try {
-		result = await run();
+		result = await run((update) => {
+			updated = update.details;
+			onUpdate?.(update);
+		});
 	} catch (error) {
 		if (!(error instanceof Error)) throw error;
-		// A thrown error has no `details`, so only its message can say that Pi cut the output.
-		const message = await capText(error.message, cap, tool, true);
+		const message = await capText(error.message, cap, tool, updated);
 		throw message === error.message ? error : new Error(message, { cause: error });
 	}
-	// Pi kept only the end of the output and no file holds the rest, so the model sees all Pi kept.
-	if (result.details?.fullOutputError !== undefined) return result;
-	const piCut = result.details?.fullOutputPath !== undefined;
-	return { ...result, content: await Promise.all(result.content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, piCut) } : part))) };
+	const { details } = result;
+	return { ...result, content: await Promise.all(result.content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, details) } : part))) };
 }
 
 /**
- * `text` within `cap`. Only where `piMayHaveCut` says Pi may have cut the output is a last line like Pi's taken for
- * Pi's, so that a command printing one itself changes nothing. An over-long text without Pi's line is saved to
- * `pi-<tool>-<random hex>.log` in the temp dir.
+ * `text` within `cap`. Only a last line like Pi's that `pi` bears out is taken for Pi's, so that a command printing one
+ * itself changes nothing. An over-long text without Pi's line is saved to `pi-<tool>-<random hex>.log` in the temp dir.
  */
-async function capText(text: string, cap: OutputCap, tool: string, piMayHaveCut: boolean): Promise<string> {
-	const pi = piMayHaveCut ? PI_TRUNCATED.exec(text) : null;
-	if (pi) {
-		const [, firstKept, path, status = ""] = pi;
-		// Pi could not save the output, so the model sees all Pi kept.
-		if (path === undefined) return text;
-		// Pi names the first line it kept and keeps every line after it.
-		const total = Number(firstKept) - 1 + text.slice(0, pi.index).split("\n").length;
-		const capped = await capSaved(path, total, cap);
+async function capText(text: string, cap: OutputCap, tool: string, pi: PiDetails): Promise<string> {
+	const line = piLine(text, pi);
+	if (line) {
+		// Pi kept only the end of the output and no file holds the rest, so the model sees all Pi kept.
+		if (line.path === undefined) return text;
+		const capped = await capSaved(line.path, line.total, cap);
 		// The whole output, or its ends and Shellmode's marker line, takes the place of what Pi kept and Pi's line.
-		return capped === undefined ? text : `${capped}${status}`;
+		return capped === undefined ? text : `${capped}${line.status}`;
 	}
 	const cut = cutMiddle(text, cap);
 	if (!cut) return text;
@@ -84,8 +87,25 @@ async function capText(text: string, cap: OutputCap, tool: string, piMayHaveCut:
 }
 
 /**
+ * Pi's line at the end of `text`, when `pi` names the file it names, or Pi could not save one: how many lines the output
+ * has, the file, and Pi's status line, if any.
+ */
+function piLine(text: string, pi: PiDetails): { total: number; path: string | undefined; status: string } | undefined {
+	if (pi?.fullOutputPath === undefined && pi?.fullOutputError === undefined) return undefined;
+	const match = PI_LINE.exec(text);
+	if (!match) return undefined;
+	const [, count, partLine, path, status = ""] = match;
+	// A "could not save" line counts even when `pi` names a file: Pi learns that saving failed only as it closes the file,
+	// after its last update.
+	if (path !== undefined && path !== pi.fullOutputPath) return undefined;
+	// Without a count, Pi kept the end of line `partLine` and every line after it.
+	const total = count === undefined ? Number(partLine) - 1 + text.slice(0, match.index).split("\n").length : Number(count);
+	return { total, path, status };
+}
+
+/**
  * The output Pi saved to `path`, `total` lines long, within `cap`: whole when it is within both limits, else its head and
- * tail with the marker line between them. Undefined when the file cannot be read.
+ * tail with the marker line between them. Undefined when the file cannot be read, or when the head and the tail meet.
  */
 async function capSaved(path: string, total: number, cap: OutputCap): Promise<string | undefined> {
 	const read = await readEnds(path, cap).catch(() => undefined);
@@ -94,31 +114,41 @@ async function capSaved(path: string, total: number, cap: OutputCap): Promise<st
 		const cut = cutMiddle(read, cap);
 		return cut ? marked(cut, path) : read;
 	}
-	return marked(ends(countedLines(read.start), countedLines(read.end).toReversed(), total, cap), path);
+	const cut = ends(countedLines(read.start), countedLines(read.end).toReversed(), total, cap);
+	// The bytes between the two reads keep them apart, unless Pi counted fewer lines than the file holds.
+	return cut.end > cut.first ? marked(cut, path) : undefined;
 }
 
 /**
- * The text of the file at `path` when it is within the byte limit, else the start and the end its halves can show,
- * each {@link READ_PAST} bytes longer. Reads no more than that, as Pi's file can be any size.
+ * The text of the file at `path` when the reads of its two ends would cover it, else the start and the end its halves
+ * can show, each {@link READ_PAST} bytes longer. Reads no more than that, as Pi's file can be any size.
  */
 async function readEnds(path: string, cap: OutputCap): Promise<string | { start: string; end: string }> {
 	const file = await open(path, "r");
 	try {
 		const { size } = await file.stat();
-		if (size <= cap.maxBytes) return (await file.readFile()).toString();
 		const budget = split(cap);
-		const read = async (position: number, length: number) => {
-			const buffer = Buffer.alloc(length);
-			const { bytesRead } = await file.read(buffer, 0, length, position);
-			return buffer.subarray(0, bytesRead);
-		};
-		const start = await read(0, Math.min(size, budget.head.maxBytes + READ_PAST));
-		const endLength = Math.min(size, budget.tail.maxBytes + READ_PAST);
-		const end = await read(size - endLength, endLength);
+		const startLength = budget.head.maxBytes + READ_PAST;
+		const endLength = budget.tail.maxBytes + READ_PAST;
+		// `cutMiddle` then keeps the text whole where the two halves would show all of it.
+		if (size <= startLength + endLength) return (await file.readFile()).toString();
+		const start = await readAt(file, 0, startLength);
+		const end = await readAt(file, size - endLength, endLength);
 		return { start: charsTo(start, start.length), end: charsFrom(end, 0) };
 	} finally {
 		await file.close();
 	}
+}
+
+/** `length` bytes of `file` from `position`. Fails when the file ends first. */
+async function readAt(file: FileHandle, position: number, length: number): Promise<Buffer> {
+	const buffer = Buffer.alloc(length);
+	for (let filled = 0; filled < length; ) {
+		const { bytesRead } = await file.read(buffer, filled, length - filled, position + filled);
+		if (bytesRead === 0) throw new Error("Pi's file ended before the read");
+		filled += bytesRead;
+	}
+	return buffer;
 }
 
 /** The head and the tail, with the marker line between them that says what they leave out and names `path`. */
@@ -244,14 +274,15 @@ function endOf(line: string, bytes: number): string {
 
 /** The characters of `utf8` that end by byte `end`, without the one `end` falls inside. */
 function charsTo(utf8: Buffer, end: number): string {
-	// A streaming decode holds back a character the end cuts.
-	return new TextDecoder().decode(utf8.subarray(0, end), { stream: true });
+	// A streaming decode holds back a character the end cuts. Like `Buffer.toString()`, it keeps a byte order mark.
+	return new TextDecoder("utf-8", { ignoreBOM: true }).decode(utf8.subarray(0, end), { stream: true });
 }
 
 /** The characters of `utf8` that start at byte `start` or later, without the one `start` falls inside. */
 function charsFrom(utf8: Buffer, start: number): string {
 	let from = start;
-	// A byte of the form 10xxxxxx continues a character, so the cut moves on to where the next one starts.
-	while (from < utf8.length && ((utf8[from] ?? 0) & 0xc0) === 0x80) from++;
+	// A byte of the form 10xxxxxx continues a character, so the cut moves on to where the next one starts. No character
+	// has more than three such bytes; past them, the bytes are not UTF-8 and decode as they are.
+	while (from < utf8.length && from - start < 3 && ((utf8[from] ?? 0) & 0xc0) === 0x80) from++;
 	return utf8.subarray(from).toString();
 }

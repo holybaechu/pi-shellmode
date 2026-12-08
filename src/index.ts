@@ -204,8 +204,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					try {
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
 						// The images end with the shell, before the cap writes its file.
-						const run = () => execute(toolCallId, params, signal, onUpdate, ctx).finally(images.close);
-						const result = await (outputCap ? capOutput(run, outputCap, shell) : run());
+						const run = (update: typeof onUpdate) => execute(toolCallId, params, signal, update, ctx).finally(images.close);
+						const result = await (outputCap ? capOutput(run, outputCap, shell, onUpdate) : run(onUpdate));
 						return { ...result, content: [...result.content, ...images.close()] };
 					} catch (error) {
 						// A shell that exits with an error still returns the images it attached, after its text, as Pi
