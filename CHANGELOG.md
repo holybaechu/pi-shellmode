@@ -17,6 +17,7 @@
 - The Shellmode section of each shell's description is shorter. It no longer mentions `--key=value`, bare booleans, the exit codes, background jobs or `xargs -P`, which all still work.
 - `shellmode <group> --list` shows each tool's flags, as the shell's description does, and it and `shellmode <group> <tool> --help` show each tool's usage notes.
 - `shellmode <group> <tool> --help` shows the schema of each flag that takes JSON.
+- `shellmode <group> --list` and the shell's description show a flag's default when it is a short string, number or boolean, as in `[--row_count <int> (default 10)]`.
 - Requests leave out `tool_search`, `codemode` and the tools `tool_search` loaded, because `shellmode` reaches them. `declare` keeps them.
 - Pi's `mcp_servers` system prompt section lists each server by its group and says how `shellmode` runs it, instead of pointing at `tool_search` and codemode.
 - The output cap is 1,000 lines and 32 KiB, up from 256 lines and 10 KiB. Each end of capped output fills its half of the bytes, so a line too long for what is left shows its start or its end instead of nothing, and the marker line says which line it cut.

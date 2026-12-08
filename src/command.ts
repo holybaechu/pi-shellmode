@@ -290,7 +290,13 @@ function toolLine(tool: ToolSpec): string {
 /** In the section and `--list`, choices longer than this show as their type, such as `<str>`. `--help` shows them all. */
 const CHOICES_LIMIT = 40;
 
-/** `name --required <type> [--optional <type>] [--switch]`, from the tool's parameter schema. */
+/** In the section and `--list`, a default whose JSON is longer than this goes unsaid. `--help` shows them all. */
+const DEFAULT_LIMIT = 20;
+
+/**
+ * `name --required <type> [--optional <type> (default 10)] [--switch]`, from the tool's parameter schema. A required
+ * flag the command fills when it is left out shows as optional.
+ */
 function synopsis(tool: ToolSpec): string {
 	const flags = flagsOf(tool.parameters as ObjectSchema);
 	return [
@@ -300,10 +306,22 @@ function synopsis(tool: ToolSpec): string {
 	].join(" ");
 }
 
-function flagSynopsis({ key, kind, choices }: Flag): string {
-	if (kind === "boolean") return `--${key}`;
+function flagSynopsis({ key, kind, choices, schema }: Flag): string {
 	const listed = choiceList(choices);
-	return `--${key} <${listed !== undefined && listed.length <= CHOICES_LIMIT ? listed : PLACEHOLDERS[kind]}>`;
+	const type = kind === "boolean" ? "" : ` <${listed !== undefined && listed.length <= CHOICES_LIMIT ? listed : PLACEHOLDERS[kind]}>`;
+	return `--${key}${type}${shortDefault(schema.default, kind)}`;
+}
+
+/** A string, number or boolean default whose JSON fits {@link DEFAULT_LIMIT}, as `--help` says it. A switch is false unless given. */
+function shortDefault(value: unknown, kind: FlagKind): string {
+	const scalar = typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+	if (!scalar || (kind === "boolean" && value === false) || JSON.stringify(value).length > DEFAULT_LIMIT) return "";
+	return defaultNote(value);
+}
+
+/** ` (default 10)`. */
+function defaultNote(value: unknown): string {
+	return ` (default ${JSON.stringify(value)})`;
 }
 
 /** `a|b|c`, or undefined when there are none or one would not read plainly there, as `a|b`, ``, ` a` or a newline would not. */
@@ -582,7 +600,7 @@ function formatHelp(tool: CommandTool, command: string): string {
 	const flags = flagsOf(tool.parameters as ObjectSchema).flatMap(({ key, schema: property, kind, choices, required }) => {
 		const type =
 			kind === "json" ? `${typeof property.type === "string" ? property.type : "value"} as JSON` : choices.length === 0 ? kind : (choiceList(choices) ?? `${kind}, one of ${JSON.stringify(choices)}`);
-		const note = required ? " (required)" : Object.hasOwn(property, "default") ? ` (default ${JSON.stringify(property.default)})` : "";
+		const note = required ? " (required)" : Object.hasOwn(property, "default") ? defaultNote(property.default) : "";
 		// A JSON flag's own schema is the only place a hidden tool's nested arguments show. Its label names a string `type`.
 		const { description, default: _default, ...shown } = property as Record<string, unknown>;
 		const nested = kind === "json" && Object.keys(shown).some((key) => key !== "type" || typeof shown.type !== "string") ? [`      ${JSON.stringify(shown)}`] : [];

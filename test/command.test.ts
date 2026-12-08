@@ -263,9 +263,12 @@ describe("a required parameter with a default", () => {
 		assert.deepEqual(properties.labels.default, ["INBOX"]);
 	});
 
-	test("is optional in --list, and --help shows each default", async () => {
+	test("is optional in --list, which shows its default when short, and --help shows each default", async () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
-		assert.equal(list.stdout, "find_email --query <str> [--max_results <int>] [--include_spam_trash] [--format <full|minimal>] [--labels <json>] [--page <int>]: Find email.\n");
+		assert.equal(
+			list.stdout,
+			'find_email --query <str> [--max_results <int> (default 10)] [--include_spam_trash] [--format <full|minimal> (default "full")] [--labels <json>] [--page <int> (default 1)]: Find email.\n',
+		);
 		const help = await runCommand(parseFind(["--help"]), nothing, noImages);
 		assert.deepEqual(help.stdout.split("\n").filter((line) => line.startsWith("  --")), [
 			"  --query <string> (required)",
@@ -275,6 +278,36 @@ describe("a required parameter with a default", () => {
 			'  --labels <array as JSON> (default ["INBOX"])',
 			"  --page <integer> (default 1)",
 		]);
+	});
+});
+
+describe("a flag's default in --list and the section", () => {
+	const properties = {
+		spreadsheet: { type: "string" },
+		// As Zapier's Google Sheets find tool declares it.
+		row_count: { type: "integer", default: 10, description: "How many rows to return" },
+		order: { type: "string", enum: ["asc", "desc"], default: "asc" },
+		strict: { type: "boolean", default: true },
+		headers: { type: "boolean", default: false },
+		after: { anyOf: [{ type: "string" }, { type: "null" }], default: null },
+		// Its JSON, quotes included, is 20 characters, and the next one's is 21.
+		sheet: { type: "string", default: "a".repeat(18) },
+		worksheet: { type: "string", default: "a".repeat(19) },
+	};
+	const find: ToolSpec = { name: "find_rows", description: "Find rows.", parameters: { type: "object", properties, required: ["spreadsheet"] } };
+	const line =
+		'find_rows --spreadsheet <str> [--row_count <int> (default 10)] [--order <asc|desc> (default "asc")] [--strict (default true)] [--headers] [--after <str>] [--sheet <str> (default "aaaaaaaaaaaaaaaaaa")] [--worksheet <str>]: Find rows.';
+
+	test("shows a short string, number or boolean default as --help says it, and leaves out a long one, null, and a switch's false", async () => {
+		const list = await runCommand(parseCommand(["tools", "--list"], only(find)), nothing, noImages);
+		assert.equal(list.stdout, `${line}\n`);
+		const help = await runCommand(parseCommand(["tools", "find_rows", "--help"], only(find)), nothing, noImages);
+		assert.match(help.stdout, /^ {2}--row_count <integer> \(default 10\) {2}How many rows to return$/m);
+		assert.match(help.stdout, /^ {2}--worksheet <string> \(default "a{19}"\)$/m);
+	});
+
+	test("shows in the tools group of the shell's description", () => {
+		assert.equal(describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [find], ["bash"]).split("\n").at(-1), `  - ${line}`);
 	});
 });
 
