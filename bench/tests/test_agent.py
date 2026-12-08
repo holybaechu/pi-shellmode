@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from harbor.agents.installed.base import NonZeroAgentExitCodeError
 from harbor.agents.installed.pi import Pi
 from harbor.models.agent.context import AgentContext
 
@@ -94,6 +95,26 @@ def test_every_arm_installs_python3_and_jq_when_the_image_lacks_them(tmp_path, m
     asyncio.run(agent.install(shell))
     installs = [command.split(install)[1].split() for command, _ in shell.calls if install in command]
     assert any({"python3", "jq"} <= set(packages) for packages in installs)
+
+
+class UnknownManagerImage(BareImage):
+    """No package manager Harbor knows, so nothing installs, and the tools do not run."""
+
+    def __init__(self):
+        super().__init__("")
+
+    async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+        result = await super().exec(command, user, env, cwd, timeout_sec)
+        if "python3 --version" in command:
+            result.return_code, result.stderr = 127, "python3: command not found"
+        return result
+
+
+def test_install_fails_when_the_agent_cannot_run_python3_and_jq(tmp_path):
+    # Harbor only warns when it finds no package manager; the trial must not run without the tools.
+    agent = ShellmodePi(logs_dir=tmp_path, model_name="anthropic/claude-sonnet-5-5", pi="default")
+    with pytest.raises(NonZeroAgentExitCodeError):
+        asyncio.run(agent.install(UnknownManagerImage()))
 
 
 class ContainerShell(Shell):

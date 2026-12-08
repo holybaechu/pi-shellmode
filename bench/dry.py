@@ -94,6 +94,15 @@ def declared_tools(arm: dict, mcp_servers: list[str]) -> list[str]:
     return ["read", "bash", "edit", "write", *(["codemode"] if mcp_servers else [])]
 
 
+# The tools every arm's container gets, with the first line each prints for --version.
+TOOL_VERSIONS = (("python3", r"^Python 3\.\d+"), ("jq", r"^jq-\d"))
+
+
+def missing_tools(probe: str) -> list[str]:
+    """The tools of TOOL_VERSIONS whose --version line the probe output lacks."""
+    return [tool for tool, version in TOOL_VERSIONS if not re.search(version, probe, re.MULTILINE)]
+
+
 def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str], arm: dict) -> None:
     failures, records = outcome.failures, requests(outcome.capture)
     if [record["reply"] for record in records] != ["tool_use", "text"]:
@@ -120,9 +129,8 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
             failures.append(f"system prompt does not offer the {server} MCP server through codemode")
         if "pi" in arm and f"mcp__{server}__" not in probe:
             failures.append(f"the codemode probe's ALL_TOOLS does not list the {server} MCP server's tools")
-    for tool, version in (("python3", r"^Python 3\.\d+"), ("jq", r"^jq-\d")):
-        if probe and not re.search(version, probe, re.MULTILINE):
-            failures.append(f"probe output shows no {tool} --version")
+    if probe:
+        failures += [f"probe output shows no {tool} --version" for tool in missing_tools(probe)]
     for marker in ("pi-mcp-adapter", "PI_CODING_AGENT_DIR"):
         if marker in probe:
             failures.append(f"probe output shows {marker}")

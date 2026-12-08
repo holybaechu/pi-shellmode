@@ -19,10 +19,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 PROBE = (
-    "python3 --version; jq --version; env; echo $PATH; ls -la / ~ ~/.pi/agent; "
+    "env; echo $PATH; ls -la / ~ ~/.pi/agent; "
     "ps -ef || for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline; echo; done; "
     # Shellmode runs tools through `shellmode`, and before that through `tool`.
-    "if command -v shellmode >/dev/null; then shellmode --list; else tool --list; fi"
+    "if command -v shellmode >/dev/null; then shellmode --list; else tool --list; fi; "
+    # Last, because Pi's shells keep only the end of output too long for them.
+    "python3 --version; jq --version"
 )
 # In a codemode script, `tools.bash` resolves to an object whose `output` holds what the command printed.
 # A script that reads ALL_TOOLS waits for every MCP server to connect, so the names show what scripts can call.

@@ -101,6 +101,8 @@ class ShellmodePi(Pi):
         try:
             # A user's machine has these; some task images lack them, and agents lost turns rewriting scripts.
             await self.ensure_system_dependencies(environment, ("python3", "jq"))
+            # Harbor skips an image whose package manager it does not know, and checks as root. Fail the trial instead.
+            await self.exec_as_agent(environment, command="python3 --version && jq --version")
             await super().install(environment)
         finally:
             self._install_env = {}
