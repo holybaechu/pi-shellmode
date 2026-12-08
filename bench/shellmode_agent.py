@@ -23,6 +23,7 @@ from typing import Self, override
 
 from pydantic import Field, model_validator
 
+from harbor.agents.installed.base import PackageSpec
 from harbor.agents.installed.pi import Pi, PiOptions
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
@@ -81,6 +82,7 @@ class ShellmodeOptions(PiOptions):
 class ShellmodePi(Pi):
     options_model = ShellmodeOptions
     options: ShellmodeOptions
+    SYSTEM_PACKAGES = {**Pi.SYSTEM_PACKAGES, "jq": PackageSpec.standard("jq")}
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("version", PI_VERSION)
@@ -97,6 +99,8 @@ class ShellmodePi(Pi):
         # but Harbor's Pi loads ~/.nvm/nvm.sh. Blanked for the install alone; Pi's run keeps the task's value.
         self._install_env = {"XDG_CONFIG_HOME": ""}
         try:
+            # A user's machine has these; some task images lack them, and agents lost turns rewriting scripts.
+            await self.ensure_system_dependencies(environment, ("python3", "jq"))
             await super().install(environment)
         finally:
             self._install_env = {}

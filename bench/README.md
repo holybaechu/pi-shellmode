@@ -50,3 +50,7 @@ Tests: `uv run --project bench pytest bench`.
 - Sonnet 5.5 for everyday decisions, Opus 5.5 before a release.
 - No paid run without the owner's go-ahead.
 - Commit only `runs.jsonl`, `report.md` and the filled-in pre-registration for each experiment.
+
+## Environment
+
+Before Pi installs, every arm's container gets `python3` and `jq`, as a user's machine would have them, and `dry` checks both run. Results recorded before this change ran without them in some task images.

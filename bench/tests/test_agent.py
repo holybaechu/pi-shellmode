@@ -72,6 +72,30 @@ def test_nvm_installs_under_home_even_when_the_image_sets_xdg_config_home(tmp_pa
     assert shell.calls[-1][1] == {}
 
 
+class BareImage(Shell):
+    """An image with only its package manager: every `command -v` check fails."""
+
+    def __init__(self, manager):
+        super().__init__()
+        self.manager = manager
+
+    async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+        await super().exec(command, user, env)
+        found = self.manager if "for manager in" in command else ""
+        return type("Result", (), {"return_code": 1 if command.startswith("command -v") else 0,
+                                   "stdout": found, "stderr": ""})()
+
+
+@pytest.mark.parametrize("manager, install", [("apt-get", "apt-get install -y"), ("apk", "apk add --no-cache")])
+@pytest.mark.parametrize("arm", [{"shellmode": "main", "package": "x.tar"}, {"pi": "default"}])
+def test_every_arm_installs_python3_and_jq_when_the_image_lacks_them(tmp_path, manager, install, arm):
+    shell = BareImage(manager)
+    agent = ShellmodePi(logs_dir=tmp_path, model_name="anthropic/claude-sonnet-5-5", **arm)
+    asyncio.run(agent.install(shell))
+    installs = [command.split(install)[1].split() for command, _ in shell.calls if install in command]
+    assert any({"python3", "jq"} <= set(packages) for packages in installs)
+
+
 class ContainerShell(Shell):
     """Keeps each uploaded file's bytes by its path in the container."""
 

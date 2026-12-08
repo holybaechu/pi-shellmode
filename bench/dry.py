@@ -120,6 +120,9 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
             failures.append(f"system prompt does not offer the {server} MCP server through codemode")
         if "pi" in arm and f"mcp__{server}__" not in probe:
             failures.append(f"the codemode probe's ALL_TOOLS does not list the {server} MCP server's tools")
+    for tool, version in (("python3", r"^Python 3\.\d+"), ("jq", r"^jq-\d")):
+        if probe and not re.search(version, probe, re.MULTILINE):
+            failures.append(f"probe output shows no {tool} --version")
     for marker in ("pi-mcp-adapter", "PI_CODING_AGENT_DIR"):
         if marker in probe:
             failures.append(f"probe output shows {marker}")

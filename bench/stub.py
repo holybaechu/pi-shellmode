@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 PROBE = (
-    "env; echo $PATH; ls -la / ~ ~/.pi/agent; "
+    "python3 --version; jq --version; env; echo $PATH; ls -la / ~ ~/.pi/agent; "
     "ps -ef || for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline; echo; done; "
     # Shellmode runs tools through `shellmode`, and before that through `tool`.
     "if command -v shellmode >/dev/null; then shellmode --list; else tool --list; fi"
