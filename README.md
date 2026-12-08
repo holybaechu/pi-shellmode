@@ -24,6 +24,8 @@ pi install npm:pi-shellmode   # every session
 
 You need Pi 1.7.0 or later. On Windows, Pi's `bash` is Git Bash. To use PowerShell instead, run `pi --tools +powershell,-bash`.
 
+The model edits files and filters tool output with programs in its shell, so put `python3` and `jq` on `PATH`. Without them, it writes an edit script or a JSON filter, gets `command not found`, and writes it again.
+
 ## Documentation
 
 - [The `shellmode` command](docs/command.md)
