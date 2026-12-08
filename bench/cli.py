@@ -150,16 +150,21 @@ def print_oracle(job_dir: Path, tasks: list[Task], *, verified: bool) -> int:
 def dry_cmd(args: argparse.Namespace) -> int:
     import dry
 
+    try:
+        specs = named(pack.WORKTREE, args.baseline)
+    except ValueError as error:
+        print(f"refusing: {error}")
+        return 1
     keys = list(dict.fromkeys(args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]))
     tasks = [find_task(key) for key in keys]
     judge_task = find_task(args.judge_task) if args.judge_task else None
     if unfetched([*tasks, *([judge_task] if judge_task else [])]):
         return 1
     root = JOBS / f"dry-{stamp()}"
-    packages = [pack.pack(args.baseline, root / "packages"), pack.pack(pack.WORKTREE, root / "packages")]
-    for package in packages:
-        print(f"package {package.ref}: {package.commit[:12]} sha256 {package.sha256[:16]}")
-    outcomes = dry.run(tasks, packages, args.model, root, judge_task, judge_model=args.judge_model)
+    planned = plan_arms(root, specs)
+    for arm, info in planned.items():
+        print(arm_line(arm, info))
+    outcomes = dry.run(tasks, planned, args.model, root, judge_task, judge_model=args.judge_model)
     failed = 0
     for outcome in outcomes:
         failed += bool(outcome.failures)
@@ -171,17 +176,22 @@ def dry_cmd(args: argparse.Namespace) -> int:
             print(f"  - {line[:400]}")
     print("first request, system prompt plus tools JSON, in chars (not tokens):")
     for task in tasks:
-        size = {outcome.package: outcome.prompt_chars for outcome in outcomes if outcome.task == task}
-        print("  " + prompt_size_line(task.key, *[(package.ref, size.get(package)) for package in packages]))
+        size = {outcome.arm: outcome.prompt_chars for outcome in outcomes if outcome.task == task}
+        print("  " + prompt_size_line(task.key, {arm: (spec, size.get(arm)) for arm, spec in specs.items()}))
     return 1 if failed else 0
 
 
-def prompt_size_line(key: str, baseline: tuple[str, int | None], candidate: tuple[str, int | None]) -> str:
-    (base_ref, base), (cand_ref, cand) = baseline, candidate
-    base_text, cand_text = ("-" if chars is None else f"{chars:,}" for chars in (base, cand))
-    difference = "-" if base is None or cand is None else f"{cand - base:+,}"
-    return (f"{key}: baseline {base_ref} {base_text} chars, candidate {cand_ref} {cand_text} chars, "
-            f"candidate - baseline {difference} chars")
+def prompt_size_line(key: str, sizes: dict[str, tuple[str, int | None]]) -> str:
+    """Each arm's spec and first-request size, then the candidate's size less each baseline's."""
+    candidate = sizes[CANDIDATE][1]
+    shown = [f"{arm} {spec} {'-' if chars is None else f'{chars:,}'} chars" for arm, (spec, chars) in sizes.items()]
+    differences = [f"{CANDIDATE} - {arm} " + ("-" if chars is None or candidate is None else f"{candidate - chars:+,}")
+                   + " chars" for arm, (_, chars) in sizes.items() if arm != CANDIDATE]
+    return f"{key}: " + ", ".join(shown + differences)
+
+
+def arm_line(arm: str, info: dict) -> str:
+    return f"{arm}: {describe(info)}" + (f" package {info['sha256'][:16]}" if "sha256" in info else "")
 
 
 def sha256_file(path: Path) -> str:
@@ -191,14 +201,14 @@ def sha256_file(path: Path) -> str:
 def plan_arms(exp: Path, specs: dict[str, str]) -> dict[str, dict]:
     """plan["arms"]: a stock arm's preset and settings, or the package a Shellmode arm's ref packs to."""
     out = {}
-    for arm, ref in specs.items():
-        if (name := preset(ref)) is not None:
+    for arm, spec in specs.items():
+        if (name := preset(spec)) is not None:
             out[arm] = {"pi": name, "settings": PRESETS[name]}
             continue
-        package = pack.pack(ref, exp / "packages")
-        out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
+        package = pack.pack(spec, exp / "packages")
+        out[arm] = {"shellmode": spec, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
-        if ref == pack.WORKTREE:
+        if spec == pack.WORKTREE:
             files = ["package.json", *json.loads((pack.REPO / "package.json").read_text(encoding="utf-8"))["files"]]
             diff = subprocess.run(["git", "diff", "--stat", package.commit, package.tree, "--", *files],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
@@ -346,7 +356,7 @@ def ab(args: argparse.Namespace) -> int:
     if args.endpoint:
         plan["endpoint"] = args.endpoint
     for arm, info in plan["arms"].items():
-        print(f"{arm}: {describe(info)}" + (f" package {info['sha256'][:16]}" if "sha256" in info else ""))
+        print(arm_line(arm, info))
     return start(exp, plan)
 
 
@@ -541,8 +551,9 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--show", help="print an earlier oracle job instead of running one")
     command.set_defaults(run=oracle)
 
-    command = commands.add_parser("dry", help="both arms against a local stub with a fake token; no model calls")
-    command.add_argument("--baseline", default="main")
+    command = commands.add_parser("dry", help="every arm against a local stub with a fake token; no model calls")
+    command.add_argument("--baseline", nargs="+", default=["main"],
+                         help="git ref or pi:<preset>; name each of several as name=spec")
     command.add_argument("--model", default="claude-sonnet-5-5", choices=MODELS)
     command.add_argument("--judge-model", default="claude-sonnet-5-5", choices=JUDGE_MODELS)
     command.add_argument("--tasks", nargs="*", help="source:name keys; default one task per source with candidates")
