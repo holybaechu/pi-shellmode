@@ -95,7 +95,7 @@ def declared_tools(arm: dict, mcp_servers: list[str]) -> list[str]:
 
 
 # The tools every arm's container gets, with the first line each prints for --version.
-TOOL_VERSIONS = (("python3", r"^Python 3\.\d+"), ("jq", r"^jq-\d"))
+TOOL_VERSIONS = (("python3", r"^Python 3\.\d+\.\d+\S*\r?$"), ("jq", r"^jq-\d+\.\d+\S*\r?$"))
 
 
 def missing_tools(probe: str) -> list[str]:

@@ -74,17 +74,20 @@ def test_nvm_installs_under_home_even_when_the_image_sets_xdg_config_home(tmp_pa
 
 
 class BareImage(Shell):
-    """An image with only its package manager: every `command -v` check fails."""
+    """An image with only its package manager: a `command -v` check passes only for what its manager installed."""
 
     def __init__(self, manager):
         super().__init__()
         self.manager = manager
+        self.installed = set()
 
     async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
         await super().exec(command, user, env)
         found = self.manager if "for manager in" in command else ""
-        return type("Result", (), {"return_code": 1 if command.startswith("command -v") else 0,
-                                   "stdout": found, "stderr": ""})()
+        if " install -y " in command or " add --no-cache " in command:
+            self.installed.update(command.split())
+        missing = command.startswith("command -v") and command.split()[2] not in self.installed
+        return type("Result", (), {"return_code": 1 if missing else 0, "stdout": found, "stderr": ""})()
 
 
 @pytest.mark.parametrize("manager, install", [("apt-get", "apt-get install -y"), ("apk", "apk add --no-cache")])
@@ -95,6 +98,8 @@ def test_every_arm_installs_python3_and_jq_when_the_image_lacks_them(tmp_path, m
     asyncio.run(agent.install(shell))
     installs = [command.split(install)[1].split() for command, _ in shell.calls if install in command]
     assert any({"python3", "jq"} <= set(packages) for packages in installs)
+    # One index update, not a second one for Pi's curl.
+    assert sum("update" in command for command, _ in shell.calls if manager in command) <= 1
 
 
 class UnknownManagerImage(BareImage):
@@ -102,19 +107,25 @@ class UnknownManagerImage(BareImage):
 
     def __init__(self):
         super().__init__("")
+        self.checked_as = []
 
     async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
         result = await super().exec(command, user, env, cwd, timeout_sec)
         if "python3 --version" in command:
+            self.checked_as.append(user)
             result.return_code, result.stderr = 127, "python3: command not found"
         return result
 
 
 def test_install_fails_when_the_agent_cannot_run_python3_and_jq(tmp_path):
-    # Harbor only warns when it finds no package manager; the trial must not run without the tools.
+    # Harbor only warns when it finds no package manager, and checks as root; the trial must not run without the tools.
+    shell = UnknownManagerImage()
     agent = ShellmodePi(logs_dir=tmp_path, model_name="anthropic/claude-sonnet-5-5", pi="default")
     with pytest.raises(NonZeroAgentExitCodeError):
-        asyncio.run(agent.install(UnknownManagerImage()))
+        asyncio.run(agent.install(shell))
+    assert shell.checked_as == [None]  # The agent's own user, not root.
+    assert not any("nvm-sh/nvm" in command for command, _ in shell.calls)
+    assert agent._install_env == {}
 
 
 class ContainerShell(Shell):

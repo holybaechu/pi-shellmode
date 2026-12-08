@@ -99,8 +99,9 @@ class ShellmodePi(Pi):
         # but Harbor's Pi loads ~/.nvm/nvm.sh. Blanked for the install alone; Pi's run keeps the task's value.
         self._install_env = {"XDG_CONFIG_HOME": ""}
         try:
-            # A user's machine has these; some task images lack them, and agents lost turns rewriting scripts.
-            await self.ensure_system_dependencies(environment, ("python3", "jq"))
+            # A user's machine has python3 and jq; some task images lack them, and agents lost turns rewriting scripts.
+            # curl is Pi's own, asked for here too so the package index updates once.
+            await self.ensure_system_dependencies(environment, ("curl", "python3", "jq"))
             # Harbor skips an image whose package manager it does not know, and checks as root. Fail the trial instead.
             await self.exec_as_agent(environment, command="python3 --version && jq --version")
             await super().install(environment)
