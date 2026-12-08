@@ -75,3 +75,30 @@ def test_the_worktree_packs_as_a_commit_of_it_would_hold_it(tmp_path, monkeypatc
     assert worktree["pi-shellmode/src/edited.ts"] == (0o644, b"// after\n")
     assert worktree["pi-shellmode/src/new.ts"] == (0o644, b"export {};\n")
     assert (repo / ".git" / "index").read_bytes() == index
+
+
+def test_the_worktree_packs_a_same_size_edit_whose_mtime_matches_the_index(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (tmp_path / "gitconfig").write_text("")
+    isolated = {**os.environ, "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=isolated)
+
+    git("init", "-q")
+    (repo / "package.json").write_bytes(json.dumps({"name": "pi-shellmode", "files": ["src"]}).encode() + b"\n")
+    edited = repo / "src" / "edited.ts"
+    edited.write_bytes(b"// before\n")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    # An edit made in the second git wrote the index: same size, same mtime as the index records for the file.
+    stamp = 1_000_000_000
+    os.utime(edited, (stamp, stamp))
+    git("update-index", "--refresh")
+    edited.write_bytes(b"// after!\n")
+    os.utime(edited, (stamp, stamp))
+    os.utime(repo / ".git" / "index", (stamp, stamp))
+
+    monkeypatch.setattr(pack, "REPO", repo)
+    assert files(pack.pack(WORKTREE, tmp_path / "out").path)["pi-shellmode/src/edited.ts"] == (0o644, b"// after!\n")
