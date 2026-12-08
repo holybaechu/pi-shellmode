@@ -1,12 +1,15 @@
 import asyncio
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 from harbor.agents.installed.pi import Pi
 from harbor.models.agent.context import AgentContext
 
-from shellmode_agent import PiRunError, ShellmodePi
+import cli
+from arms import agent_kwargs
+from shellmode_agent import TOKEN_FILE_ENV, PiRunError, ShellmodePi
 
 RATE_LIMITED = '429 {"type":"error","error":{"type":"rate_limit_error","message":"rate limited"}}'
 
@@ -67,3 +70,44 @@ def test_nvm_installs_under_home_even_when_the_image_sets_xdg_config_home(tmp_pa
     assert nvm == [{"XDG_CONFIG_HOME": ""}]
     asyncio.run(agent.exec_as_agent(shell, "pi -p hi"))
     assert shell.calls[-1][1] == {}
+
+
+class ContainerShell(Shell):
+    """Keeps each uploaded file's bytes by its path in the container."""
+
+    default_user = None
+
+    def __init__(self):
+        super().__init__()
+        self.files = {}
+
+    async def upload_file(self, source_path, target_path) -> None:
+        self.files[str(target_path)] = Path(source_path).read_bytes()
+
+
+CODEMODE = {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}
+
+
+@pytest.mark.parametrize("spec, settings, name", [("pi:default", None, "pi-default"),
+                                                  ("pi:codemode", CODEMODE, "pi-codemode"),
+                                                  ("main", None, "pi-shellmode-main")])
+def test_an_arm_gets_its_presets_settings_and_only_a_shellmode_arm_gets_the_extension(tmp_path, monkeypatch, spec,
+                                                                                    settings, name):
+    (tmp_path / "token").write_text("sk-ant-oat01-test")
+    monkeypatch.setenv(TOKEN_FILE_ENV, str(tmp_path / "token"))
+    if spec.startswith("pi:"):
+        arm = cli.plan_arms(tmp_path, {"arm": spec})["arm"]
+    else:
+        (tmp_path / "pi-shellmode.tar").write_bytes(b"tar")
+        arm = {"shellmode": spec, "commit": "0" * 40, "package": str(tmp_path / "pi-shellmode.tar"), "sha256": "0"}
+    agent = ShellmodePi(logs_dir=tmp_path / "logs", model_name="anthropic/claude-sonnet-5-5", **agent_kwargs(arm))
+    container = ContainerShell()
+    asyncio.run(agent.configure(container))
+
+    written = container.files.get("/root/.pi/agent/settings.json")
+    assert (json.loads(written) if written else None) == settings
+    if settings:
+        assert any(command.endswith("chmod 600 /root/.pi/agent/settings.json") for command, _ in container.calls)
+    extension = [path for path, data in container.files.items() if data == b"tar"]
+    assert bool(extension) == (name == "pi-shellmode-main")
+    assert agent.to_agent_info().name == name
