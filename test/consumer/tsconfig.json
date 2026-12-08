@@ -1,0 +1,11 @@
+{
+  // A strict consumer of the built declarations, which it imports by the package's own name. Pi's own declarations
+  // fail a full lib check under nodenext, so the expected error in index.ts proves the types are not `any`.
+  "compilerOptions": {
+    "module": "nodenext",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "files": ["index.ts"]
+}

@@ -1,5 +1,6 @@
 node_modules/
 *.tgz
+dist/
 
 # bench/: the Python env, fetched tasks, Harbor jobs and experiment dirs stay local.
 bench/.venv/

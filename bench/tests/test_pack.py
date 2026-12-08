@@ -102,3 +102,25 @@ def test_the_worktree_packs_a_same_size_edit_whose_mtime_matches_the_index(tmp_p
 
     monkeypatch.setattr(pack, "REPO", repo)
     assert files(pack.pack(WORKTREE, tmp_path / "out").path)["pi-shellmode/src/edited.ts"] == (0o644, b"// after!\n")
+
+
+def test_the_worktree_packs_without_ignored_build_output(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (tmp_path / "gitconfig").write_text("")
+    isolated = {**os.environ, "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=isolated)
+
+    git("init", "-q")
+    (repo / ".gitignore").write_bytes(b"dist/\n")
+    (repo / "package.json").write_bytes(json.dumps({"name": "pi-shellmode", "files": ["src", "dist"]}).encode() + b"\n")
+    (repo / "src" / "index.ts").write_bytes(b"export {};\n")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    (repo / "dist").mkdir()
+    (repo / "dist" / "index.d.ts").write_bytes(b"export {};\n")
+
+    monkeypatch.setattr(pack, "REPO", repo)
+    assert set(files(pack.pack(WORKTREE, tmp_path / "out").path)) == {"pi-shellmode/package.json", "pi-shellmode/src/index.ts"}
