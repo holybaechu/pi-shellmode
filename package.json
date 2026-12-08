@@ -13,6 +13,9 @@
     "url": "https://github.com/holybaechu/pi-shellmode/issues"
   },
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "files": ["src", "README.md", "CHANGELOG.md"],
   "pi": {
     "extensions": ["./src/index.ts"],
