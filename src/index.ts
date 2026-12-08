@@ -33,10 +33,14 @@ import {
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
 import { attachments } from "./images.ts";
-import { capOutput, DEFAULT_OUTPUT_CAP, type OutputCap } from "./output-cap.ts";
+import { capOutput } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
+import { isCommandName, resolveConfig, type ShellmodeOptions } from "./settings.ts";
 import { writeShims } from "./shims.ts";
 import { bashExecute, findProgram, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
+
+export type { OutputCap } from "./output-cap.ts";
+export type { ShellmodeOptions } from "./settings.ts";
 
 const DISPATCHER = fileURLToPath(new URL("./dispatcher.mjs", import.meta.url));
 
@@ -63,35 +67,21 @@ const SHELLS: Record<Shell, ShellEntry> = {
 /** Tools that the command replaces: `shellmode --list` finds what `tool_search` loads, and `shellmode` calls what codemode scripts call. */
 const REPLACED = new Set(["tool_search", "codemode"]);
 
-/** One shell word that starts with a letter, as PowerShell reads `1gb-2` as a number, and a file name everywhere. */
-const COMMAND_NAME = /^[A-Za-z][\w-]*$/;
-
-/** The device names that Windows gives no file, in lower case. */
-const DEVICES = new Set(["con", "prn", "aux", "nul", ..."123456789".split("").flatMap((digit) => [`com${digit}`, `lpt${digit}`])]);
-
 /**
- * `command` names the command that runs the other tools: `shellmode` when left out.
- * Requests declare the active shell tools and the tools named in `declare`, and leave out Pi's file tools, whose work the
- * shell does, and the tools the command calls or replaces. Every tool stays active, so the command reaches the tools it
- * calls whether hidden or declared. A name that matches no active tool does nothing.
- * `outputCap` caps the text each shell call returns to the model (src/output-cap.ts): {@link DEFAULT_OUTPUT_CAP} when
- * left out, other limits, or `false` for none.
+ * Overrides each shell tool Pi provides here. Which of them are active stays Pi's selection. Each of `options` that is set
+ * wins over the same key of the `shellmode` setting in Pi's settings.json.
  */
-export interface ShellmodeOptions {
-	readonly command?: string;
-	readonly declare?: readonly string[];
-	readonly outputCap?: OutputCap | false;
-}
-
-/** Overrides each shell tool Pi provides here. Which of them are active stays Pi's selection. */
 export function createShellmodeExtension(options: ShellmodeOptions = {}): ExtensionFactory {
-	const command = options.command ?? "shellmode";
-	if (!COMMAND_NAME.test(command) || DEVICES.has(command.toLowerCase())) {
-		throw new Error(`Shellmode: command must be one word of letters, digits, _ and - that starts with a letter, and no Windows device name, got ${JSON.stringify(command)}`);
+	if (options.command !== undefined && !isCommandName(options.command)) {
+		throw new Error(`Shellmode: command must be one word of letters, digits, _ and - that starts with a letter, and no Windows device name, got ${JSON.stringify(options.command)}`);
 	}
-	const hides = (name: string) => !(options.declare ?? []).includes(name);
-	const cap = options.outputCap ?? DEFAULT_OUTPUT_CAP;
 	return (pi: ExtensionAPI) => {
+		/**
+		 * The options and the setting, read on first use, as Pi binds `getSettings()` after this factory runs. Pi runs the
+		 * factory again for each session and on `/reload`, so each session reads its own settings.
+		 */
+		let resolved: ReturnType<typeof resolveConfig> | undefined;
+		const resolve = () => (resolved ??= resolveConfig(options, (pi.getSettings() as { shellmode?: unknown }).shellmode));
 		const shells = (Object.keys(SHELLS) as Shell[]).filter((shell) => SHELLS[shell].available);
 		const syntaxes: Partial<Record<Shell, ShellSyntax>> = {};
 		const syntaxOf = (shell: Shell) => (syntaxes[shell] ??= SHELLS[shell].resolveSyntax());
@@ -119,6 +109,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		// rewrites it instead. The transcript keeps Pi's text. A server it lists has its group here, before it connects.
 		pi.on("context_with_system", (event) => {
 			if (activeShells().length === 0) return undefined;
+			const { command } = resolve().config;
 			const sections = event.messages.flatMap((message) => (message.role === "system" && typeof message.sections?.mcp_servers === "string" ? [message.sections.mcp_servers] : []));
 			const named = nameGroups(pi.getAllTools(), sections.flatMap(sectionServers));
 			return {
@@ -131,6 +122,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 		});
 
 		pi.on("session_start", (_event, ctx) => {
+			const { config: { command }, problems } = resolve();
+			for (const problem of problems) ctx.ui.notify(problem, "warning");
 			const active = activeShells();
 			const program = active.length > 0 ? findProgram(command, active) : undefined;
 			if (program) ctx.ui.notify(`Shellmode: in Pi's shells, ${command} runs Pi tools and hides ${program}. To reach it there, set Shellmode's command option to another name.`, "warning");
@@ -154,6 +147,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// only when the selection (`--tools`, `defaultTools`, `setActiveTools()`) names them.
 				defaultActive: false,
 				prepareLoadout: (loadout) => {
+					const { command, declare } = resolve().config;
 					const names = loadout.declared.map((tool) => tool.name);
 					const callable = shellmodeTools(loadout.callable);
 					const registered = loadout.registered.map(({ name }) => ({ namespace: loadout.getNamespace(name) }));
@@ -168,7 +162,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const reached = new Set(callable.map(({ name }) => name));
 					const replaced = callable.every(({ name }) => assigned.has(name) || loadout.getExposure(name) === "direct");
 					const hidden = names.filter(
-						(name) => hides(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
+						(name) => !declare.includes(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
 					);
 					const declared = names.filter((name) => !hidden.includes(name));
 					const groups = namespaced.flatMap(({ name, tools }): ToolGroup[] =>
@@ -185,6 +179,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// work never waits for them.
 				reachesTools: ({ command: text }) => {
 					if (typeof text !== "string") return [];
+					const { command } = resolve().config;
 					const words: string[] = text.match(/[\w-]+/g) ?? [];
 					const calls = words.flatMap((word, index) => (foldCase(word) === foldCase(command) ? [index] : []));
 					if (calls.length === 0) return [];
@@ -193,6 +188,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					return [...new Set([...words, ...named])];
 				},
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
+					const { command, outputCap } = resolve().config;
 					const dir = (shimDir ??= writeShims(command));
 					const images = attachments();
 					const bridge = await openBridge(({ argv }, bridgeSignal) => {
@@ -207,7 +203,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
 						// The images end with the shell, before the cap writes its file.
 						const run = () => execute(toolCallId, params, signal, onUpdate, ctx).finally(images.close);
-						const result = await (cap ? capOutput(run, cap, shell) : run());
+						const result = await (outputCap ? capOutput(run, outputCap, shell) : run());
 						return { ...result, content: [...result.content, ...images.close()] };
 					} catch (error) {
 						// A shell that exits with an error still returns the images it attached, after its text, as Pi
