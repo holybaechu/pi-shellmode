@@ -29,6 +29,7 @@ Copy this file, fill in every field, and commit it before `ab --yes`. `ab` store
   - The gate passed with 52 against 49 solved over 72 pairs, p = 0.79.
   - The same code solved fewer runs later in the run: 55 of 72 among each task's 3 earliest runs, 46 of 72 among its 3 latest. `ab` starts both arms of a rep within minutes of each other, so the gate compares only runs that ran side by side.
 - **Stop rule.** Run every planned run once to a final outcome or give-up. No peeking, no early stop, no added reps.
+- **Several baselines.** The rule and the gate apply to the candidate against each baseline separately.
 
 ## Judge
 

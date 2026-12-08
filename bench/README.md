@@ -15,13 +15,14 @@ oracle swe-rebench                      # each task's reference solution passes 
 oracle shellbench                       # the judge is off, so this checks only that each reference solution runs
 oracle automationbench
 oracle terminal-bench
-dry                                     # both arms against a local stub with a fake token, and each arm's first-request size (no model calls)
+dry                                     # each arm against a local stub with a fake token, and each arm's first-request size (no model calls); --baseline as in ab
 calibrate --model claude-sonnet-5-5     # prints the run count and time; add --yes to start
 calibrate ... --tasks <source:name>... --reps 3   # more runs of tasks one run left unsolved
 status                                  # done, errored, remaining, paused
 freeze <calibration>...                 # keeps each source's quota in suite.toml, most reliably solved first, in frozen.json
 rejudge                                 # judges 10 saved ShellBench runs again and prints the flip rate
-ab --baseline <ref> --model claude-sonnet-5-5 --split dev --prereg <file> --yes   # --candidate <ref>; default the working tree
+ab --baseline <spec> --model claude-sonnet-5-5 --split dev --prereg <file> --yes   # a spec is a git ref, pi:default or pi:codemode (stock Pi); --candidate <spec>; default the working tree
+ab --baseline codemode=pi:codemode default=pi:default ...   # several baselines, each named; the report compares the candidate with each
 report --out <name>                     # runs.jsonl and report.md, copied to bench/results/<name>
 ```
 
