@@ -20,11 +20,16 @@ GRADED = ("solved", "unsolved")
 
 
 def scrub(text: str) -> str:
-    """The repo root as `.`, the temp dir as `<tmp>` and the home directory as `~`, in either slash style, so no host
-    path is committed. The temp dir comes before home because Windows may spell it in 8.3 form, which home misses."""
-    for path, short in ((BENCH.parent, "."), (Path(tempfile.gettempdir()), "<tmp>"), (Path.home(), "~")):
+    """The repo root as `.` and the home directory as `~`, in either slash style, so no host path is committed. On
+    Windows the temp dir becomes `<tmp>` first, since Windows may spell it in 8.3 form, which home misses. Elsewhere it
+    is left alone: /tmp is also the task container's."""
+    roots = [(BENCH.parent, "."), (Path.home(), "~")]
+    if os.name == "nt":
+        roots.insert(1, (Path(tempfile.gettempdir()), "<tmp>"))
+    for path, short in roots:
         pattern = r"[\\/]+".join(map(re.escape, path.as_posix().split("/")))
-        text = re.sub(r"(?<![\w.-])" + pattern + r"(?![\w.-])", short, text, flags=re.IGNORECASE if os.name == "nt" else 0)
+        text = re.sub(r"(?<![\w.-])" + pattern + r"(?![\w-]|\.[\w.-])", short, text,
+                      flags=re.IGNORECASE if os.name == "nt" else 0)
     return text
 
 

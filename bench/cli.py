@@ -195,7 +195,7 @@ def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
                     "sha256": package.sha256}
         if ref == pack.WORKTREE:
             files = ["package.json", *json.loads((pack.REPO / "package.json").read_text(encoding="utf-8"))["files"]]
-            diff = subprocess.run(["git", "diff", "--stat", "HEAD", package.tree, "--", *files],
+            diff = subprocess.run(["git", "diff", "--stat", package.commit, package.tree, "--", *files],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
             out[arm]["diff_stat"] = diff or "(no uncommitted changes to the package)"
     return out
