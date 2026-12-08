@@ -69,4 +69,6 @@ Groups:
 - zapier (6 tools): Zapier actions
 ```
 
-The `tools` group lists each of its tools: its flags, required ones first and optional ones in brackets, then the first line of its description. A hidden tool's usage notes (`promptGuidelines`) follow its line, because Pi leaves them out of the system prompt. Every other group gets one line, so a large MCP server stays short. PowerShell gets the same section in its own syntax. With Pi's built-in tools alone, `shellmode` has nothing to call, and the description stays Pi's own.
+The `tools` group lists each of its tools: its flags, required ones first and optional ones in brackets, then the first line of its description. A hidden tool's usage notes (`promptGuidelines`) follow its line, because Pi leaves them out of the system prompt. Every other group gets one line, so a large MCP server stays short. PowerShell gets the same section in its own syntax.
+
+Before the section, the description gives the usage notes of Pi's `edit` and `write` in shell terms, unless `declare` keeps those tools. It says to edit an existing file by replacing only the text that changes, and to write a whole file only when it is new or rewritten in full. With Pi's built-in tools alone, `shellmode` has nothing to call, and the description is Pi's own with those notes.

@@ -8,6 +8,22 @@ import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
 import { openSession, type TestSession } from "./session.ts";
 
+/** What the usage notes of Pi's edit and write say, in shell terms. */
+const EDIT_NOTE = "Edit an existing file by replacing only the text that changes, and make all of one file's changes in one call.";
+const WRITE_NOTE = "Write a whole file only when it is new or rewritten in full.";
+
+/** The description Pi itself gives bash. */
+async function pisBash(): Promise<string> {
+	const plain = await openSession({});
+	try {
+		const description = (await plain.declarations()).get("bash")?.description;
+		assert.ok(description, "Pi declared no bash");
+		return description;
+	} finally {
+		await plain.dispose();
+	}
+}
+
 describe("Pi's default tools, and no extension tools", () => {
 	let testSession: TestSession;
 
@@ -25,15 +41,11 @@ describe("Pi's default tools, and no extension tools", () => {
 		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "read", "write"]);
 	});
 
-	test("the bash description is Pi's own, because shellmode has nothing to call", async () => {
-		const plain = await openSession({});
-		try {
-			const pis = (await plain.declarations()).get("bash")?.description;
-			assert.ok(pis, "Pi declared no bash");
-			assert.equal((await testSession.declarations()).get("bash")?.description, pis);
-		} finally {
-			await plain.dispose();
-		}
+	test("the bash description is Pi's own, then the notes of the hidden edit and write in shell terms, because shellmode has nothing to call", async () => {
+		const { declared, system } = await testSession.bash("true");
+		assert.equal(declared.get("bash")?.description, `${await pisBash()}\n\n${EDIT_NOTE} ${WRITE_NOTE}`);
+		// The system prompt leaves out the notes of the tools it does not declare.
+		assert.doesNotMatch(system, /Use edit for targeted changes|Use write only for new files/);
 	});
 
 	test("shellmode refuses Pi's edit and write with exit 2, in every form, and leaves the file alone", async () => {
@@ -84,6 +96,30 @@ describe("declare", () => {
 	test("a declared edit is still no tool of shellmode", async () => {
 		const { output } = await testSession.bash('shellmode tools edit --path notes.txt\necho "exit=$?"');
 		assert.equal(output, 'unknown tool "edit" of shellmode tools\nexit=2\n');
+	});
+
+	test("the bash description gives the hidden write's note alone, and the system prompt the declared edit's", async () => {
+		const { declared, system } = await testSession.bash("true");
+		assert.equal(declared.get("bash")?.description, `${await pisBash()}\n\n${WRITE_NOTE}`);
+		assert.match(system, /Use edit for targeted changes/);
+	});
+});
+
+describe("declare with edit and write", () => {
+	let testSession: TestSession;
+
+	before(async () => {
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension({ declare: ["edit", "write"] })] });
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+	});
+
+	test("the bash description is Pi's own, because the system prompt keeps the notes of both", async () => {
+		const { declared, system } = await testSession.bash("true");
+		assert.equal(declared.get("bash")?.description, await pisBash());
+		assert.match(system, /Use edit for targeted changes[^]*Use write only for new files/);
 	});
 });
 

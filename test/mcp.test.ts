@@ -164,8 +164,8 @@ describe("one codemode MCP server named zapier, with bash alone", () => {
 			const result = await testSession.bash(command);
 			assert.deepEqual({ output: result.output, isError: result.isError }, { output, isError: false }, command);
 			assert.deepEqual([...result.declared.keys()], ["bash"], command);
-			// The first request goes out before the server connects, so the description is still Pi's own.
-			assert.equal(result.declared.get("bash")?.description, index === 0 ? description.split("\n\n", 1)[0] : description, command);
+			// The first request goes out before the server connects, so the description is still Pi's own, with the notes of the hidden edit and write.
+			assert.equal(result.declared.get("bash")?.description, index === 0 ? description.split("\n\n", 2).join("\n\n") : description, command);
 			assert.equal(serversSection(result.system), section, command);
 		}
 	});

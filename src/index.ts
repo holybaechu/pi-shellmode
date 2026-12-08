@@ -31,6 +31,7 @@ import {
 	splitTools,
 	type ToolGroup,
 	WINDOWS_POWERSHELL_SYNTAX,
+	withFileGuidelines,
 } from "./command.ts";
 import { attachments } from "./images.ts";
 import { capOutput } from "./output-cap.ts";
@@ -168,8 +169,9 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const groups = namespaced.flatMap(({ name, tools }): ToolGroup[] =>
 						tools[0] ? [{ name, description: loadout.getNamespace(tools[0].piName ?? tools[0].name)?.description, count: tools.length }] : [],
 					);
+					// Pi 1.7 gives a loadout no way to add guidelines, so the shell's description carries those of the file tools it hides.
 					return {
-						descriptions: { [shell]: describeShell(syntaxOf(shell), command, base.description, own, declared, groups) },
+						descriptions: { [shell]: describeShell(syntaxOf(shell), command, withFileGuidelines(base.description, hidden), own, declared, groups) },
 						hiddenDeclarations: hidden,
 					};
 				},

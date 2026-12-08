@@ -249,6 +249,18 @@ export function describeShell(
 	return `${base}\n\n${lines.join("\n")}`;
 }
 
+/** What the usage notes of Pi's `edit` and `write` say, in shell terms. */
+const FILE_TOOL_GUIDELINES: Readonly<Record<string, string>> = {
+	edit: "Edit an existing file by replacing only the text that changes, and make all of one file's changes in one call.",
+	write: "Write a whole file only when it is new or rewritten in full.",
+};
+
+/** `base`, then the notes of each of Pi's file tools that `hidden` names, which the system prompt leaves out with the tool. */
+export function withFileGuidelines(base: string, hidden: readonly string[]): string {
+	const notes = Object.entries(FILE_TOOL_GUIDELINES).flatMap(([name, note]) => (hidden.includes(name) ? [note] : []));
+	return notes.length === 0 ? base : `${base}\n\n${notes.join(" ")}`;
+}
+
 /** `1 tool`, `2 tools`. */
 function count(tools: number): string {
 	return `${tools} tool${tools === 1 ? "" : "s"}`;
