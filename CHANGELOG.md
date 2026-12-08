@@ -7,7 +7,7 @@
 - `tool <name> -`, which read every argument as one JSON object on stdin, is gone. Flags pass every argument, and a lone `-` is a usage error.
 - `shellmode` hands nothing to another program. A flag it does not own, such as `--version`, is a usage error.
 - A group goes by its server's or namespace's own name, or by Pi's namespace name, such as `mcp__zapier`, when that name is `tools` or another group's. A group keeps its name for the whole session.
-- The `command` option gives the command another name, for an agent built on Pi. Shellmode warns at session start when a program of that name is on `PATH`, because the command hides it in shell calls.
+- The `command` option gives the command another name. Shellmode warns at session start when a program of that name is on `PATH`, because the command hides it in shell calls.
 - A required flag can be left out when its schema declares a `default`, and the tool gets the default, or else when its schema accepts null, and the tool gets null. `--help` shows each default.
 - A flag whose schema is a string, integer, number or boolean, or null, takes that type, so `--title cash` needs no JSON quotes. Where a flag's schema accepts null, `null` sends null.
 - Images in a nested call's result reach the model with the shell call's result, at most 4 images and 20 MiB per shell call.
@@ -21,6 +21,9 @@
 - Pi's `mcp_servers` system prompt section lists each server by its group and says how `shellmode` runs it, instead of pointing at `tool_search` and codemode.
 - When a shell call times out or is aborted after Pi cut its output, the output cap's line names the file Pi saved, which holds all of it, not a file holding only what Pi kept. When Pi could not save the file, the model gets all Pi kept.
 - When the PowerShell shim's request file cannot be read, `shellmode` prints one line and exits 3, not a stack trace and exit 1.
+- Pi's settings set Shellmode's options under `shellmode`, in `~/.pi/agent/settings.json` or a trusted project's `.pi/settings.json`. An option passed to `createShellmodeExtension` wins over the setting.
+- An SDK agent imports `createShellmodeExtension` from `pi-shellmode`. The path `pi-shellmode/src/index.ts` no longer resolves.
+- The package ships type declarations, so a TypeScript project imports it without `allowImportingTsExtensions`.
 
 ## [0.1.0]
 

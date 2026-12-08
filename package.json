@@ -13,12 +13,21 @@
     "url": "https://github.com/holybaechu/pi-shellmode/issues"
   },
   "type": "module",
-  "files": ["src", "README.md", "CHANGELOG.md"],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": ["src", "dist", "README.md", "CHANGELOG.md"],
   "pi": {
     "extensions": ["./src/index.ts"],
     "image": "https://raw.githubusercontent.com/holybaechu/pi-shellmode/main/docs/assets/cover.png"
   },
   "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "pi": "pi -e ./src/index.ts"

@@ -62,8 +62,9 @@ def _worktree_tree() -> str:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
         if index.is_file():
             shutil.copy2(index, env["GIT_INDEX_FILE"])
-        present = [path for path in files if (REPO / path).exists() or git("ls-files", "--", path, env=env)]
-        git("add", "-A", "--", *present, env=env)
+        # `git add` fails on an ignored path such as dist/, so name only tracked files and untracked ones git does not ignore.
+        present = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *files, env=env).split(b"\0")
+        git("add", "-A", "--", *(path.decode() for path in present if path), env=env)
         return git("write-tree", env=env).decode().strip()
 
 

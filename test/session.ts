@@ -55,6 +55,8 @@ export interface SessionOptions {
 	readonly defaultTools?: readonly string[];
 	/** The `shellPath` setting. */
 	readonly shellPath?: string;
+	/** The `shellmode` setting. */
+	readonly shellmode?: unknown;
 }
 
 /** Binds a UI that records each message extensions show with `notify`, as `<type>: <message>`, and each error of their handlers. */
@@ -114,6 +116,7 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 	const settingsManager = SettingsManager.inMemory({
 		...(options.defaultTools && { defaultTools: [...options.defaultTools] }),
 		...(options.shellPath && { shellPath: options.shellPath }),
+		...(options.shellmode !== undefined && { shellmode: options.shellmode }),
 	});
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
