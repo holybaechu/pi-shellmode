@@ -20,7 +20,7 @@ sequenceDiagram
     O-->>M: the output, capped
 ```
 
-Shellmode overrides each shell tool Pi has active: `bash`, and `powershell` on Windows. Each call opens a private bridge, a named pipe on Windows and a socket elsewhere, guarded by a random token. The shell runs with a directory of shims first on `PATH`, so `shellmode` is a command there. Shellmode writes the shims at the session's first shell call, under the `command` option's name, to a temp directory named `shellmode-bin-*`, and removes it when the session ends. Shellmode runs each nested call with `ctx.executeTool()`, so validation, hooks and permission checks apply as they do to the model's own calls. When the shell exits, the bridge closes and aborts the calls still running.
+Shellmode overrides Pi's shell tools, `bash` and, on Windows, `powershell`, and leaves which of them are active to Pi. Each call opens a private bridge, a named pipe on Windows and a socket elsewhere, guarded by a random token. The shell runs with a directory of shims first on `PATH`, so `shellmode` is a command there. Shellmode writes the shims at the session's first shell call, under the `command` option's name, to a temp directory named `shellmode-bin-*`, and removes it when the session ends. Shellmode runs each nested call with `ctx.executeTool()`, so validation, hooks and permission checks apply as they do to the model's own calls. When the shell exits, the bridge closes and aborts the calls still running.
 
 Shellmode also tells Pi which tools a command names, as codemode does: every tool for `shellmode --list`, and else the command's words and the groups they name. So a tool that registers late, such as one from an MCP server that is still connecting, is ready before the command runs. A command that never names `shellmode` waits for nothing.
 
@@ -36,7 +36,7 @@ A namespace whose Pi name is reserved or taken too has no group, and requests ke
 
 Shellmode names a namespace the first time it sees it: in a request's tools, in the servers Pi's `mcp_servers` section lists, or in a shell call. The namespace keeps that name until the session ends, so the description, the section, `--list` and each call agree. Pi's namespace names are unique, and no namespace takes a name another has or wants, so no name runs two things. A tool's name never comes first, so it takes no name from a group.
 
-Pi's MCP extension registers its tools as `deferred`, so no request declares them. The shell's description gives each server's group one line, and `shellmode <server> --list` lists its tools. Requests leave out `tool_search` and `codemode`, which `shellmode` replaces, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to list each server by its group and say how `shellmode` runs one. The session file keeps Pi's text.
+Requests declare no MCP server's tools, whatever exposure Pi's MCP extension gives them. The shell's description gives each server's group one line, and `shellmode <server> --list` lists its tools. Requests leave out `tool_search` and `codemode`, which `shellmode` replaces, and the tools `tool_search` loaded. Pi's `mcp_servers` system prompt section says to load MCP tools with `tool_search` or call them from codemode, so each request gets it rewritten to list each server by its group and say how `shellmode` runs one. The session file keeps Pi's text.
 
 ## Images
 
@@ -49,6 +49,8 @@ When a shell call prints more than 256 lines or 10 KiB, the model gets the start
 ```
 [... 744 lines omitted. Full output: C:/Users/me/AppData/Local/Temp/pi-bash-3a485f16ad0f72af.log]
 ```
+
+Pi's shell tools keep only the last 2,000 lines or 50 KiB of longer output, so then the start the model gets is the start of what Pi kept. The file still holds all of it. If Pi could not save the file, the model gets all Pi kept.
 
 The exit code, the structured output and the images do not change. The `outputCap` option in [Configuration](configuration.md) changes the limits or turns the cap off.
 
@@ -64,3 +66,4 @@ The exit code, the structured output and the images do not change. The `outputCa
 | `src/images.ts` | The images a shell call attaches |
 | `src/output-cap.ts` | The output cap |
 | `src/dispatcher.mjs` | The client the shims run, in plain JS because Node does not strip types under `node_modules` |
+| `src/protocol.mjs` | The environment variables, exit codes and request and reply shapes that the extension and the client share |

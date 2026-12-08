@@ -1,10 +1,11 @@
 """Fetch the ShellBench candidates and apply the overlay.
 
-The overlay changes three things and leaves the scorer's logic alone:
+The overlay changes four things and leaves the scorer's logic alone:
 - The judge runs Pi 1.7.0 with the anthropic provider and a Claude model, and gets its token through
   auth.json. The real token stays in the scorer's key proxy; auth.json holds the proxy's own token.
 - Paths the agent could see no longer say "shellbench" (the /app snapshot, the setup marker and dir).
 - Files git marks executable get their exec bit back, since a Windows checkout drops it.
+- run.py keeps the judge's input in judge-input.tar, so `rejudge` can grade it again.
 """
 
 from __future__ import annotations

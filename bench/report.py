@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import random
+import re
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,10 +13,24 @@ import harbor_io
 import runs
 import stats
 from runs import RunKey, Status
-from suite import Selection
+from suite import BENCH, Selection
 
 FREEZE_SEED = 20261205
 GRADED = ("solved", "unsolved")
+
+
+def scrub(text: str) -> str:
+    """The repo root as `.` and the home directory as `~`, in either slash style, so no host path is committed. On
+    Windows the temp dir becomes `<tmp>` first, since Windows may spell it in 8.3 form, which home misses. Elsewhere it
+    is left alone: /tmp is also the task container's."""
+    roots = [(BENCH.parent, "."), (Path.home(), "~")]
+    if os.name == "nt":
+        roots.insert(1, (Path(tempfile.gettempdir()), "<tmp>"))
+    for path, short in roots:
+        pattern = r"[\\/]+".join(map(re.escape, path.as_posix().split("/")))
+        text = re.sub(r"(?<![\w.-])" + pattern + r"(?![\w-]|\.[\w.-])", short, text,
+                      flags=re.IGNORECASE if os.name == "nt" else 0)
+    return text
 
 
 def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
@@ -21,7 +38,8 @@ def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
     rec = {"task": run["name"], "source": run["source"], "split": run.get("split"), "arm": key.arm,
            "rep": key.rep, "model": key.model, "attempts": n_attempts,
            "status": (attempt.status if attempt else Status.INCOMPLETE).value,
-           "error": None if attempt and attempt.status in runs.FINAL else (attempt.reason if attempt else "never ran")}
+           "error": None if attempt and attempt.status in runs.FINAL
+                    else (scrub(attempt.reason) if attempt else "never ran")}
     trial = Path(attempt.trial_dir) if attempt and attempt.trial_dir else None
     result = harbor_io.read_json(trial / "result.json") if trial else None
     if not result:
@@ -47,7 +65,7 @@ def record(run: dict, attempt: runs.Attempt | None, n_attempts: int) -> dict:
         "judge_input_tokens": judge.get("input_tokens"),
         "judge_output_tokens": judge.get("output_tokens"),
         "settings": metadata.get("settings"),
-        "trial_dir": trial.resolve().relative_to(harbor_io.BENCH).as_posix(),
+        "trial_dir": trial.resolve().relative_to(BENCH).as_posix(),
     }
     return rec
 
@@ -116,7 +134,7 @@ def judge_lines(recs: list[dict]) -> list[str]:
     out = []
     for r in recs:
         if r.get("judge_cost_usd") is not None:
-            flag = "  JUDGE COSTS MORE" if (r["judge_cost_usd"] or 0) > (r.get("cost_usd") or 0) else ""
+            flag = "  JUDGE COSTS MORE" if r["judge_cost_usd"] > (r.get("cost_usd") or 0) else ""
             out.append(f"  {r['task']:45} {r['arm']:9} agent {money(r.get('cost_usd'))}  "
                        f"judge {money(r['judge_cost_usd'])}{flag}")
     return out

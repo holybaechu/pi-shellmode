@@ -14,16 +14,15 @@ from collections import Counter
 from pathlib import Path
 
 import harbor_io
+import pack
 import suite
-from pack import WORKTREE
-from runs import Arm
+from runs import MAX_CONCURRENT, Arm
 from suite import BENCH, Task
 
 JOBS = BENCH / "jobs"
 RUNS = BENCH / "runs"
 RESULTS = BENCH / "results"
 FROZEN = BENCH / "frozen.json"
-MAX_CONCURRENT = 3
 MODELS = ("claude-sonnet-5-5", "claude-opus-5-5")
 JUDGE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5")
 DRY_TASKS = ["swe-rebench:teng-lin__notebooklm-py-826", "shellbench:79115d-make-text-note",
@@ -33,11 +32,6 @@ EST_WALL_MIN_PER_RUN = {"swe-rebench": 15, "shellbench": 12, "automationbench": 
 
 def stamp() -> str:
     return time.strftime("%Y%m%d-%H%M%S")
-
-
-def tasks_for(sources: list[str]) -> list[Task]:
-    config = suite.load()
-    return [task for source in sources for task in suite.candidates(source, config)]
 
 
 def find_task(key: str) -> Task:
@@ -60,8 +54,12 @@ def merge_targets(tasks: list[Task]) -> dict:
     return {"tasks": paths, "datasets": list(datasets.values())}
 
 
-def missing_local(tasks: list[Task]) -> list[Task]:
-    return [task for task in tasks if task.local_dir is not None and not (task.local_dir / "task.toml").is_file()]
+def unfetched(tasks: list[Task]) -> bool:
+    """Whether a task's local dir is missing, after naming each such task."""
+    missing = [task for task in tasks if task.local_dir is not None and not (task.local_dir / "task.toml").is_file()]
+    if missing:
+        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    return bool(missing)
 
 
 def fetch(args: argparse.Namespace) -> int:
@@ -75,14 +73,16 @@ def fetch(args: argparse.Namespace) -> int:
 
 
 def oracle(args: argparse.Namespace) -> int:
-    tasks = tasks_for([args.source])
+    tasks = suite.candidates(args.source)
     if not tasks:
         print(f"{args.source}: no candidates yet")
         return 1
     if args.only:
+        if unknown := [name for name in args.only if name not in {task.name for task in tasks}]:
+            print(f"not {args.source} candidates: {', '.join(unknown)}")
+            return 1
         tasks = [task for task in tasks if task.name in args.only]
-    if missing := missing_local(tasks):
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    if unfetched(tasks):
         return 1
     groups = {"verified": [t for t in tasks if not t.judged], "unverified": [t for t in tasks if t.judged]}
     status = 0
@@ -140,19 +140,19 @@ def print_oracle(job_dir: Path, tasks: list[Task], *, verified: bool) -> int:
                 outcome = "RAN (verification off)"
             wall = harbor_io.seconds(result.get("started_at"), result.get("finished_at"))
         failed += not outcome.startswith(("PASS", "RAN"))
-        print(f"  {task.name:45} {outcome:24} wall {wall and round(wall)}s  image {size} MB compressed  {image}")
+        wall_text = "-" if wall is None else f"{round(wall)}s"
+        size_text = "-" if size is None else size
+        print(f"  {task.name:45} {outcome:24} wall {wall_text}  image {size_text} MB compressed  {image or '-'}")
     return 1 if failed else 0
 
 
 def dry_cmd(args: argparse.Namespace) -> int:
     import dry
-    import pack
 
-    keys = args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]
+    keys = list(dict.fromkeys(args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]))
     tasks = [find_task(key) for key in keys]
     judge_task = find_task(args.judge_task) if args.judge_task else None
-    if missing := missing_local([*tasks, *([judge_task] if judge_task else [])]):
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    if unfetched([*tasks, *([judge_task] if judge_task else [])]):
         return 1
     root = JOBS / f"dry-{stamp()}"
     packages = [pack.pack(args.baseline, root / "packages"), pack.pack(pack.WORKTREE, root / "packages")]
@@ -188,32 +188,34 @@ def sha256_file(path: Path) -> str:
 
 
 def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
-    import pack
-
     out = {}
     for arm, ref in arms.items():
         package = pack.pack(ref, exp / "packages")
         out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
         if ref == pack.WORKTREE:
-            diff = subprocess.run(["git", "diff", "--stat", "HEAD", "--", "bin", "src", "package.json"],
+            files = ["package.json", *json.loads((pack.REPO / "package.json").read_text(encoding="utf-8"))["files"]]
+            diff = subprocess.run(["git", "diff", "--stat", package.commit, package.tree, "--", *files],
                                   cwd=pack.REPO, capture_output=True, text=True).stdout.strip()
             out[arm]["diff_stat"] = diff or "(no uncommitted changes to the package)"
     return out
 
 
 def token_file(args: argparse.Namespace) -> Path:
-    from shellmode_agent import check_token, token_path
+    from shellmode_agent import TokenError, read_token, token_path
 
     path = Path(args.token_file).expanduser() if args.token_file else token_path()
-    check_token(path)
+    try:
+        read_token(path)
+    except TokenError as error:
+        raise SystemExit(str(error)) from None
     return path.resolve()
 
 
 def estimate(runs_by_source: dict[str, int], concurrent: int) -> str:
-    minutes = sum(EST_WALL_MIN_PER_RUN.get(source, 15) * n for source, n in runs_by_source.items()) / concurrent
+    minutes = sum(EST_WALL_MIN_PER_RUN[source] * n for source, n in runs_by_source.items()) / concurrent
     return f"about {minutes / 60:.1f} h at -n {concurrent} (rough: " + ", ".join(
-        f"{n} {source} x ~{EST_WALL_MIN_PER_RUN.get(source, 15)} min" for source, n in runs_by_source.items()) + ")"
+        f"{n} {source} x ~{EST_WALL_MIN_PER_RUN[source]} min" for source, n in runs_by_source.items()) + ")"
 
 
 def start(exp: Path, plan: dict) -> int:
@@ -250,15 +252,14 @@ def confirm(runs: list[dict], concurrent: int, yes: bool) -> bool:
 
 def calibrate(args: argparse.Namespace) -> int:
     if args.tasks:
-        tasks = [find_task(key) for key in args.tasks]
+        tasks = [find_task(key) for key in dict.fromkeys(args.tasks)]
     else:
         tasks = []
-        for source in args.sources or list(suite.SOURCES):
-            found = tasks_for([source])
+        for source in dict.fromkeys(args.sources or suite.SOURCES):
+            found = suite.candidates(source)
             print(f"{source}: {len(found)} candidates" + ("" if found else " (none yet; skipped)"))
             tasks += found
-    if missing := missing_local(tasks):
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+    if unfetched(tasks):
         return 1
     runs = [{"key": {"task": t.key, "arm": "baseline", "rep": rep, "model": args.model},
              "source": t.source, "name": t.name, "split": None}
@@ -294,10 +295,16 @@ def ab(args: argparse.Namespace) -> int:
         print(f"{prereg}: no pre-registration. Fill in bench/preregistration.md first, as a copy.")
         return 1
     picked = pick(frozen["tasks"], args.split, args.sources)
+    if not picked:
+        print(f"no {args.split} tasks" + (f" from {', '.join(args.sources)}" if args.sources else "")
+              + " in bench/frozen.json")
+        return 1
+    if unfetched([Task(entry["source"], entry["task"]) for entry in picked]):
+        return 1
     drift = []
     for entry in picked:
         task = Task(entry["source"], entry["task"])
-        digest = harbor_io.task_digest(task, entry["task_digest"] if task.local_dir is None else None)
+        digest = harbor_io.task_digest(task, entry["task_digest"])
         image = harbor_io.image_digest(entry["image"]) if entry["image"] else None
         if digest != entry["task_digest"]:
             drift.append(f"{entry['task']}: task {digest} != frozen {entry['task_digest']}")
@@ -333,8 +340,11 @@ def experiment(name: str | None) -> Path:
     if name and Path(name).is_dir():
         return Path(name).resolve()
     if name:
+        if not (RUNS / name / "plan.json").is_file():
+            raise SystemExit(f"{name}: no such experiment under bench/runs")
         return RUNS / name
-    dirs = sorted((path for path in RUNS.glob("*") if (path / "plan.json").is_file()), key=lambda p: p.stat().st_mtime)
+    dirs = sorted((path for path in RUNS.glob("*") if (path / "plan.json").is_file()),
+                  key=lambda p: (p / "plan.json").stat().st_mtime)
     if not dirs:
         raise SystemExit("no experiments under bench/runs")
     return dirs[-1]
@@ -508,7 +518,7 @@ def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cli.py", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    command = commands.add_parser("fetch", help="build local task dirs (ShellBench clone plus overlay)")
+    command = commands.add_parser("fetch", help="build the ShellBench and AutomationBench task dirs")
     command.set_defaults(run=fetch)
 
     command = commands.add_parser("oracle", help="oracle job over one source's candidates; no model calls")
@@ -552,7 +562,7 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser("ab", help="baseline ref against a candidate ref, in the background")
     command.add_argument("--baseline", required=True, help="git ref")
-    command.add_argument("--candidate", default=WORKTREE, help="git ref; default the working tree")
+    command.add_argument("--candidate", default=pack.WORKTREE, help="git ref; default the working tree")
     command.add_argument("--split", required=True, choices=suite.SPLITS)
     command.add_argument("--sources", nargs="*", choices=suite.SOURCES, help="only these sources' tasks; default all")
     command.add_argument("--reps", type=int, default=3)

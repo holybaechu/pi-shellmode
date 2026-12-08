@@ -20,8 +20,15 @@ type ShellResult = Awaited<ReturnType<ShellExecute>>;
 type Content = ShellResult["content"];
 
 /**
+ * The line before the status line of an error Pi's shell tool throws after truncating the output: the file Pi saved the
+ * full output to, or why it could not. A thrown error has no `details`, so its message is the only place Pi names it.
+ */
+const PI_TRUNCATED = /(?:^|\n)\[Showing [^\n]*?\. (?:Full output: ([^\n]*)|Could not save the full output: [^\n]*)\]\n\n[^\n]*$/;
+
+/**
  * Runs a shell call and caps each text it returns to the model, a thrown error's message included. When Pi truncated
- * the output itself, the marker points at the file Pi saved. Everything else in the result stays as it was.
+ * the output itself, the marker points at the file Pi saved, and when Pi could not save one the text stays whole.
+ * Everything else in the result stays as it was.
  */
 export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap, tool: string): Promise<ShellResult> {
 	let result: ShellResult;
@@ -29,9 +36,14 @@ export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap,
 		result = await run();
 	} catch (error) {
 		if (!(error instanceof Error)) throw error;
-		const message = await capText(error.message, cap, tool, undefined);
+		const pi = PI_TRUNCATED.exec(error.message);
+		// Pi kept only the end of the output and no file holds the rest, so the model sees all Pi kept.
+		if (pi && pi[1] === undefined) throw error;
+		const message = await capText(error.message, cap, tool, pi?.[1]);
 		throw message === error.message ? error : new Error(message, { cause: error });
 	}
+	// The same holds for a result.
+	if (result.details?.fullOutputError !== undefined) return result;
 	return { ...result, content: await capContent(result.content, cap, tool, result.details?.fullOutputPath) };
 }
 
@@ -39,7 +51,7 @@ export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap,
  * Caps each text of a tool result's `content`. `saved` is the file that already holds the full output, if the tool saved
  * one. Otherwise an over-long text is saved to `pi-<tool>-<random hex>.log` in the temp dir.
  */
-export function capContent(content: Content, cap: OutputCap, tool: string, saved: string | undefined): Promise<Content> {
+function capContent(content: Content, cap: OutputCap, tool: string, saved: string | undefined): Promise<Content> {
 	return Promise.all(content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, saved) } : part)));
 }
 

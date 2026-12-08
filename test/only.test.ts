@@ -223,9 +223,9 @@ describe("declare with the tools that shellmode replaces", () => {
 	test("a deferred tool that shellmode refuses stays declared once tool_search loads it", async () => {
 		const search = await testSession.call("tool_search", { query: "ls", limit: 1 });
 		assert.match(search.output, /^Loaded 1 tool\b[^]*\n- ls: /);
-		const { declared } = await testSession.bash("shellmode tools ls --id 1");
+		const { declared, output } = await testSession.bash("shellmode tools ls --id 1");
 		assert.deepEqual([...declared.keys()].sort(), ["bash", "ls", "tool_search"]);
-		assert.match((await testSession.bash("shellmode tools ls --id 1")).output, /unknown tool "ls" of shellmode tools/);
+		assert.match(output, /unknown tool "ls" of shellmode tools/);
 	});
 });
 

@@ -1,7 +1,7 @@
 """Harbor's Pi agent with Shellmode installed the way a user installs it.
 
 Harbor imports this as `shellmode_agent:ShellmodePi`. Kwargs:
-- shellmode: the arm label, a git ref (baseline) or "worktree" (candidate)
+- shellmode: the git ref the arm was packed from, or "worktree"
 - package: host path of the tar `pack.py` built for that arm
 - endpoint: dry runs only, the base URL that replaces Anthropic's
 
@@ -28,6 +28,8 @@ from harbor.models.agent.context import AgentContext
 import runs
 
 PI_VERSION = "1.7.0"
+AGENT_IMPORT = "shellmode_agent:ShellmodePi"
+ANTHROPIC_URL = "https://api.anthropic.com"
 TOKEN_FILE_ENV = "SHELLMODE_BENCH_TOKEN_FILE"
 DEFAULT_TOKEN_FILE = Path("~/.config/shellmode-bench/anthropic-token")
 OAUTH_MARK = "sk-ant-oat"
@@ -60,13 +62,8 @@ def read_token(path: Path | None = None) -> str:
     return token
 
 
-def check_token(path: Path) -> None:
-    """Raise TokenError unless the file holds a subscription token."""
-    read_token(path)
-
-
 class ShellmodeOptions(PiOptions):
-    shellmode: str = Field(description="Git ref of the baseline, or 'worktree'.")
+    shellmode: str = Field(description="Git ref the arm was packed from, or 'worktree'.")
     package: str = Field(description="Host path of the extension tar built by pack.py.")
     endpoint: str | None = Field(default=None, description="Dry runs: base URL replacing Anthropic's.")
 
@@ -136,7 +133,7 @@ class ShellmodePi(Pi):
         await self.exec_as_root(environment, command=f"chmod 644 {staged}")
         await self.exec_as_agent(
             environment,
-            command=f"tar -xf {staged} -C {shlex.quote(agent_dir)}/extensions && rm -f {staged}",
+            command=f"tar -xf {staged} -C {shlex.quote(agent_dir)}/extensions",
         )
         await self.exec_as_root(environment, command=f"rm -f {staged}")
 

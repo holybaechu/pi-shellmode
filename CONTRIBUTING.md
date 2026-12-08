@@ -1,12 +1,13 @@
 # Contributing
 
-Install [mise](https://mise.jdx.dev) and run `mise install` to get the Node, pnpm, and uv versions that CI uses. Without mise, install Node 24 and [pnpm](https://pnpm.io/installation).
+Install [mise](https://mise.jdx.dev) and run `mise install` to get the Node, pnpm, and uv versions that CI uses. Without mise, install Node 24, [pnpm](https://pnpm.io/installation) and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 pnpm install
 pnpm run pi         # Pi with the extension loaded from src/
 pnpm run typecheck
 pnpm test           # unit tests, and sessions with a faux model in bash, PowerShell 7 and Windows PowerShell 5.1
+uv run --project bench pytest bench   # the benchmark's own tests
 ```
 
 To use your checkout as an installed package, run `pi install ./path/to/pi-shellmode`.

@@ -12,7 +12,7 @@ Run every command from the repo root as `uv run --project bench python bench/cli
 ```sh
 fetch                                   # ShellBench and AutomationBench task dirs
 oracle swe-rebench                      # each task's reference solution passes (no model calls)
-oracle shellbench
+oracle shellbench                       # the judge is off, so this checks only that each reference solution runs
 oracle automationbench
 oracle terminal-bench
 dry                                     # both arms against a local stub with a fake token, and each arm's first-request size (no model calls)
@@ -25,7 +25,7 @@ ab --baseline <ref> --model claude-sonnet-5-5 --split dev --prereg <file> --yes 
 report --out <name>                     # runs.jsonl and report.md, copied to bench/results/<name>
 ```
 
-To run calibrate, freeze and an A/A run one after another while you are away, write the steps to a file and start a chain. Each step is `{"argv": [cli args], "exp": its --name or null}`. Run the second line again after a crash or a reboot; it is safe to run twice:
+To run calibrate, freeze and an A/A run one after another while you are away, write the steps to a file and start a chain. Each step is `{"argv": [cli args], "exp": its --name or null}`, and paths in `argv` are relative to `bench/`. Run the second line again after a crash or a reboot; it is safe to run twice:
 
 ```sh
 chain <name> --steps <file>             # checks every step, then runs them in the background

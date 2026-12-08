@@ -22,8 +22,8 @@ class Killed(BaseException):
 
 
 class World:
-    def __init__(self, root, polls=1):
-        self.root, self.polls = root, polls
+    def __init__(self, root):
+        self.root, self.polls = root, 1
         self.calls, self.launches = [], []
         self.sleeps_left: dict[str, int] = {}
         self.codes = {"freeze": 0}
@@ -202,6 +202,17 @@ def test_a_stopped_experiment_ends_the_chain_instead_of_being_restarted(world):
     assert world.launches == []
 
 
+def test_a_step_that_exits_with_a_message_ends_the_chain_and_logs_the_message(world, monkeypatch):
+    logged = []
+    monkeypatch.setattr(supervisor, "log", logged.append)
+
+    def run(argv):
+        raise SystemExit("cannot read the token file t: No such file or directory")
+
+    assert chain.drive(make(), run) == 1
+    assert any("cannot read the token file t: No such file or directory" in line for line in logged), logged
+
+
 def test_a_failed_plain_step_ends_the_chain_before_the_next_step(world):
     world.codes["freeze"] = 2
     directory = make()
@@ -248,10 +259,9 @@ def test_problems_name_each_bad_step(steps, problem):
     assert any(problem in line for line in found), found
 
 
-def test_status_shows_each_step_and_the_running_experiment(world, monkeypatch):
-    directory = make()
+def test_status_shows_each_step_and_the_running_experiment(world):
+    make()
     world.run(CALIBRATE["argv"])
-    monkeypatch.setattr(supervisor, "alive", lambda pid: False)
     text = chain.status("night")
     assert "night: 0 of 3 steps done; driver not running" in text
     assert "0 current cli.py calibrate" in text

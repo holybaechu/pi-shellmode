@@ -1,6 +1,7 @@
-// A real Pi session for tests: a faux model that issues one shell call per prompt, real shells, no discovered resources.
+// A real Pi session for tests: a faux model that issues one tool call per prompt, real shells, no discovered resources.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,8 +55,6 @@ export interface SessionOptions {
 	readonly defaultTools?: readonly string[];
 	/** The `shellPath` setting. */
 	readonly shellPath?: string;
-	/** The `shellCommandPrefix` setting. */
-	readonly shellCommandPrefix?: string;
 }
 
 /** Binds a UI that records each message extensions show with `notify`, as `<type>: <message>`, and each error of their handlers. */
@@ -115,7 +114,6 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 	const settingsManager = SettingsManager.inMemory({
 		...(options.defaultTools && { defaultTools: [...options.defaultTools] }),
 		...(options.shellPath && { shellPath: options.shellPath }),
-		...(options.shellCommandPrefix && { shellCommandPrefix: options.shellCommandPrefix }),
 	});
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
@@ -189,6 +187,19 @@ export async function openSession(options: SessionOptions): Promise<TestSession>
 			await rm(root, { recursive: true, force: true, maxRetries: 5 });
 		},
 	};
+}
+
+/** The text of the file at `path` once it exists and is not blank, such as one a background job writes. */
+export async function waitForFile(path: string, timeoutMs: number): Promise<string> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (existsSync(path)) {
+			const text = await readFile(path, "utf8");
+			if (text.trim() !== "") return text;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	throw new Error(`${path} did not appear within ${timeoutMs}ms`);
 }
 
 /** Replays the transcript's tool declarations, as the provider receives them. */

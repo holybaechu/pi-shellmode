@@ -19,35 +19,33 @@ import type { Shell } from "./command.ts";
 export type ShellExecute = ReturnType<typeof createBashToolDefinition>["execute"];
 
 /** Builds a shell tool override's `execute` that runs each call after `adjust` has changed its spawn. */
-export type ShellTransport = (pi: ExtensionAPI, adjust?: (spawn: BashSpawnContext) => BashSpawnContext) => ShellExecute;
+export type ShellTransport = (pi: ExtensionAPI, adjust: (spawn: BashSpawnContext) => BashSpawnContext) => ShellExecute;
 
 /**
  * An `execute` for a bash tool override: runs the call like Pi's own bash tool, with the settings' shell and
  * command prefix, after `adjust` has changed the spawn (Shellmode adds its env there).
  */
-export const bashExecute: ShellTransport = (pi, adjust = (spawn) => spawn) => {
-	return async (toolCallId, params, signal, onUpdate, ctx) => {
-		const script = process.platform === "win32" ? join(tmpdir(), `pi-bash-${randomBytes(8).toString("hex")}.sh`) : undefined;
-		try {
-			const settings = pi.getSettings();
-			// Pi's own bash reads the setting through SettingsManager, which expands `~` and Git Bash's `/c/...` form.
-			const shellPath = SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath();
-			const bash = createBashToolDefinition(ctx.cwd, {
-				shellPath,
-				commandPrefix: settings.shellCommandPrefix,
-				spawnHook: (spawn) => {
-					const adjusted = adjust(spawn);
-					// WSL's bash.exe reads the command from stdin, intact, and could not open a Windows path.
-					if (!script || getShellConfig(shellPath).commandTransport === "stdin") return adjusted;
-					writeFileSync(script, `${adjusted.command}\n`);
-					return { ...adjusted, command: `. ${shellQuote(script.replaceAll("\\", "/"))}` };
-				},
-			});
-			return await bash.execute(toolCallId, params, signal, onUpdate, ctx);
-		} finally {
-			if (script) rmSync(script, { force: true });
-		}
-	};
+export const bashExecute: ShellTransport = (pi, adjust) => async (toolCallId, params, signal, onUpdate, ctx) => {
+	const script = process.platform === "win32" ? join(tmpdir(), `pi-bash-${randomBytes(8).toString("hex")}.sh`) : undefined;
+	try {
+		const settings = pi.getSettings();
+		// Pi's own bash reads the setting through SettingsManager, which expands `~` and Git Bash's `/c/...` form.
+		const shellPath = SettingsManager.inMemory({ shellPath: settings.shellPath }).getShellPath();
+		const bash = createBashToolDefinition(ctx.cwd, {
+			shellPath,
+			commandPrefix: settings.shellCommandPrefix,
+			spawnHook: (spawn) => {
+				const adjusted = adjust(spawn);
+				// WSL's bash.exe reads the command from stdin, intact, and could not open a Windows path.
+				if (!script || getShellConfig(shellPath).commandTransport === "stdin") return adjusted;
+				writeFileSync(script, `${adjusted.command}\n`);
+				return { ...adjusted, command: `. ${shellQuote(script.replaceAll("\\", "/"))}` };
+			},
+		});
+		return await bash.execute(toolCallId, params, signal, onUpdate, ctx);
+	} finally {
+		if (script) rmSync(script, { force: true });
+	}
 };
 
 /**
@@ -62,7 +60,7 @@ const POWERSHELL_PRELUDE = "try { if ($PSStyle) { $PSStyle.OutputRendering = 'Pl
  * argument keeps backslashes, both kinds of quotes, non-ASCII text and 20,000-character commands intact in
  * PowerShell 7 and Windows PowerShell 5.1 alike (test/powershell.test.ts), so it needs no script file.
  */
-export const powershellExecute: ShellTransport = (_pi, adjust = (spawn) => spawn) => (toolCallId, params, signal, onUpdate, ctx) =>
+export const powershellExecute: ShellTransport = (_pi, adjust) => (toolCallId, params, signal, onUpdate, ctx) =>
 	createPowerShellToolDefinition(ctx.cwd, {
 		spawnHook: (spawn) => {
 			const adjusted = adjust(spawn);

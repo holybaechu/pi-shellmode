@@ -23,9 +23,6 @@ class Container:
     async def download_file(self, source_path, target_path) -> None:
         shutil.copyfile(self.path(str(source_path)), target_path)
 
-    async def prepare_logs_for_host(self) -> None:  # fixes ownership only; copies nothing
-        pass
-
 
 def run_pi(tmp_path, monkeypatch, *messages: dict) -> None:
     container = Container(tmp_path / "container")

@@ -15,6 +15,7 @@ from runs import (
     given_up,
     parse_reset,
     pending,
+    read_ledger,
     start_line,
 )
 
@@ -194,7 +195,7 @@ def test_unexplained_agent_error_is_errored(tmp_path):
 
 
 def test_watchdog_kill_is_errored(tmp_path):
-    assert classify(evidence(trial(tmp_path, reward=1.0), killed="no progress for 20 min")).status is Status.ERRORED
+    assert classify(evidence(trial(tmp_path, reward=1.0), killed="past the 90 min wall cap")).status is Status.ERRORED
 
 
 @pytest.mark.parametrize(
@@ -256,3 +257,20 @@ def test_a_run_is_given_up_after_three_errors_but_limits_never_use_the_budget():
 def test_resume_is_idempotent_once_everything_is_final():
     state = ledger(*[(key, 1, Status.SOLVED) for key in KEYS])
     assert pending(KEYS, state) == pending(KEYS, state) == []
+
+
+START = json.dumps(start_line(KEYS[0], 1, NOW))
+END = json.dumps(end_line(KEYS[0], 1, NOW, Verdict(Status.SOLVED, "x"), None))
+
+
+def test_the_ledger_skips_a_last_line_a_kill_cut_off(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(f"{START}\n{END[:40]}", encoding="utf-8")
+    assert read_ledger(path)[KEYS[0]][-1].status is Status.INCOMPLETE
+
+
+def test_the_ledger_still_refuses_a_broken_line_before_the_last(tmp_path):
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(f"{START}\n{END[:40]}\n{START}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        read_ledger(path)

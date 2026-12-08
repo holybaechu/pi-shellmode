@@ -51,8 +51,8 @@ class Selection:
                    for field, cap in (("agent_sec", self.max_agent_sec), ("cost_usd", self.max_cost_usd)))
 
 
-def load(path: Path = BENCH / "suite.toml") -> dict:
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+def load() -> dict:
+    return tomllib.loads((BENCH / "suite.toml").read_text(encoding="utf-8"))
 
 
 def selections(config: dict | None = None) -> dict[str, Selection]:

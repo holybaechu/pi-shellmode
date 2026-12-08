@@ -12,6 +12,7 @@ from typing import Literal
 import harbor_io
 
 MAX_ERRORS = 3
+MAX_CONCURRENT = 3
 
 
 class Status(StrEnum):
@@ -207,7 +208,6 @@ class Attempt:
     status: Status = Status.INCOMPLETE
     reason: str = ""
     trial_dir: str | None = None
-    reset_at: float | None = None
 
 
 def start_line(key: RunKey, n: int, at: float) -> dict:
@@ -227,14 +227,21 @@ def fold(lines: Iterable[dict]) -> dict[RunKey, list[Attempt]]:
         attempt = attempts.setdefault(key, {}).setdefault(line["attempt"], Attempt(key, line["attempt"]))
         if line["event"] == "end":
             attempt.status = Status(line["status"])
-            attempt.reason, attempt.trial_dir, attempt.reset_at = line["reason"], line["trial_dir"], line["reset_at"]
+            attempt.reason, attempt.trial_dir = line["reason"], line["trial_dir"]
     return {key: [by_n[n] for n in sorted(by_n)] for key, by_n in attempts.items()}
 
 
 def read_ledger(path: Path) -> dict[RunKey, list[Attempt]]:
     if not path.is_file():
         return {}
-    return fold(json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if lines and not text.endswith("\n"):
+        try:
+            json.loads(lines[-1])
+        except ValueError:
+            lines.pop()  # cut off by a supervisor killed mid-write
+    return fold(json.loads(line) for line in lines if line.strip())
 
 
 def final(attempts: list[Attempt]) -> Attempt | None:
@@ -245,15 +252,15 @@ def errors(attempts: list[Attempt]) -> int:
     return sum(attempt.status is Status.ERRORED for attempt in attempts)
 
 
-def pending(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]], max_errors: int = MAX_ERRORS) -> list[RunKey]:
+def pending(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]]) -> list[RunKey]:
     out = []
     for key in plan:
         attempts = ledger.get(key, [])
-        if final(attempts) is None and errors(attempts) < max_errors:
+        if final(attempts) is None and errors(attempts) < MAX_ERRORS:
             out.append(key)
     return out
 
 
-def given_up(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]], max_errors: int = MAX_ERRORS) -> list[RunKey]:
+def given_up(plan: list[RunKey], ledger: dict[RunKey, list[Attempt]]) -> list[RunKey]:
     return [key for key in plan
-            if final(ledger.get(key, [])) is None and errors(ledger.get(key, [])) >= max_errors]
+            if final(ledger.get(key, [])) is None and errors(ledger.get(key, [])) >= MAX_ERRORS]

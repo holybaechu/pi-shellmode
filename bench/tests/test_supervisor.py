@@ -15,7 +15,7 @@ import harbor_io
 import runs
 import suite
 import supervisor
-from runs import RunKey, Status
+from runs import RunKey, Status, Verdict
 
 KEY = RunKey("shellbench:t1", "baseline", 1, "claude-sonnet-5-5")
 
@@ -102,7 +102,7 @@ def test_a_refused_credential_halts_the_queue(sup):
     assert "credential refused" in sup.state["halted"]
 
 
-def test_the_watchdog_ends_a_run_past_its_wall_cap_as_errored(sup, monkeypatch):
+def test_the_watchdog_ends_a_run_past_its_wall_cap_as_errored(sup):
     attempt(sup, reward=1.0)
     sup.children[KEY]["proc"].returncode = None
     sup.watch()
@@ -158,7 +158,7 @@ def test_status_reports_counts_and_the_pause(sup, monkeypatch):
     sup.finish(KEY)
     sup.save()
     monkeypatch.setattr(supervisor, "alive", lambda pid: False)
-    text = supervisor.status(Path(sup.exp))
+    text = supervisor.status(sup.exp)
     assert "done      0" in text
     assert "remaining 1" in text
     assert "paused until" in text
@@ -210,6 +210,17 @@ def test_resume_removes_the_containers_of_an_attempt_state_json_never_listed(sup
     sup.append(runs.start_line(KEY, 1, 1_000.0))
     sup.recover()
     assert removed == [sup.exp / "attempts" / KEY.slug / "1" / "job"]
+
+
+@pytest.mark.parametrize(("cut", "first"), [(40, Status.INCOMPLETE), (None, Status.SOLVED)])
+def test_a_supervisor_picks_up_a_ledger_whose_last_line_a_kill_cut_off(sup, cut, first):
+    sup.append(runs.start_line(KEY, 1, 1_000.0))
+    end = json.dumps(runs.end_line(KEY, 1, 1_000.0, Verdict(Status.SOLVED, "reward 1.0"), None))
+    with (sup.exp / "ledger.jsonl").open("a", encoding="utf-8") as ledger:
+        ledger.write(end[:cut])
+    sup.recover()
+    sup.append(runs.start_line(KEY, 2, 1_000.0))
+    assert [attempt.status for attempt in sup.ledger()[KEY]] == [first, Status.INCOMPLETE]
 
 
 PLAN = {"model": "claude-sonnet-5-5", "arms": {"baseline": {"shellmode": "main", "package": "x.tar"}},
@@ -274,3 +285,23 @@ def test_harbor_skips_grading_after_a_failed_or_timed_out_agent(tmp_path, local_
 def test_harbor_still_grades_after_a_verifier_error(tmp_path, local_tasks):
     job = JobConfig.model_validate(config_for("shellbench", local_tasks("t1", None), tmp_path))
     assert policy_for("RewardFileNotFoundError", job.override_error_policy.get("RewardFileNotFoundError")).should_grade
+
+
+@pytest.mark.parametrize("gone", ["token file", "task dir"])
+def test_a_run_that_cannot_start_halts_the_queue(tmp_path, monkeypatch, local_tasks, gone):
+    keys = [RunKey(f"shellbench:t{i}", "baseline", 1, "claude-sonnet-5-5") for i in (1, 2)]
+    plan = PLAN | {"judge_model": "j", "token_file": (tmp_path / "token").as_posix(),
+                   "runs": [{"key": asdict(k), "source": "shellbench", "name": k.task[11:]} for k in keys]}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    if gone == "token file":
+        (tmp_path / "tasks" / local_tasks("t1", None) / "tests" / "pi_scorer").mkdir(parents=True)
+    local_tasks("t2", None)
+    launched = []
+    monkeypatch.setattr(supervisor.subprocess, "Popen", lambda *args, **kwargs: launched.append(args) or Proc())
+    monkeypatch.setattr(supervisor, "POLL_SEC", 0)
+    monkeypatch.setattr(supervisor, "alive", lambda pid: False)
+    sup = supervisor.Supervisor(tmp_path)
+    assert sup.run() == 0
+    sup.lock.close()
+    assert launched == []
+    assert f"HALTED: cannot start {keys[0].slug}: " in supervisor.status(tmp_path)

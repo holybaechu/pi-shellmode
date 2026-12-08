@@ -54,13 +54,14 @@ const excluded = ["read", "ls", "grep", "find", "edit", "write", "bash", "powers
 	(name): ToolSpec => ({ name, description: `${name} tool`, parameters: { type: "object", properties: {} } }),
 );
 const tools = [probe, upload, ...excluded];
-const NO_GUIDELINES = new Map<string, readonly string[]>();
 /** The command's scope in a session with no namespaces: Pi's excluded tools are left out. */
 const toolScope = splitTools("shellmode", tools, () => undefined, new Map());
 /** The tools of the `tools` group. */
 const toolsOf = (scope: CommandScope): readonly CommandTool[] => scope.groups.find(({ name }) => name === "tools")?.tools ?? [];
 const only = (...scoped: ToolSpec[]): CommandScope => ({ command: "shellmode", groups: [{ name: "tools", tools: scoped }] });
 const noImages: AttachImage = () => "";
+/** A tool that returns nothing, for commands whose call does not matter. */
+const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 
 /** Parses `shellmode tools <argv>`. */
 function parse(argv: string[]): ParsedCommand {
@@ -215,12 +216,12 @@ describe("a required parameter whose schema accepts null", () => {
 	});
 
 	test("shows as optional in --list and --help", async () => {
-		const list = await runCommand(parseCommand(["tools", "--list"], scope), async () => ({ isError: false, result: { content: [] } }), noImages);
+		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
 		assert.equal(
 			list.stdout,
 			"find --title <str> --either <json> [--typed <str>] [--anyOf <str>] [--oneOf <int>] [--flagged <str>] [--choice <json>] [--page <int>]: Find a record.\n",
 		);
-		const help = await runCommand(parseFind(["--help"]), async () => ({ isError: false, result: { content: [] } }), noImages);
+		const help = await runCommand(parseFind(["--help"]), nothing, noImages);
 		assert.deepEqual(help.stdout.match(/^ {2}--\S+ <[^>]+>( \(required\))?/gm), [
 			"  --typed <string>",
 			"  --anyOf <string>",
@@ -263,7 +264,6 @@ describe("a required parameter with a default", () => {
 	});
 
 	test("is optional in --list, and --help shows each default", async () => {
-		const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
 		assert.equal(list.stdout, "find_email --query <str> [--max_results <int>] [--include_spam_trash] [--format <full|minimal>] [--labels <json>] [--page <int>]: Find email.\n");
 		const help = await runCommand(parseFind(["--help"]), nothing, noImages);
@@ -293,7 +293,6 @@ describe("a flag whose schema is one simple type or null", () => {
 	};
 	const scope = only({ name: "zap", description: "Find in Zapier.", parameters: { type: "object", $defs, properties } });
 	const parseZap = (argv: string[]) => parseCommand(["tools", "zap", ...argv], scope);
-	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 
 	test("shows that type in --list and --help, and <json> for objects, arrays and several types", async () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
@@ -347,7 +346,6 @@ describe("a flag whose every alternative pins its value with enum or const", () 
 		mode: { anyOf: [{ type: "string", const: "auto" }, { type: "string" }] },
 	};
 	const scope = only({ name: "ticket", description: "Update a ticket.", parameters: { type: "object", $defs, properties, required: ["status"] } });
-	const nothing: CallTool = async () => ({ isError: false, result: { content: [] } });
 
 	test("shows its choices in --list up to the limit, and all of them in --help, and none when an alternative is open", async () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], scope), nothing, noImages);
@@ -474,7 +472,7 @@ describe("runCommand", () => {
 	});
 
 	test("shellmode tools --list prints each tool's flags and first description line, without excluded tools", async () => {
-		const reply = await run(parse(["--list"]), async () => outcome({ content: [] }));
+		const reply = await run(parse(["--list"]), nothing);
 		assert.equal(
 			reply.stdout,
 			[
@@ -486,12 +484,12 @@ describe("runCommand", () => {
 	});
 
 	test("shellmode --list prints one line per group that has tools", async () => {
-		const reply = await run(parseCommand(["--list"], toolScope), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["--list"], toolScope), nothing);
 		assert.equal(reply.stdout, "tools: 2 tools. shellmode tools --list lists them\n");
 	});
 
 	test("<tool> --help lists flags from the schema", async () => {
-		const reply = await run(parse(["probe", "--help"]), async () => outcome({ content: [] }));
+		const reply = await run(parse(["probe", "--help"]), nothing);
 		assert.match(reply.stdout, /--text <string> \(required\) {2}Some text/);
 		assert.match(reply.stdout, /--count <number>\n/);
 		assert.match(reply.stdout, /--options <object as JSON>/);
@@ -507,22 +505,22 @@ describe("runCommand", () => {
 			required: ["recordId", "direction"],
 		};
 		const lookup: ToolSpec = { name: "lookup", description: "Look a record up.", parameters: { type: "object", properties: { query } } };
-		const reply = await run(parseCommand(["tools", "lookup", "--help"], only(lookup)), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["tools", "lookup", "--help"], only(lookup)), nothing);
 		const { description: _description, ...shape } = query;
 		assert.match(reply.stdout, /\n {2}--query <object as JSON> {2}What to find\n {6}(.*)\n/);
 		assert.deepEqual(JSON.parse(/\n {6}(.*)\n/.exec(reply.stdout)?.[1] ?? ""), shape);
-		const plain = await run(parse(["probe", "--help"]), async () => outcome({ content: [] }));
+		const plain = await run(parse(["probe", "--help"]), nothing);
 		assert.match(plain.stdout, /--options <object as JSON>\n {2}--items/);
 	});
 
 	test("<tool> --help keeps a JSON flag's type when it is a list of types", async () => {
 		const id: ToolSpec = { name: "get", description: "Get a record.", parameters: { type: "object", properties: { id: { type: ["string", "integer"], description: "Its id" } } } };
-		const reply = await run(parseCommand(["tools", "get", "--help"], only(id)), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["tools", "get", "--help"], only(id)), nothing);
 		assert.match(reply.stdout, /\n {2}--id <value as JSON> {2}Its id\n {6}\{"type":\["string","integer"\]\}\n/);
 	});
 
 	test("the usage teaches shellmode <group> <tool>", async () => {
-		const reply = await run(parseCommand(["--help"], toolScope), async () => outcome({ content: [] }));
+		const reply = await run(parseCommand(["--help"], toolScope), nothing);
 		assert.equal(
 			reply.stdout,
 			[
@@ -538,7 +536,7 @@ describe("runCommand", () => {
 
 	test("a flag it does not own, and --, are usage errors", async () => {
 		for (const flag of ["--version", "--", "-x"]) {
-			const reply = await run(parseCommand([flag, "install"], toolScope), async () => outcome({ content: [] }));
+			const reply = await run(parseCommand([flag, "install"], toolScope), nothing);
 			assert.equal(reply.exitCode, 2, flag);
 			assert.match(reply.stderr, new RegExp(`^expected a group name, got ${flag}\nUsage:\n`), flag);
 		}
@@ -547,7 +545,7 @@ describe("runCommand", () => {
 
 describe("describeShell with bash syntax", () => {
 	test("appends the Shellmode section, which lists the tools of the tools group", () => {
-		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"], NO_GUIDELINES);
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"]);
 		assert.match(description, /^Run a command\.\n\nIn this shell, `shellmode` runs Pi tools/);
 		assert.match(description, /\n- `shellmode <group> <tool> --key value`, with the flags each tool lists below\./);
 		assert.match(description, /\nGroups:\n- tools \(2 tools\):\n {2}- probe --text <str> .*: Exercise every flag type\.\n {2}- upload --path <str> --content <str>: Upload a file\.$/);
@@ -555,11 +553,11 @@ describe("describeShell with bash syntax", () => {
 	});
 
 	test("names the command it is given", () => {
-		const description = describeShell(BASH_SYNTAX, "epsilon", "Run a command.", [upload], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		const description = describeShell(BASH_SYNTAX, "myagent", "Run a command.", [upload], ["bash"], [{ name: "ci", count: 2 }]);
 		assert.doesNotMatch(description, /`shellmode\b|\bshellmode </);
 		assert.match(
 			description,
-			/In this shell, `epsilon` runs Pi tools[^]*`epsilon <group> <tool> --key value`[^]*`epsilon <group> --list`[^]*`epsilon <group> <tool> --help`[^]*`epsilon --json <group> <tool> \.\.\.`[^]*`epsilon` works only/,
+			/In this shell, `myagent` runs Pi tools[^]*`myagent <group> <tool> --key value`[^]*`myagent <group> --list`[^]*`myagent <group> <tool> --help`[^]*`myagent --json <group> <tool> \.\.\.`[^]*`myagent` works only/,
 		);
 	});
 
@@ -584,7 +582,7 @@ describe("describeShell with bash syntax", () => {
 				required: ["run_id", "job"],
 			},
 		};
-		const lines = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [log], ["bash"], NO_GUIDELINES).split("\n");
+		const lines = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [log], ["bash"]).split("\n");
 		assert.equal(
 			lines.at(-1),
 			"  - get_log --run_id <int> --job <str> [--offset <int>] [--verbose] [--scale <num>] [--status <success|failure|cancelled>] [--order <str>] [--filter <json>] [--ids <json>] [--either <json>]: Read a job's log.",
@@ -592,26 +590,26 @@ describe("describeShell with bash syntax", () => {
 	});
 
 	test("shows an undeclared tool's guidelines under its line", () => {
-		const guidelines = new Map([["probe", ["Call probe once per file.", "  ", "  Prefer --text over --options.  "]]]);
-		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(toolScope), ["bash"], guidelines);
+		const guidelines = ["Call probe once per file.", "  ", "  Prefer --text over --options.  "];
+		const listed = toolsOf(toolScope).map((tool) => (tool.name === "probe" ? { ...tool, guidelines } : tool));
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", listed, ["bash"]);
 		const listing = description.split("\n").slice(-4);
 		assert.match(listing[0]!, /^ {2}- probe --text <str> .*: Exercise every flag type\.$/);
 		assert.deepEqual(listing.slice(1), ["    - Call probe once per file.", "    - Prefer --text over --options.", "  - upload --path <str> --content <str>: Upload a file."]);
 	});
 
 	test("leaves out the guidelines of declared tools, which the system prompt has", () => {
-		const guidelines = new Map([["probe", ["Call probe once per file."]]]);
-		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [probe, upload], ["bash", "probe"], guidelines);
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [{ ...probe, guidelines: ["Call probe once per file."] }, upload], ["bash", "probe"]);
 		assert.doesNotMatch(description, /^ {4}- /m);
 	});
 
 	test("leaves the description alone when the command has nothing to call", () => {
-		assert.equal(describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(splitTools("shellmode", excluded, () => undefined, new Map())), ["bash"], NO_GUIDELINES), "Run a command.");
+		assert.equal(describeShell(BASH_SYNTAX, "shellmode", "Run a command.", toolsOf(splitTools("shellmode", excluded, () => undefined, new Map())), ["bash"]), "Run a command.");
 	});
 
 	test("gives each namespace's group one line after the tools group, with its count and description", () => {
 		const groups = [{ name: "ci", description: "CI for this repository\nGitHub Actions", count: 5 }, { name: "wiki", count: 1 }];
-		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [upload], ["bash"], NO_GUIDELINES, groups);
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [upload], ["bash"], groups);
 		assert.match(description, /\n- `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`\./);
 		assert.deepEqual(description.split("\n").slice(-5), [
 			"Groups:",
@@ -623,7 +621,7 @@ describe("describeShell with bash syntax", () => {
 	});
 
 	test("teaches the same grammar when only namespaces have tools", () => {
-		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [], ["bash"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		const description = describeShell(BASH_SYNTAX, "shellmode", "Run a command.", [], ["bash"], [{ name: "ci", count: 2 }]);
 		assert.equal(
 			description,
 			[
@@ -796,7 +794,7 @@ describe("rewriteServersSection", () => {
 				"- mcp__git: Git history",
 			].join("\n"),
 		);
-		assert.match(rewriteServersSection(section, "epsilon", nameOf), /^MCP servers whose tools are not declared to you\. Each server below is a group of the `epsilon` shell command: `epsilon <server> --list`/);
+		assert.match(rewriteServersSection(section, "myagent", nameOf), /^MCP servers whose tools are not declared to you\. Each server below is a group of the `myagent` shell command: `myagent <server> --list`/);
 	});
 
 	test("finds the servers past the section's limit with shellmode --list", () => {
@@ -831,7 +829,7 @@ describe("rewriteServersSection", () => {
 
 describe("describeShell with PowerShell syntax", () => {
 	test("writes the section in PowerShell's words, with no bash syntax", () => {
-		const description = describeShell(PWSH_SYNTAX, "shellmode", "Run a command.", [upload], ["powershell"], NO_GUIDELINES, [{ name: "ci", count: 2 }]);
+		const description = describeShell(PWSH_SYNTAX, "shellmode", "Run a command.", [upload], ["powershell"], [{ name: "ci", count: 2 }]);
 		assert.match(description, /tool calls mix with pipelines, loops, and other commands\.\n/);
 		assert.match(description, /\n- Errors go to stderr with a nonzero exit code\. `shellmode` works only while this powershell call runs\.\n/);
 		assert.match(description, /^Groups:\n- tools \(1 tool\):$/m);
@@ -839,7 +837,7 @@ describe("describeShell with PowerShell syntax", () => {
 	});
 
 	test("names the parallel form of the PowerShell that runs", () => {
-		const parallel = (syntax: ShellSyntax) => /^- Run independent calls in parallel with (.*)\.$/m.exec(describeShell(syntax, "shellmode", "", [upload], [], NO_GUIDELINES))?.[1];
+		const parallel = (syntax: ShellSyntax) => /^- Run independent calls in parallel with (.*)\.$/m.exec(describeShell(syntax, "shellmode", "", [upload], []))?.[1];
 		assert.equal(parallel(PWSH_SYNTAX), "`ForEach-Object -Parallel`");
 		assert.equal(
 			parallel(WINDOWS_POWERSHELL_SYNTAX),

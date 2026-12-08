@@ -157,7 +157,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const names = loadout.declared.map((tool) => tool.name);
 					const callable = shellmodeTools(loadout.callable);
 					const registered = loadout.registered.map(({ name }) => ({ namespace: loadout.getNamespace(name) }));
-					const scope = splitTools(command, loadout.callable, (name) => loadout.getNamespace(name)?.name, nameGroups(registered));
+					const scope = splitTools(command, loadout.callable, (name) => loadout.getNamespace(name)?.name, nameGroups(registered), (name) => loadout.getPromptGuidelines(name));
 					// `tools` lists its tools, and a namespace's tools get one line together, so a large MCP server stays short.
 					const own = scope.groups.find(({ namespace }) => namespace === undefined)?.tools ?? [];
 					const namespaced = scope.groups.filter(({ namespace }) => namespace !== undefined);
@@ -171,12 +171,11 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						(name) => hides(name) && (assigned.has(name) || (replaced && REPLACED.has(name)) || (loadout.getExposure(name) === "direct" && !reached.has(name))),
 					);
 					const declared = names.filter((name) => !hidden.includes(name));
-					const guidelines = new Map(own.map(({ name }) => [name, loadout.getPromptGuidelines(name)]));
 					const groups = namespaced.flatMap(({ name, tools }): ToolGroup[] =>
 						tools[0] ? [{ name, description: loadout.getNamespace(tools[0].piName ?? tools[0].name)?.description, count: tools.length }] : [],
 					);
 					return {
-						descriptions: { [shell]: describeShell(syntaxOf(shell), command, base.description, own, declared, guidelines, groups) },
+						descriptions: { [shell]: describeShell(syntaxOf(shell), command, base.description, own, declared, groups) },
 						hiddenDeclarations: hidden,
 					};
 				},

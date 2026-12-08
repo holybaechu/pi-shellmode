@@ -1,12 +1,20 @@
-from report import freeze, report_md
-from suite import Selection
+import os
+import tempfile
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+
+from report import freeze, record, report_md
+from runs import Attempt, RunKey, Status
+from suite import BENCH, Selection
 
 SELECTIONS = {"a": Selection({"heldout": 3, "dev": 2}, max_agent_sec=600),
               "b": Selection({"long": 2}, max_cost_usd=3.0)}
 
 
-def rec(source, task, status="solved", agent_sec=300, cost_usd=1.0, **extra):
-    return {"source": source, "task": task, "status": status, "agent_sec": agent_sec, "cost_usd": cost_usd, **extra}
+def rec(source, task, status="solved", agent_sec=300, cost_usd=1.0):
+    return {"source": source, "task": task, "status": status, "agent_sec": agent_sec, "cost_usd": cost_usd}
 
 
 def calibration(n=8):
@@ -165,3 +173,28 @@ def test_ab_report_states_the_primary_statistic_and_the_gate():
     assert "p = 0.7500 (exact)" in text
     assert gate_line(3, 3, 3, "1.0000", "PASS") in text
     assert "t4 candidate rep 1: errored, boom" in text
+
+
+def error_of(reason: str) -> str:
+    key = RunKey("shellbench:t1", "candidate", 1, "m")
+    return record({"key": asdict(key), "name": "t1", "source": "shellbench"},
+                  Attempt(key, 1, Status.ERRORED, reason), 1)["error"]
+
+
+def test_a_run_error_names_no_host_path():
+    home, repo = Path.home(), str(BENCH.parent)
+    reason = (f"FileNotFoundError: [Errno 2] No such file or directory: {os.path.join(repo, 'bench', 'runs')!r}; "
+              f"{home.as_posix()}/.pi/token, {repo[0].swapcase()}{repo[1:]}\\bench")
+    assert error_of(reason) == (f"FileNotFoundError: [Errno 2] No such file or directory: "
+                                f"{os.path.join('.', 'bench', 'runs')!r}; ~/.pi/token, .\\bench")
+    assert error_of(f"cwd is {home}.") == "cwd is ~."
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows may spell the temp dir in 8.3 form, which home misses")
+def test_a_run_error_names_no_temp_dir_however_windows_spells_it():
+    reason = f"OSError: cannot open {os.path.join(tempfile.gettempdir(), 'harbor', 'job.log')}"
+    assert error_of(reason) == f"OSError: cannot open {os.path.join('<tmp>', 'harbor', 'job.log')}"
+
+
+def test_a_temp_path_inside_a_task_container_stays_as_it_is():
+    assert error_of("tar: /tmp/3f2a9c.tar: Cannot open") == "tar: /tmp/3f2a9c.tar: Cannot open"

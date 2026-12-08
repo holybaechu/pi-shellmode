@@ -28,6 +28,7 @@ WORKTREE = "worktree"
 class Package:
     ref: str
     commit: str
+    tree: str  # what the package holds: the commit's tree, or the worktree's as a commit would hold it
     path: Path
     sha256: str
 
@@ -52,14 +53,15 @@ def _worktree_tree() -> str:
     """The tree a commit of the package's files would hold now, untracked files included.
 
     `git add -A` into a copy of the index applies clean filters and line endings as a commit does, and
-    keeps the modes the index records. The real index is never touched.
+    keeps the modes the index records. The real index is never touched. The copy keeps its mtime, so git still
+    rehashes a file edited in the second the index was written, rather than trust its unchanged size.
     """
     files = ["package.json", *json.loads((REPO / "package.json").read_text(encoding="utf-8"))["files"]]
     index = Path(git("rev-parse", "--path-format=absolute", "--git-path", "index").decode().strip())
     with tempfile.TemporaryDirectory() as scratch:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
         if index.is_file():
-            shutil.copyfile(index, env["GIT_INDEX_FILE"])
+            shutil.copy2(index, env["GIT_INDEX_FILE"])
         present = [path for path in files if (REPO / path).exists() or git("ls-files", "--", path, env=env)]
         git("add", "-A", "--", *present, env=env)
         return git("write-tree", env=env).decode().strip()
@@ -83,13 +85,14 @@ def _tar(entries: list[tuple[str, int, bytes]]) -> bytes:
 def pack(ref: str, out_dir: Path) -> Package:
     if ref == WORKTREE:
         commit = git("rev-parse", "HEAD").decode().strip()
-        data = _tar(_entries_at(_worktree_tree()))
+        tree = _worktree_tree()
     else:
         commit = git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
-        data = _tar(_entries_at(commit))
+        tree = git("rev-parse", f"{commit}^{{tree}}").decode().strip()
+    data = _tar(_entries_at(tree))
     digest = hashlib.sha256(data).hexdigest()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"pi-shellmode-{digest[:16]}.tar"
     if not path.exists():
         path.write_bytes(data)
-    return Package(ref=ref, commit=commit, path=path, sha256=digest)
+    return Package(ref=ref, commit=commit, tree=tree, path=path, sha256=digest)

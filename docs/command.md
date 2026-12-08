@@ -18,7 +18,7 @@ The tools of no namespace, such as your extensions' tools, are in the group `too
 shellmode tools get_issue --number 42
 ```
 
-`shellmode <group> --list` prints one line per tool, as the shell's description does, so `shellmode tools --list | grep issue` shows the issue tools and their flags. For a flag that takes JSON, `shellmode <group> <tool> --help` also shows its schema. A tool's name without its group is a usage error, as is a group that does not exist.
+`shellmode <group> --list` prints each tool's line, as the shell's description does, so `shellmode tools --list | grep issue` shows the issue tools and their flags. For a flag that takes JSON, `shellmode <group> <tool> --help` also shows its schema. A tool's name without its group is a usage error, as is a group that does not exist.
 
 ## Servers
 
@@ -33,7 +33,7 @@ shellmode zapier --list
 
 ## Flags
 
-A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. A flag whose schema is one of these types or null, such as `{"anyOf": [{"type": "string"}, {"type": "null"}]}`, takes that type, so `--title cash` needs no JSON quotes. Objects, arrays and unions of several types take JSON.
+A flag's value follows it, as in `--key value` or `--key=value`. A string flag takes the raw value and a number flag a number. A boolean flag is bare, or `true` or `false`. A flag whose schema is one of these types or null, such as `{"anyOf": [{"type": "string"}, {"type": "null"}]}`, takes that type, so `--title cash` needs no JSON quotes. Objects, arrays and unions of several types take JSON.
 
 Where a flag's schema accepts null, the value `null` sends null, so such a string flag cannot take the string `null`. A required flag can be left out when its schema declares a `default`, and the tool gets a copy of it, or else when its schema accepts null, and the tool gets null. `--help` shows each flag's default.
 

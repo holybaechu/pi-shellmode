@@ -1,4 +1,18 @@
+import json
+import os
+import subprocess
+
+import pytest
+
+import cli
+import pack
+import suite
 from cli import pick, prompt_size_line
+from suite import Task
+
+MODEL = ["--model", "claude-sonnet-5-5"]
+UNFETCHED = {"source": "shellbench", "task": "no-such-task", "split": "heldout", "task_digest": "sha256:0",
+             "image": None, "image_digest": None}
 
 
 def test_the_prompt_size_line_shows_both_arms_and_the_signed_difference():
@@ -19,3 +33,94 @@ def test_ab_picks_one_split_and_only_the_named_sources():
              {"task": "c", "split": "dev", "source": "automationbench"}]
     assert [t["task"] for t in pick(tasks, "heldout", ["automationbench"])] == ["a"]
     assert [t["task"] for t in pick(tasks, "heldout", None)] == ["a", "b"]
+
+
+def ab_argv(tmp_path, monkeypatch, tasks):
+    monkeypatch.setattr(cli, "FROZEN", tmp_path / "frozen.json")
+    (tmp_path / "frozen.json").write_text(json.dumps({"tasks": tasks}), encoding="utf-8")
+    (tmp_path / "prereg.md").write_text("", encoding="utf-8")
+    return ["ab", "--baseline", "main", "--split", "heldout", "--prereg", str(tmp_path / "prereg.md"), *MODEL]
+
+
+def test_ab_refuses_a_pick_with_no_frozen_tasks(tmp_path, monkeypatch, capsys):
+    argv = ab_argv(tmp_path, monkeypatch, [UNFETCHED])
+    assert cli.main([*argv, "--sources", "automationbench"]) == 1
+    assert capsys.readouterr().out == "no heldout tasks from automationbench in bench/frozen.json\n"
+
+
+def test_ab_refuses_frozen_tasks_that_are_not_fetched(tmp_path, monkeypatch, capsys):
+    assert cli.main(ab_argv(tmp_path, monkeypatch, [UNFETCHED])) == 1
+    assert capsys.readouterr().out == "not fetched: no-such-task. Run `fetch` first.\n"
+
+
+def test_calibrate_plans_a_task_or_source_named_twice_once(capsys):
+    swe = suite.candidates("swe-rebench")
+    assert cli.main(["calibrate", *MODEL, "--tasks", swe[0].key, swe[0].key]) == 0
+    assert capsys.readouterr().out.startswith("1 runs: 1 swe-rebench\n")
+    assert cli.main(["calibrate", *MODEL, "--sources", "swe-rebench", "swe-rebench"]) == 0
+    assert capsys.readouterr().out.startswith(f"swe-rebench: {len(swe)} candidates\n{len(swe)} runs: ")
+
+
+def test_a_missing_token_file_ends_the_launch_with_a_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "RUNS", tmp_path / "runs")
+    key = suite.candidates("swe-rebench")[0].key
+    with pytest.raises(SystemExit, match="cannot read the token file"):
+        cli.main(["calibrate", *MODEL, "--tasks", key, "--yes", "--token-file", str(tmp_path / "missing")])
+    assert not (tmp_path / "runs").exists()
+
+
+def test_oracle_names_only_names_that_match_no_candidate(capsys):
+    assert cli.main(["oracle", "shellbench", "--only", "no-such-task"]) == 1
+    assert capsys.readouterr().out == "not shellbench candidates: no-such-task\n"
+
+
+def test_oracle_prints_a_dash_for_a_missing_result_and_an_unknown_image(tmp_path, capsys):
+    assert cli.print_oracle(tmp_path, [Task("swe-rebench", "no-such-task")], verified=True) == 1
+    assert capsys.readouterr().out == f"  {'no-such-task':45} {'MISSING':24} wall -  image - MB compressed  -\n"
+
+
+def test_a_named_experiment_that_does_not_exist_exits_with_a_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "RUNS", tmp_path)
+    (tmp_path / "night").mkdir()
+    for name in ("night", "nope"):
+        with pytest.raises(SystemExit, match=f"^{name}: no such experiment under bench/runs$"):
+            cli.main(["stop", name])
+    assert list(tmp_path.rglob("*")) == [tmp_path / "night"]
+
+
+def test_the_default_experiment_is_the_newest_launched_not_the_last_touched(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "RUNS", tmp_path)
+    for name, launched in (("c1", 1000), ("c2", 2000)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "plan.json").write_text("{}", encoding="utf-8")
+        os.utime(tmp_path / name / "plan.json", (launched, launched))
+        os.utime(tmp_path / name, (launched, launched))
+    os.utime(tmp_path / "c1", (3000, 3000))  # a first report written in c1
+    assert cli.main(["stop"]) == 0
+    assert capsys.readouterr().out.startswith("c2: asked the supervisor to stop")
+
+
+def test_the_worktree_diff_stat_covers_every_shipped_file_untracked_ones_too(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "docs").mkdir()
+    (tmp_path / "gitconfig").write_text("")
+    isolated = {**os.environ, "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=isolated)
+
+    git("init", "-q")
+    files = {"package.json": json.dumps({"name": "pi-shellmode", "files": ["src", "README.md"]}) + "\n",
+             "src/index.ts": "export {};\n", "README.md": "# a\n", "docs/notes.md": "a\n"}
+    for path, text in files.items():
+        (repo / path).write_bytes(text.encode())
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    (repo / "README.md").write_bytes(b"# readme changed\n")
+    (repo / "docs" / "notes.md").write_bytes(b"notes changed\n")
+    (repo / "src" / "new.ts").write_bytes(b"export {};\n")
+
+    monkeypatch.setattr(pack, "REPO", repo)
+    stat = cli.package_arms(tmp_path / "exp", {"candidate": pack.WORKTREE})["candidate"]["diff_stat"]
+    assert "README.md" in stat and "src/new.ts" in stat and "docs" not in stat
