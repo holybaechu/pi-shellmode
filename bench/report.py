@@ -12,6 +12,7 @@ from pathlib import Path
 import harbor_io
 import runs
 import stats
+from arms import BASELINE, CANDIDATE, describe
 from runs import RunKey, Status
 from suite import BENCH, Selection
 
@@ -85,39 +86,50 @@ def money(value: float | None) -> str:
     return "-" if value is None else f"${value:.4f}"
 
 
+def versus(graded: list[dict], baseline: str) -> list[str]:
+    """The Primary statistic and the Gate of the candidate against one baseline arm."""
+    graded = [r for r in graded if r["arm"] in (CANDIDATE, baseline)]
+    costs: dict[str, stats.ArmCosts] = defaultdict(lambda: stats.ArmCosts([], []))
+    for r in graded:
+        if r.get("cost_usd"):
+            arms = costs[r["task"]]
+            (arms.candidate if r["arm"] == CANDIDATE else arms.baseline).append(r["cost_usd"])
+    paired = {task: arms for task, arms in costs.items() if arms.candidate and arms.baseline}
+    unpaired = sorted({r["task"] for r in graded} - set(paired))
+    solved_by = {(r["task"], r["rep"], r["arm"]): r["status"] == "solved" for r in graded}
+    gate = stats.gate(stats.ArmSolved(solved, solved_by[(task, rep, baseline)])
+                      for (task, rep, arm), solved in solved_by.items()
+                      if arm == CANDIDATE and (task, rep, baseline) in solved_by)
+    lines = []
+    if paired:
+        result = stats.primary(paired)
+        lines += [f"**Primary.** R = {result.r:.3f} over {len(paired)} tasks "
+                  f"(geomean of median candidate / median {baseline} cost), two-sided sign-flip p = {result.p:.4f}"
+                  f"{' (exact)' if result.exact else ''}.", ""]
+        lines += ["| task | ratio |", "|---|---|"] + [f"| {t} | {v:.3f} |" for t, v in sorted(result.ratios.items())]
+    else:
+        lines.append("**Primary.** No task has graded runs in both arms.")
+    lines += ["", f"**Gate.** Candidate solved {gate.candidate_solved}, {baseline} {gate.baseline_solved} "
+                  f"over {gate.pairs} (task, rep) pairs graded in both arms; "
+                  f"one-sided exact sign test p = {gate.p:.4f} that the candidate solves fewer: "
+                  f"{'PASS' if gate.passed else 'FAIL'}."]
+    if unpaired:
+        lines += ["", "Tasks left out of R for lack of a graded run with a cost in both arms: " + ", ".join(unpaired)]
+    return lines
+
+
 def report_md(plan: dict, recs: list[dict]) -> str:
     graded = [r for r in recs if r["status"] in GRADED]
     excluded = [r for r in recs if r["status"] not in GRADED]
     lines = [f"# {plan['name']}", "",
              f"{plan['kind']} on {plan['model']}; judge {plan.get('judge_model')}; "
-             "arms: " + ", ".join(f"{arm} = {info['shellmode']} ({info['commit'][:12]})"
-                                     for arm, info in plan["arms"].items()), ""]
+             "arms: " + ", ".join(f"{arm} = {describe(info)}" for arm, info in plan["arms"].items()), ""]
     if plan["kind"] == "ab":
-        costs: dict[str, stats.ArmCosts] = defaultdict(lambda: stats.ArmCosts([], []))
-        for r in graded:
-            if r.get("cost_usd"):
-                arms = costs[r["task"]]
-                (arms.candidate if r["arm"] == "candidate" else arms.baseline).append(r["cost_usd"])
-        paired = {task: arms for task, arms in costs.items() if arms.candidate and arms.baseline}
-        unpaired = sorted({r["task"] for r in graded} - set(paired))
-        solved_by = {(r["task"], r["rep"], r["arm"]): r["status"] == "solved" for r in graded}
-        gate = stats.gate(stats.ArmSolved(solved, solved_by[(task, rep, "baseline")])
-                          for (task, rep, arm), solved in solved_by.items()
-                          if arm == "candidate" and (task, rep, "baseline") in solved_by)
-        if paired:
-            result = stats.primary(paired)
-            lines += [f"**Primary.** R = {result.r:.3f} over {len(paired)} tasks "
-                      f"(geomean of median candidate / median baseline cost), two-sided sign-flip p = {result.p:.4f}"
-                      f"{' (exact)' if result.exact else ''}.", ""]
-            lines += ["| task | ratio |", "|---|---|"] + [f"| {t} | {v:.3f} |" for t, v in sorted(result.ratios.items())]
-        else:
-            lines.append("**Primary.** No task has graded runs in both arms.")
-        lines += ["", f"**Gate.** Candidate solved {gate.candidate_solved}, baseline {gate.baseline_solved} "
-                      f"over {gate.pairs} (task, rep) pairs graded in both arms; "
-                      f"one-sided exact sign test p = {gate.p:.4f} that the candidate solves fewer: "
-                      f"{'PASS' if gate.passed else 'FAIL'}."]
-        if unpaired:
-            lines += ["", "Tasks left out of R for lack of a graded run with a cost in both arms: " + ", ".join(unpaired)]
+        baselines = [arm for arm in plan["arms"] if arm != CANDIDATE]
+        for index, baseline in enumerate(baselines):
+            if baselines != [BASELINE]:
+                lines += ([""] if index else []) + [f"## Candidate against {baseline}", ""]
+            lines += versus(graded, baseline)
     else:
         lines += ["| task | source | solved | agent min | agent cost | judge cost |", "|---|---|---|---|---|---|"]
         for r in recs:

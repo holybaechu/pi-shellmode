@@ -1,12 +1,16 @@
 import asyncio
 import json
 import shutil
+from pathlib import Path
 
 import pytest
+from harbor.agents.installed.base import NonZeroAgentExitCodeError
 from harbor.agents.installed.pi import Pi
 from harbor.models.agent.context import AgentContext
 
-from shellmode_agent import PiRunError, ShellmodePi
+import cli
+from arms import agent_kwargs
+from shellmode_agent import TOKEN_FILE_ENV, PiRunError, ShellmodePi
 
 RATE_LIMITED = '429 {"type":"error","error":{"type":"rate_limit_error","message":"rate limited"}}'
 
@@ -67,3 +71,99 @@ def test_nvm_installs_under_home_even_when_the_image_sets_xdg_config_home(tmp_pa
     assert nvm == [{"XDG_CONFIG_HOME": ""}]
     asyncio.run(agent.exec_as_agent(shell, "pi -p hi"))
     assert shell.calls[-1][1] == {}
+
+
+class BareImage(Shell):
+    """An image with only its package manager: a `command -v` check passes only for what its manager installed."""
+
+    def __init__(self, manager):
+        super().__init__()
+        self.manager = manager
+        self.installed = set()
+
+    async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+        await super().exec(command, user, env)
+        found = self.manager if "for manager in" in command else ""
+        if " install -y " in command or " add --no-cache " in command:
+            self.installed.update(command.split())
+        missing = command.startswith("command -v") and command.split()[2] not in self.installed
+        return type("Result", (), {"return_code": 1 if missing else 0, "stdout": found, "stderr": ""})()
+
+
+@pytest.mark.parametrize("manager, install", [("apt-get", "apt-get install -y"), ("apk", "apk add --no-cache")])
+@pytest.mark.parametrize("arm", [{"shellmode": "main", "package": "x.tar"}, {"pi": "default"}])
+def test_every_arm_installs_python3_and_jq_when_the_image_lacks_them(tmp_path, manager, install, arm):
+    shell = BareImage(manager)
+    agent = ShellmodePi(logs_dir=tmp_path, model_name="anthropic/claude-sonnet-5-5", **arm)
+    asyncio.run(agent.install(shell))
+    installs = [command.split(install)[1].split() for command, _ in shell.calls if install in command]
+    assert any({"python3", "jq"} <= set(packages) for packages in installs)
+    # One index update, not a second one for Pi's curl.
+    assert sum("update" in command for command, _ in shell.calls if manager in command) <= 1
+
+
+class UnknownManagerImage(BareImage):
+    """No package manager Harbor knows, so nothing installs, and the tools do not run."""
+
+    def __init__(self):
+        super().__init__("")
+        self.checked_as = []
+
+    async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+        result = await super().exec(command, user, env, cwd, timeout_sec)
+        if "python3 --version" in command:
+            self.checked_as.append(user)
+            result.return_code, result.stderr = 127, "python3: command not found"
+        return result
+
+
+def test_install_fails_when_the_agent_cannot_run_python3_and_jq(tmp_path):
+    # Harbor only warns when it finds no package manager, and checks as root; the trial must not run without the tools.
+    shell = UnknownManagerImage()
+    agent = ShellmodePi(logs_dir=tmp_path, model_name="anthropic/claude-sonnet-5-5", pi="default")
+    with pytest.raises(NonZeroAgentExitCodeError):
+        asyncio.run(agent.install(shell))
+    assert shell.checked_as == [None]  # The agent's own user, not root.
+    assert not any("nvm-sh/nvm" in command for command, _ in shell.calls)
+    assert agent._install_env == {}
+
+
+class ContainerShell(Shell):
+    """Keeps each uploaded file's bytes by its path in the container."""
+
+    default_user = None
+
+    def __init__(self):
+        super().__init__()
+        self.files = {}
+
+    async def upload_file(self, source_path, target_path) -> None:
+        self.files[str(target_path)] = Path(source_path).read_bytes()
+
+
+CODEMODE = {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}
+
+
+@pytest.mark.parametrize("spec, settings, name", [("pi:default", None, "pi-default"),
+                                                  ("pi:codemode", CODEMODE, "pi-codemode"),
+                                                  ("main", None, "pi-shellmode-main")])
+def test_an_arm_gets_its_presets_settings_and_only_a_shellmode_arm_gets_the_extension(tmp_path, monkeypatch, spec,
+                                                                                    settings, name):
+    (tmp_path / "token").write_text("sk-ant-oat01-test")
+    monkeypatch.setenv(TOKEN_FILE_ENV, str(tmp_path / "token"))
+    if spec.startswith("pi:"):
+        arm = cli.plan_arms(tmp_path, {"arm": spec})["arm"]
+    else:
+        (tmp_path / "pi-shellmode.tar").write_bytes(b"tar")
+        arm = {"shellmode": spec, "commit": "0" * 40, "package": str(tmp_path / "pi-shellmode.tar"), "sha256": "0"}
+    agent = ShellmodePi(logs_dir=tmp_path / "logs", model_name="anthropic/claude-sonnet-5-5", **agent_kwargs(arm))
+    container = ContainerShell()
+    asyncio.run(agent.configure(container))
+
+    written = container.files.get("/root/.pi/agent/settings.json")
+    assert (json.loads(written) if written else None) == settings
+    if settings:
+        assert any(command.endswith("chmod 600 /root/.pi/agent/settings.json") for command, _ in container.calls)
+    extension = [path for path, data in container.files.items() if data == b"tar"]
+    assert bool(extension) == (name == "pi-shellmode-main")
+    assert agent.to_agent_info().name == name

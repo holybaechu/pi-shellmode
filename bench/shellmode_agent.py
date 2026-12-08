@@ -1,12 +1,14 @@
-"""Harbor's Pi agent with Shellmode installed the way a user installs it.
+"""Harbor's Pi agent, set up the way a user sets it up: with Shellmode installed, or stock with a settings preset.
 
-Harbor imports this as `shellmode_agent:ShellmodePi`. Kwargs:
+Harbor imports this as `shellmode_agent:ShellmodePi`. Kwargs, a Shellmode arm's or a stock arm's:
 - shellmode: the git ref the arm was packed from, or "worktree"
 - package: host path of the tar `pack.py` built for that arm
+- pi: a stock arm's preset name (`arms.PRESETS`)
+- settings: that preset's settings.json; empty writes none
 - endpoint: dry runs only, the base URL that replaces Anthropic's
 
-Everything goes under ~/.pi/agent, where a user's Pi reads it: the extension in extensions/,
-the token in auth.json, task MCP servers in mcp.json. Nothing goes in the run's env or argv.
+Everything goes under ~/.pi/agent, where a user's Pi reads it: the extension in extensions/, the preset in
+settings.json, the token in auth.json, task MCP servers in mcp.json. Nothing goes in the run's env or argv.
 """
 
 from __future__ import annotations
@@ -17,10 +19,11 @@ import shlex
 import tempfile
 import uuid
 from pathlib import Path
-from typing import override
+from typing import Self, override
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from harbor.agents.installed.base import PackageSpec
 from harbor.agents.installed.pi import Pi, PiOptions
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
@@ -63,14 +66,23 @@ def read_token(path: Path | None = None) -> str:
 
 
 class ShellmodeOptions(PiOptions):
-    shellmode: str = Field(description="Git ref the arm was packed from, or 'worktree'.")
-    package: str = Field(description="Host path of the extension tar built by pack.py.")
+    shellmode: str | None = Field(default=None, description="Git ref the arm was packed from, or 'worktree'.")
+    package: str | None = Field(default=None, description="Host path of the extension tar built by pack.py.")
+    pi: str | None = Field(default=None, description="Stock arms: the settings preset's name.")
+    settings: dict | None = Field(default=None, description="Stock arms: the preset's settings.json.")
     endpoint: str | None = Field(default=None, description="Dry runs: base URL replacing Anthropic's.")
+
+    @model_validator(mode="after")
+    def one_arm(self) -> Self:
+        if (self.package is None) == (self.pi is None):
+            raise ValueError("give shellmode and package for a Shellmode arm, or pi and settings for a stock arm")
+        return self
 
 
 class ShellmodePi(Pi):
     options_model = ShellmodeOptions
     options: ShellmodeOptions
+    SYSTEM_PACKAGES = {**Pi.SYSTEM_PACKAGES, "jq": PackageSpec.standard("jq")}
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("version", PI_VERSION)
@@ -87,6 +99,11 @@ class ShellmodePi(Pi):
         # but Harbor's Pi loads ~/.nvm/nvm.sh. Blanked for the install alone; Pi's run keeps the task's value.
         self._install_env = {"XDG_CONFIG_HOME": ""}
         try:
+            # A user's machine has python3 and jq; some task images lack them, and agents lost turns rewriting scripts.
+            # curl is Pi's own, asked for here too so the package index updates once.
+            await self.ensure_system_dependencies(environment, ("curl", "python3", "jq"))
+            # Harbor skips an image whose package manager it does not know, and checks as root. Fail the trial instead.
+            await self.exec_as_agent(environment, command="python3 --version && jq --version")
             await super().install(environment)
         finally:
             self._install_env = {}
@@ -106,7 +123,8 @@ class ShellmodePi(Pi):
     def to_agent_info(self):
         # One name per arm, so Harbor never merges the arms' stats.
         info = super().to_agent_info()
-        return info.model_copy(update={"name": f"pi-shellmode-{self.options.shellmode}"})
+        name = f"pi-{self.options.pi}" if self.options.pi else f"pi-shellmode-{self.options.shellmode}"
+        return info.model_copy(update={"name": name})
 
     async def _home(self, environment: BaseEnvironment) -> str:
         return (await self.exec_as_agent(environment, command='printf "%s" "$HOME"')).stdout.strip()
@@ -123,19 +141,20 @@ class ShellmodePi(Pi):
         token = read_token()
         agent_dir = f"{await self._home(environment)}/.pi/agent"
         await self.exec_as_agent(
-            environment, command=f"mkdir -p {shlex.quote(agent_dir)}/extensions && chmod 700 {shlex.quote(agent_dir)}"
+            environment, command=f"mkdir -p {shlex.quote(agent_dir)} && chmod 700 {shlex.quote(agent_dir)}"
         )
 
-        # The extension, unpacked where Pi auto-discovers it (a directory whose package.json names it).
-        package = Path(self.options.package)
-        staged = f"/tmp/{uuid.uuid4().hex}.tar"
-        await environment.upload_file(package, staged)  # upload_dir would rewrite line endings on Windows
-        await self.exec_as_root(environment, command=f"chmod 644 {staged}")
-        await self.exec_as_agent(
-            environment,
-            command=f"tar -xf {staged} -C {shlex.quote(agent_dir)}/extensions",
-        )
-        await self.exec_as_root(environment, command=f"rm -f {staged}")
+        if self.options.package:
+            # The extension, unpacked where Pi auto-discovers it (a directory whose package.json names it).
+            staged = f"/tmp/{uuid.uuid4().hex}.tar"
+            # upload_dir would rewrite line endings on Windows
+            await environment.upload_file(Path(self.options.package), staged)
+            await self.exec_as_root(environment, command=f"chmod 644 {staged}")
+            extensions = f"{shlex.quote(agent_dir)}/extensions"
+            await self.exec_as_agent(environment, command=f"mkdir -p {extensions} && tar -xf {staged} -C {extensions}")
+            await self.exec_as_root(environment, command=f"rm -f {staged}")
+        if self.options.settings:
+            await self._upload_private(environment, f"{agent_dir}/settings.json", self.options.settings)
 
         await self._upload_private(environment, f"{agent_dir}/auth.json",
                                    {"anthropic": {"type": "api_key", "key": token}})
@@ -179,8 +198,8 @@ class ShellmodePi(Pi):
             "cache_write_tokens": cache_write,
             "settings": {
                 "pi": self._version,
-                "shellmode": self.options.shellmode,
-                "package": Path(self.options.package).name,
+                **({"preset": self.options.pi, "settings.json": self.options.settings or None} if self.options.pi
+                   else {"shellmode": self.options.shellmode, "package": Path(self.options.package).name}),
                 # Unset means Pi's default, which a user gets: defaultThinkingLevel "medium" in Pi 1.7.
                 "thinking": self.options.reasoning_effort or "pi default (medium)",
                 "mcp_servers": [server.name for server in self._task_mcp_servers],

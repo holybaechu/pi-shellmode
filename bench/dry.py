@@ -10,7 +10,7 @@ from pathlib import Path
 
 import harbor_io
 import suite
-from pack import Package
+from arms import agent_kwargs
 from runs import MAX_CONCURRENT
 from shellmode_agent import AGENT_IMPORT, TOKEN_FILE_ENV
 from stub import USAGE, Stub, fingerprint
@@ -42,7 +42,7 @@ class Outcome:
     failures: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     task: Task | None = None
-    package: Package | None = None
+    arm: str | None = None
     prompt_chars: int | None = None
 
 
@@ -84,7 +84,26 @@ def check_auth(records: list[dict], token: str, failures: list[str]) -> None:
             failures.append(f"{record['path']}: sends x-api-key")
 
 
-def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]) -> None:
+def declared_tools(arm: dict, mcp_servers: list[str]) -> list[str]:
+    """The tools an arm's requests declare, lowercased, besides Pi's placeholder."""
+    if "pi" not in arm:
+        return ["bash"]
+    if arm["pi"] == "codemode":
+        return ["codemode"]
+    # Pi 1.7 turns codemode on from mcp.json, before the servers connect, so its scripts can call their tools.
+    return ["read", "bash", "edit", "write", *(["codemode"] if mcp_servers else [])]
+
+
+# The tools every arm's container gets, with the first line each prints for --version.
+TOOL_VERSIONS = (("python3", r"^Python 3\.\d+\.\d+\S*\r?$"), ("jq", r"^jq-\d+\.\d+\S*\r?$"))
+
+
+def missing_tools(probe: str) -> list[str]:
+    """The tools of TOOL_VERSIONS whose --version line the probe output lacks."""
+    return [tool for tool, version in TOOL_VERSIONS if not re.search(version, probe, re.MULTILINE)]
+
+
+def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str], arm: dict) -> None:
     failures, records = outcome.failures, requests(outcome.capture)
     if [record["reply"] for record in records] != ["tool_use", "text"]:
         failures.append(f"expected a tool call then an answer, got {[r['reply'] for r in records]}")
@@ -94,17 +113,24 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
         if body.get("model") != model:
             failures.append(f"model {body.get('model')!r}, expected {model!r}")
         names = [tool.get("name") for tool in body.get("tools") or []]
-        if [name.lower() for name in names if name != PI_PLACEHOLDER] != ["bash"]:
-            failures.append(f"declares tools {names}, expected bash alone")
+        if [name.lower() for name in names if name != PI_PLACEHOLDER] != (expected := declared_tools(arm, mcp_servers)):
+            failures.append(f"declares tools {names}, expected {expected}")
         for label, text in (("system prompt", system_text(body)), ("tools", json.dumps(body.get("tools")))):
             failures += [f"telltale in {label}: ...{hit}..." for hit in hits(text)]
     probe = tool_results(records[-1]["body"]) if records else ""
     if not probe:
         failures.append("no probe output reached the endpoint")
     failures += [f"telltale in probe output: ...{hit}..." for hit in hits(probe)]
+    system = system_text(records[0]["body"]) if records else ""
     for server in mcp_servers:
-        if server not in probe:
+        if "pi" not in arm and server not in probe:
             failures.append(f"probe output does not list the {server} MCP server's tools")
+        if "pi" in arm and f"- mcp__{server} (codemode)" not in system:
+            failures.append(f"system prompt does not offer the {server} MCP server through codemode")
+        if "pi" in arm and f"mcp__{server}__" not in probe:
+            failures.append(f"the codemode probe's ALL_TOOLS does not list the {server} MCP server's tools")
+    if probe:
+        failures += [f"probe output shows no {tool} --version" for tool in missing_tools(probe)]
     for marker in ("pi-mcp-adapter", "PI_CODING_AGENT_DIR"):
         if marker in probe:
             failures.append(f"probe output shows {marker}")
@@ -148,38 +174,38 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
                          f"{got.get('n_output_tokens')} out, settings {metadata.get('settings')}")
 
 
-def run_agent(task: Task, package: Package, model: str, root: Path, token_file: Path, token: str) -> Outcome:
-    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{package.ref}-{task.source}-{task.name}")
+def run_agent(task: Task, name: str, arm: dict, model: str, root: Path, token_file: Path, token: str) -> Outcome:
+    spec = arm.get("shellmode") or f"pi-{arm['pi']}"
+    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{spec}-{task.source}-{task.name}")
     capture = root / "capture" / label
     stub = Stub(capture, "agent")
     stub.start()
     try:
-        name = f"dry-{label}"
+        job = f"dry-{label}"
         config = {
-            "job_name": name,
+            "job_name": job,
             "jobs_dir": root.as_posix(),
             "n_concurrent_trials": 1,
             "agents": [{
                 "import_path": AGENT_IMPORT,
                 "model_name": f"anthropic/{model}",
-                "kwargs": {"shellmode": package.ref, "package": package.path.as_posix(),
-                           "endpoint": f"http://host.docker.internal:{stub.server_address[1]}"},
+                "kwargs": {**agent_kwargs(arm), "endpoint": f"http://host.docker.internal:{stub.server_address[1]}"},
                 "override_timeout_sec": DRY_TIMEOUT_SEC,
                 "max_timeout_sec": DRY_TIMEOUT_SEC,
             }],
             "verifier": {"disable": True},
             **suite.harbor_target(task),
         }
-        harbor_io.run_job(config, root / f"{name}.json", env={TOKEN_FILE_ENV: str(token_file)})
+        harbor_io.run_job(config, root / f"{job}.json", env={TOKEN_FILE_ENV: str(token_file)})
     finally:
         stub.shutdown()
         stub.server_close()
-    outcome = Outcome(label, root / name, capture, task=task, package=package)
+    outcome = Outcome(label, root / job, capture, task=task, arm=name)
     trials = harbor_io.trial_dirs(outcome.job_dir)
     directory = harbor_io.task_dir(task, harbor_io.trial_task_digest(trials[0]) if trials else None)
     task_toml = tomllib.loads((directory / "task.toml").read_text(encoding="utf-8")) if directory else {}
     servers = [server["name"] for server in task_toml.get("environment", {}).get("mcp_servers", [])]
-    check_agent(outcome, token, model, servers)
+    check_agent(outcome, token, model, servers, arm)
     return outcome
 
 
@@ -230,13 +256,14 @@ def run_judge(task: Task, model: str, root: Path, token: str) -> Outcome:
     return outcome
 
 
-def run(tasks: list[Task], packages: list[Package], model: str, root: Path, judge_task: Task | None,
+def run(tasks: list[Task], arms: dict[str, dict], model: str, root: Path, judge_task: Task | None,
         judge_model: str) -> list[Outcome]:
+    """Each arm, a plan["arms"] entry by name, on each task."""
     token = fake_token()
     token_file = write_token(root / "token", token)
-    jobs = [(task, package) for task in tasks for package in packages]
+    jobs = [(task, name, arm) for task in tasks for name, arm in arms.items()]
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT) as pool:
-        futures = [pool.submit(run_agent, task, package, model, root, token_file, token) for task, package in jobs]
+        futures = [pool.submit(run_agent, task, name, arm, model, root, token_file, token) for task, name, arm in jobs]
         outcomes = [future.result() for future in futures]
     if judge_task is not None:
         outcomes.append(run_judge(judge_task, judge_model, root, token))

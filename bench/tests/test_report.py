@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 from dataclasses import asdict
@@ -175,6 +176,24 @@ def test_ab_report_states_the_primary_statistic_and_the_gate():
     assert "t4 candidate rep 1: errored, boom" in text
 
 
+def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_its_own_heading():
+    plan = {"name": "x", "kind": "ab", "model": "m", "judge_model": "j",
+            "arms": {"codemode": {"pi": "codemode", "settings": {"defaultTools": ["+codemode"]}},
+                     "default": {"pi": "default", "settings": {}},
+                     "candidate": {"shellmode": "main", "commit": "1" * 40}}}
+    recs = []
+    for task, (cand, codemode, default) in {"t1": (1.0, 2.0, 4.0), "t2": (2.0, 1.0, 4.0)}.items():
+        recs += [run(task, "candidate", 1, cost=cand), run(task, "codemode", 1, solved=False, cost=codemode),
+                 run(task, "default", 1, cost=default)]
+    text = report_md(plan, recs)
+    assert "arms: codemode = pi:codemode, default = pi:default, candidate = main (111111111111)\n" in text
+    codemode, default = text.split("\n## Candidate against codemode\n")[1].split("\n## Candidate against default\n")
+    assert "R = 1.000 over 2 tasks (geomean of median candidate / median codemode cost)" in codemode
+    assert "Candidate solved 2, codemode 0 over 2 (task, rep) pairs graded in both arms" in codemode
+    assert f"R = {(1 / 4 * 2 / 4) ** 0.5:.3f} over 2 tasks (geomean of median candidate / median default cost)" in default
+    assert "Candidate solved 2, default 2 over 2 (task, rep) pairs graded in both arms" in default
+
+
 def error_of(reason: str) -> str:
     key = RunKey("shellbench:t1", "candidate", 1, "m")
     return record({"key": asdict(key), "name": "t1", "source": "shellbench"},
@@ -198,3 +217,30 @@ def test_a_run_error_names_no_temp_dir_however_windows_spells_it():
 
 def test_a_temp_path_inside_a_task_container_stays_as_it_is():
     assert error_of("tar: /tmp/3f2a9c.tar: Cannot open") == "tar: /tmp/3f2a9c.tar: Cannot open"
+
+
+def shellmode_arm(ref: str) -> dict:
+    return {"shellmode": ref, "commit": ref}
+
+
+COMMITTED = {
+    "ab-heldout-sonnet-5-5-shorter-section": {
+        "kind": "ab", "model": "claude-sonnet-5-5", "judge_model": "claude-sonnet-5-5",
+        "arms": {"baseline": shellmode_arm("ed91335c0d72594ff3abccec333a7dbc393a6a24"),
+                 "candidate": shellmode_arm("d2dd43d3f1d61b939e20a1d7a038bc9468654371")}},
+    "aa-heldout-sonnet-5-5-20261206": {
+        "kind": "ab", "model": "claude-sonnet-5-5", "judge_model": "claude-sonnet-5-5",
+        "arms": {"baseline": shellmode_arm("cb96996ee773b4de0bcb6b44e83315c1117361c7"),
+                 "candidate": shellmode_arm("cb96996ee773b4de0bcb6b44e83315c1117361c7")}},
+    "calibrate-sonnet-5-5-20261206-long": {
+        "kind": "calibrate", "model": "claude-sonnet-5-5", "judge_model": "claude-sonnet-5-5",
+        "arms": {"baseline": {"shellmode": "main", "commit": "cb96996ee773"}}},
+}
+
+
+@pytest.mark.parametrize("name", COMMITTED)
+def test_a_one_baseline_report_reads_as_the_committed_one(name):
+    results = BENCH / "results" / name
+    recs = [json.loads(line) for line in (results / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    plan = {"name": name, **COMMITTED[name]}
+    assert report_md(plan, recs) == (results / "report.md").read_text(encoding="utf-8")

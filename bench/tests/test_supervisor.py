@@ -232,6 +232,15 @@ def config_for(source: str, name: str, jobs_dir: Path) -> dict:
     return supervisor.job_config(PLAN, run, jobs_dir)[0]
 
 
+def test_a_stock_arm_runs_stock_pi_with_its_presets_settings_and_no_package(tmp_path, local_tasks):
+    codemode = {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}
+    plan = PLAN | {"arms": {"codemode": {"pi": "codemode", "settings": codemode}}}
+    run = {"key": {"task": "shellbench:t1", "arm": "codemode", "rep": 1, "model": "m"}, "source": "shellbench",
+           "name": local_tasks("t1", None)}
+    config = supervisor.job_config(plan, run, tmp_path)[0]
+    assert config["agents"][0]["kwargs"] == {"pi": "codemode", "settings": codemode}
+
+
 def harbor_agent_timeout(config: dict, own: float | None) -> float | None:
     """The agent timeout Harbor's trial resolves for a task whose task.toml sets `own`."""
     agent = JobConfig.model_validate(config).agents[0]

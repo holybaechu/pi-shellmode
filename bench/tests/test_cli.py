@@ -16,15 +16,22 @@ UNFETCHED = {"source": "shellbench", "task": "no-such-task", "split": "heldout",
 
 
 def test_the_prompt_size_line_shows_both_arms_and_the_signed_difference():
-    line = prompt_size_line("shellbench:t1", ("main", 41_210), ("worktree", 39_877))
+    line = prompt_size_line("shellbench:t1", {"baseline": ("main", 41_210), "candidate": ("worktree", 39_877)})
     assert line == ("shellbench:t1: baseline main 41,210 chars, candidate worktree 39,877 chars, "
                     "candidate - baseline -1,333 chars")
 
 
 def test_an_arm_that_sent_no_request_shows_a_dash_instead_of_failing_the_report():
-    line = prompt_size_line("swe-rebench:t2", ("main", None), ("worktree", 39_877))
+    line = prompt_size_line("swe-rebench:t2", {"baseline": ("main", None), "candidate": ("worktree", 39_877)})
     assert line == ("swe-rebench:t2: baseline main - chars, candidate worktree 39,877 chars, "
                     "candidate - baseline - chars")
+
+
+def test_the_prompt_size_line_shows_every_arm_and_the_candidate_less_each_baseline():
+    line = prompt_size_line("shellbench:t1", {"codemode": ("pi:codemode", 12_000), "default": ("pi:default", None),
+                                              "candidate": ("worktree", 39_877)})
+    assert line == ("shellbench:t1: codemode pi:codemode 12,000 chars, default pi:default - chars, "
+                    "candidate worktree 39,877 chars, candidate - codemode +27,877 chars, candidate - default - chars")
 
 
 def test_ab_picks_one_split_and_only_the_named_sources():
@@ -40,6 +47,41 @@ def ab_argv(tmp_path, monkeypatch, tasks):
     (tmp_path / "frozen.json").write_text(json.dumps({"tasks": tasks}), encoding="utf-8")
     (tmp_path / "prereg.md").write_text("", encoding="utf-8")
     return ["ab", "--baseline", "main", "--split", "heldout", "--prereg", str(tmp_path / "prereg.md"), *MODEL]
+
+
+@pytest.mark.parametrize("baselines, refusal", [
+    (["pi:nope"], "pi:nope: no such preset; known: pi:default, pi:codemode"),
+    (["main", "pi:codemode"], "main: with several baselines, name each one as name=spec"),
+    (["a=main", "a=pi:codemode"], "a: two baselines have this name"),
+    (["candidate=main"], "candidate: an arm name matches [a-z][a-z0-9-]* and is not candidate"),
+])
+def test_ab_refuses_baselines_it_cannot_name_or_run_before_anything_else(tmp_path, monkeypatch, capsys, baselines,
+                                                                          refusal):
+    argv = ab_argv(tmp_path, monkeypatch, [UNFETCHED])
+    assert cli.main([*argv, "--baseline", *baselines]) == 1
+    assert capsys.readouterr().out == f"refusing: {refusal}\n"
+
+
+def test_a_stock_arm_plans_its_preset_and_settings_and_packs_nothing(tmp_path):
+    planned = cli.plan_arms(tmp_path, {"codemode": "pi:codemode", "default": "pi:default"})
+    assert planned == {"codemode": {"pi": "codemode",
+                                    "settings": {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}},
+                       "default": {"pi": "default", "settings": {}}}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_with_one_baseline_the_arms_take_turns_going_first_as_before():
+    orders = [cli.arm_order(["candidate", "baseline"], index, rep) for rep in (1, 2) for index in range(3)]
+    assert orders == [["baseline", "candidate"], ["candidate", "baseline"], ["baseline", "candidate"],
+                      ["candidate", "baseline"], ["baseline", "candidate"], ["candidate", "baseline"]]
+
+
+def test_with_two_baselines_each_arm_goes_first_once_in_three_tasks_and_once_in_three_reps():
+    arms = ["candidate", "codemode", "default"]
+    assert [cli.arm_order(arms, index, 1) for index in range(3)] == [
+        ["codemode", "default", "candidate"], ["default", "candidate", "codemode"],
+        ["candidate", "codemode", "default"]]
+    assert [cli.arm_order(arms, 0, rep)[0] for rep in (1, 2, 3)] == ["codemode", "default", "candidate"]
 
 
 def test_ab_refuses_a_pick_with_no_frozen_tasks(tmp_path, monkeypatch, capsys):
@@ -122,5 +164,5 @@ def test_the_worktree_diff_stat_covers_every_shipped_file_untracked_ones_too(tmp
     (repo / "src" / "new.ts").write_bytes(b"export {};\n")
 
     monkeypatch.setattr(pack, "REPO", repo)
-    stat = cli.package_arms(tmp_path / "exp", {"candidate": pack.WORKTREE})["candidate"]["diff_stat"]
+    stat = cli.plan_arms(tmp_path / "exp", {"candidate": pack.WORKTREE})["candidate"]["diff_stat"]
     assert "README.md" in stat and "src/new.ts" in stat and "docs" not in stat
