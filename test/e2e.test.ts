@@ -261,7 +261,7 @@ describe("images", () => {
 	});
 
 	test("the output cap leaves the images alone", async () => {
-		const result = await images.bash("shellmode tools snap; seq 1 1000");
+		const result = await images.bash("shellmode tools snap; seq 1 1500");
 		assert.match(result.output, /^a picture\n\[image 1 attached: image\/png\]\n[\s\S]*lines omitted/);
 		assert.deepEqual(parts(result), ["text", "image image/png"]);
 	});

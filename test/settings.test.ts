@@ -10,7 +10,7 @@ import { createShellmodeExtension } from "../src/index.ts";
 import { resolveConfig } from "../src/settings.ts";
 import { openSession, probeTool, recordUI, type TestSession } from "./session.ts";
 
-const DEFAULTS = { command: "shellmode", declare: [], outputCap: { maxBytes: 10_240, maxLines: 256 } };
+const DEFAULTS = { command: "shellmode", declare: [], outputCap: { maxBytes: 32_768, maxLines: 1_000 } };
 
 /** `seq 1 1000`'s output. */
 const THOUSAND = `${Array.from({ length: 1000 }, (_, index) => index + 1).join("\n")}\n`;
@@ -35,14 +35,14 @@ describe("resolveConfig", () => {
 	});
 
 	test("fills an outputCap limit the setting leaves out from the default", () => {
-		assert.deepEqual(resolveConfig({}, { outputCap: { maxLines: 10 } }).config.outputCap, { maxBytes: 10_240, maxLines: 10 });
-		assert.deepEqual(resolveConfig({}, { outputCap: { maxBytes: 2000 } }).config.outputCap, { maxBytes: 2000, maxLines: 256 });
+		assert.deepEqual(resolveConfig({}, { outputCap: { maxLines: 10 } }).config.outputCap, { maxBytes: 32_768, maxLines: 10 });
+		assert.deepEqual(resolveConfig({}, { outputCap: { maxBytes: 2000 } }).config.outputCap, { maxBytes: 2000, maxLines: 1_000 });
 		assert.deepEqual(resolveConfig({}, { outputCap: {} }).config.outputCap, DEFAULTS.outputCap);
 	});
 
 	test("fills an outputCap limit the factory option leaves out from the default", () => {
-		assert.deepEqual(resolveConfig({ outputCap: { maxLines: 10 } }, undefined).config.outputCap, { maxBytes: 10_240, maxLines: 10 });
-		assert.deepEqual(resolveConfig({ outputCap: { maxBytes: 2000 } }, { outputCap: false }).config.outputCap, { maxBytes: 2000, maxLines: 256 });
+		assert.deepEqual(resolveConfig({ outputCap: { maxLines: 10 } }, undefined).config.outputCap, { maxBytes: 32_768, maxLines: 10 });
+		assert.deepEqual(resolveConfig({ outputCap: { maxBytes: 2000 } }, { outputCap: false }).config.outputCap, { maxBytes: 2000, maxLines: 1_000 });
 	});
 
 	test("leaves out a key of the wrong shape with one warning that says what it uses, and keeps the others", () => {
@@ -56,7 +56,7 @@ describe("resolveConfig", () => {
 			'Shellmode: shellmode.command must be one word of letters, digits, _ and - that starts with a letter, and no Windows device name, not "con". Shellmode uses "myagent".',
 		]);
 		assert.deepEqual(resolveConfig({}, { outputCap: { maxBytes: 0 } }).problems, [
-			'Shellmode: shellmode.outputCap must be false, or an object with a positive whole maxBytes, maxLines or both, not {"maxBytes":0}. Shellmode uses {"maxBytes":10240,"maxLines":256}.',
+			'Shellmode: shellmode.outputCap must be false, or an object with a positive whole maxBytes, maxLines or both, not {"maxBytes":0}. Shellmode uses {"maxBytes":32768,"maxLines":1000}.',
 		]);
 	});
 
@@ -121,7 +121,7 @@ describe("Pi's settings files", () => {
 	});
 
 	test("an untrusted project's file does nothing", () => {
-		assert.deepEqual(fromFiles(false), { config: { command: "globalcmd", declare: [], outputCap: { maxBytes: 10_240, maxLines: 10 } }, problems: [] });
+		assert.deepEqual(fromFiles(false), { config: { command: "globalcmd", declare: [], outputCap: { maxBytes: 32_768, maxLines: 10 } }, problems: [] });
 	});
 });
 

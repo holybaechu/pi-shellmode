@@ -44,11 +44,13 @@ A nested call's images go into the shell call's result, after its text, and `she
 
 ## Output cap
 
-When a shell call prints more than 256 lines or 10 KiB, the model gets the start and the end, with one line between them that names a file holding all of it:
+When a shell call prints more than 1,000 lines or 32 KiB, the model gets the first and last 500 lines or 16 KiB, with one line between them that names a file holding all of it:
 
 ```
-[... 744 lines omitted. Full output: C:/Users/me/AppData/Local/Temp/pi-bash-3a485f16ad0f72af.log]
+[... 500 lines omitted. Full output: C:/Users/me/AppData/Local/Temp/pi-bash-3a485f16ad0f72af.log]
 ```
+
+Each end fills its 16 KiB, so a line too long for the bytes left shows its start above that line or its end below it. The line then says so, as in `[... the middle of the line above omitted. The line below is its end. Full output: ...]` for one long line of JSON.
 
 Pi's shell tools keep only the last 2,000 lines or 50 KiB of longer output, so then the start the model gets is the start of what Pi kept. The file still holds all of it. If Pi could not save the file, the model gets all Pi kept.
 
