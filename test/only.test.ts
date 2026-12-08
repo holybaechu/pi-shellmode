@@ -105,6 +105,24 @@ describe("declare", () => {
 	});
 });
 
+describe("without edit and write", () => {
+	let testSession: TestSession;
+
+	before(async () => {
+		testSession = await openSession({ extensionFactories: [createShellmodeExtension()], tools: ["-edit", "-write"] });
+	});
+
+	after(async () => {
+		await testSession?.dispose();
+	});
+
+	test("the bash description is Pi's own, without the notes on edit and write, because Shellmode hides neither", async () => {
+		const { declared } = await testSession.bash("true");
+		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "read"]);
+		assert.equal(declared.get("bash")?.description, await pisBash());
+	});
+});
+
 describe("declare with edit and write", () => {
 	let testSession: TestSession;
 
@@ -301,9 +319,11 @@ describe("guidelines of the tools the section lists", () => {
 
 	test("the section lists the extension's tools and says nothing of Pi's edit and write", async () => {
 		const description = (await testSession.declarations()).get("bash")?.description ?? "";
-		assert.match(description, /\nGroups:\n- tools \(2 tools\):\n {2}- lookup_ticket --id <int>: .*\n {4}- .*\n {2}- lookup_user --id <int>: Look up a user\.$/);
-		// No edit guidance, no search/replace markers, and none of Pi's edit guidelines.
-		assert.doesNotMatch(description, /\b(edit|write)\b|<{7}|>{7}/);
+		const groups = description.slice(description.indexOf("\nGroups:\n"));
+		assert.match(groups, /^\nGroups:\n- tools \(2 tools\):\n {2}- lookup_ticket --id <int>: .*\n {4}- .*\n {2}- lookup_user --id <int>: Look up a user\.$/);
+		// The groups name neither edit nor write, and carry no search/replace markers. The notes on the hidden edit and
+		// write come before them, in the description's first part.
+		assert.doesNotMatch(groups, /\b(edit|write)\b|<{7}|>{7}/i);
 	});
 
 	test("a declared extension tool stays callable through shellmode", async () => {

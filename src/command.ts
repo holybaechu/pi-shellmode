@@ -324,9 +324,12 @@ function flagSynopsis({ key, kind, choices, schema }: Flag): string {
 	return `--${key}${type}${shortDefault(schema.default, kind)}`;
 }
 
-/** A string, number or boolean default whose JSON fits {@link DEFAULT_LIMIT}, as `--help` says it. A switch is false unless given. */
+/**
+ * A string, finite number or boolean default whose JSON fits {@link DEFAULT_LIMIT}, as `--help` says it. JSON writes
+ * NaN and Infinity as null. A switch is false unless given.
+ */
 function shortDefault(value: unknown, kind: FlagKind): string {
-	const scalar = typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+	const scalar = typeof value === "string" || Number.isFinite(value) || typeof value === "boolean";
 	if (!scalar || (kind === "boolean" && value === false) || JSON.stringify(value).length > DEFAULT_LIMIT) return "";
 	return defaultNote(value);
 }

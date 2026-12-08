@@ -2,7 +2,7 @@
 // budget, with one line between them that says what is left out and where the full output is. Shellmode caps at 1,000
 // lines and 32,768 bytes unless told otherwise.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -73,15 +73,46 @@ describe("capOutput", () => {
 		assert.doesNotMatch(capped.marker, /bench|\beval|grader|harness|\bscor(e|ing)\b|judge|rubric|candidate|arena|experiment/i);
 	});
 
-	test("over the byte limit, each half fills 500 bytes: whole lines, then the start of the next line at the head and the end of the one before at the tail, which the marker names as the line above and the line below", async () => {
+	test("says 1 line when one line is left out", async () => {
+		const capped = parseCapped(text(await run(`${numbers(1, 11).join("\n")}\n`)));
+		assert.deepEqual(capped.head, numbers(1, 5));
+		assert.deepEqual(capped.tail, numbers(7, 11));
+		assert.equal(capped.says, "1 line omitted");
+	});
+
+	test("over the byte limit, each half shows the whole lines that fit its 500 bytes, and leaves out a short line that does not fit", async () => {
 		// Twelve lines of 120 bytes: four lines and their newlines take 483 bytes, which leaves 16 after one more newline.
 		const lines = "abcdefghijkl".split("").map((letter) => letter.repeat(120));
 		const output = `${lines.join("\n")}\n`;
 		const capped = parseCapped(text(await run(output)));
-		assert.deepEqual(capped.head, [...lines.slice(0, 4), "e".repeat(16)]);
-		assert.deepEqual(capped.tail, ["h".repeat(16), ...lines.slice(8)]);
-		assert.equal(capped.says, "the rest of the line above, 2 lines, and the start of the line below omitted");
+		assert.deepEqual(capped.head, lines.slice(0, 4));
+		assert.deepEqual(capped.tail, lines.slice(8));
+		assert.equal(capped.says, "4 lines omitted");
 		assert.equal(await readFile(capped.path, "utf8"), output);
+	});
+
+	test("a line that does not fit what is left shows in part when it is over 512 bytes, or when its half shows nothing else", async () => {
+		// After "x" and "y", 498 bytes are left: a 512-byte line is left out, and a 513-byte one shows its end.
+		const long = parseCapped(text(await run(`x\n${"a".repeat(512)}\n${"b".repeat(513)}\ny\n`)));
+		assert.deepEqual(long.head, ["x"]);
+		assert.deepEqual(long.tail, ["b".repeat(498), "y"]);
+		assert.equal(long.says, "1 line and the start of the line below omitted");
+		// 505 bytes is more than a half's 500, and each half has only that line to show.
+		const first = parseCapped(text(await run(`${"a".repeat(505)}\n${"b".repeat(505)}\n`)));
+		assert.deepEqual(first.head, ["a".repeat(500)]);
+		assert.deepEqual(first.tail, ["b".repeat(500)]);
+		assert.equal(first.says, "the rest of the line above and the start of the line below omitted");
+	});
+
+	test("a limit of 1 line or 1 byte leaves the head empty, the tail within it, and the marker right", async () => {
+		const capWith = async (limits: OutputCap, output: string) =>
+			parseCapped(text(await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), limits, "bash")));
+		const line = await capWith({ maxLines: 1, maxBytes: 1000 }, "abc\ndef\nghi\n");
+		assert.deepEqual([line.head, line.tail, line.says], [[], ["ghi"], "2 lines omitted"]);
+		for (const limits of [{ maxLines: 1000, maxBytes: 1 }, { maxLines: 1, maxBytes: 1 }]) {
+			const byte = await capWith(limits, "abc\ndef\n");
+			assert.deepEqual([byte.head, byte.tail, byte.says], [[], ["f"], "1 line and the start of the line below omitted"], JSON.stringify(limits));
+		}
 	});
 
 	test("the marker names only the line next to it that a half cuts: the rest of the line above, or the start of the line below", async () => {
@@ -148,12 +179,6 @@ describe("capOutput", () => {
 		assert.equal(parseCapped(text(result)).tail.at(-1), "Command exited with code 3");
 	});
 
-	test("points at the file Pi saved when Pi truncated the output itself", async () => {
-		const result = await run(`${numbers(1, 100).join("\n")}\n`, { details: { fullOutputPath: String.raw`C:\Temp\pi-bash-0123abcd.log` } });
-		assert.equal(parseCapped(text(result)).path, "C:/Temp/pi-bash-0123abcd.log");
-		assert.deepEqual(result.details, { fullOutputPath: String.raw`C:\Temp\pi-bash-0123abcd.log` });
-	});
-
 	test("caps a thrown error's message, and rethrows a short one as it is", async () => {
 		const long = new Error(`${numbers(1, 100).join("\n")}\n\nCommand timed out after 1 seconds`);
 		await assert.rejects(
@@ -192,6 +217,91 @@ describe("capOutput", () => {
 	});
 });
 
+describe("capOutput after Pi kept only the end of the output", () => {
+	const cap: OutputCap = { maxLines: 10, maxBytes: 1000 };
+	const json = JSON.stringify({ rows: Array.from({ length: 40 }, (_, id) => ({ id, email: `user${id}@example.com` })) });
+	let dir: string;
+	let files = 0;
+
+	before(async () => {
+		dir = await mkdtemp(join(tmpdir(), "shellmode-cap-"));
+	});
+
+	after(async () => {
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	/** Writes `output` as Pi saves the full output, and returns the file's path. */
+	async function piFile(output: string): Promise<string> {
+		const path = join(dir, `pi-bash-${++files}.log`);
+		await writeFile(path, output);
+		return path;
+	}
+
+	/** A result whose `details` say Pi saved the output to `path`. */
+	const run = (piText: string, path: string, isError?: boolean) =>
+		capOutput(async () => ({ content: [{ type: "text", text: piText }], details: { fullOutputPath: path }, isError }), cap, "bash");
+
+	test("the head and tail come from the file Pi saved, and the marker line names it in place of Pi's line", async () => {
+		const path = await piFile(`${numbers(1, 3000).join("\n")}\n`);
+		const capped = parseCapped(text(await run(`${numbers(1001, 3000).join("\n")}\n\n[Showing lines 1001-3000 of 3000. Full output: ${path}]`, path)));
+		assert.deepEqual(capped.head, numbers(1, 5));
+		assert.deepEqual(capped.tail, numbers(2996, 3000));
+		assert.equal(capped.says, "2990 lines omitted");
+		assert.equal(capped.path, path.replaceAll("\\", "/"));
+	});
+
+	test("a failed call and a thrown error keep their status line below the tail", async () => {
+		const path = await piFile(`${numbers(1, 3000).join("\n")}\n`);
+		const piText = `${numbers(1001, 3000).join("\n")}\n\n[Showing lines 1001-3000 of 3000. Full output: ${path}]`;
+		const failed = await run(`${piText}\n\nCommand exited with code 3`, path, true);
+		assert.equal(failed.isError, true);
+		assert.deepEqual(parseCapped(text(failed)).tail, [...numbers(2996, 3000), "", "Command exited with code 3"]);
+		await assert.rejects(
+			capOutput(async () => Promise.reject(new Error(`${piText}\n\nCommand timed out after 3 seconds`)), cap, "bash"),
+			(error: Error) => {
+				const capped = parseCapped(error.message);
+				assert.deepEqual([capped.head, capped.tail, capped.says], [numbers(1, 5), [...numbers(2996, 3000), "", "Command timed out after 3 seconds"], "2990 lines omitted"]);
+				return true;
+			},
+		);
+	});
+
+	test("a long line of which Pi kept nothing or only the end shows its start above the marker and its end below it", async () => {
+		const done = await piFile(`${json}\nDone.\n`);
+		const beforeDone = parseCapped(text(await run(`Done.\n\n[Showing lines 2-2 of 2 (50.0KB limit). Full output: ${done}]`, done)));
+		assert.deepEqual(beforeDone.head, [json.slice(0, 500)]);
+		assert.deepEqual(beforeDone.tail, [json.slice(-(500 - "\nDone.".length)), "Done."]);
+		assert.equal(beforeDone.says, "the middle of the line above omitted. The line below is its end");
+		// Pi names the line it kept the end of, and keeps the blank line after it too.
+		const blank = await piFile(`${json}\n\n`);
+		const last = parseCapped(text(await run(`${json.slice(-100)}\n\n\n[Showing last 100B of line 1 (line is 1.3KB). Full output: ${blank}]`, blank)));
+		assert.deepEqual(last.head, [json.slice(0, 500)]);
+		assert.deepEqual(last.tail, [json.slice(-499), ""]);
+		assert.equal(last.says, "the middle of the line above omitted. The line below is its end");
+	});
+
+	test("a file within the byte limit gives the model all of its lines that the line limit allows", async () => {
+		const path = await piFile(`${numbers(1, 30).join("\n")}\n`);
+		const capped = parseCapped(text(await run(`${numbers(11, 30).join("\n")}\n\n[Showing lines 11-30 of 30. Full output: ${path}]`, path)));
+		assert.deepEqual([capped.head, capped.tail, capped.says], [numbers(1, 5), numbers(26, 30), "20 lines omitted"]);
+		const whole = await piFile(`${numbers(1, 8).join("\n")}\n`);
+		const failed = await run(`${numbers(4, 8).join("\n")}\n\n[Showing lines 4-8 of 8. Full output: ${whole}]\n\nCommand exited with code 1`, whole, true);
+		assert.equal(text(failed), `${numbers(1, 8).join("\n")}\n\n\nCommand exited with code 1`);
+	});
+
+	test("leaves Pi's text whole when Pi's file is gone", async () => {
+		const piText = `${numbers(1001, 3000).join("\n")}\n\n[Showing lines 1001-3000 of 3000. Full output: ${join(dir, "gone.log")}]`;
+		assert.equal(text(await run(piText, join(dir, "gone.log"))), piText);
+	});
+
+	test("a command that prints Pi's line itself gets its output as it is", async () => {
+		const path = await piFile(`${numbers(1, 3000).join("\n")}\n`);
+		const output = `done\n\n[Showing lines 1-2 of 2. Full output: ${path}]`;
+		assert.equal(text(await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), cap, "bash")), output);
+	});
+});
+
 describe("the default cap through bash", () => {
 	let testSession: TestSession;
 
@@ -220,15 +330,15 @@ describe("the default cap through bash", () => {
 		assert.equal(await readFile(capped.path, "utf8"), `${numbers(1, 1500).join("\n")}\n`);
 	});
 
-	test("over the byte limit: as many 100-byte lines as fit in 16,384 bytes at each end, and the 84 bytes left of the next", async () => {
+	test("over the byte limit: as many 100-byte lines as fit in 16,384 bytes at each end, and the count between them", async () => {
 		const { output, isError } = await testSession.bash(`for i in $(seq 1 400); do printf '%099d\\n' "$i"; done`);
 		assert.equal(isError, false, output);
 		const lines = numbers(1, 400).map((number) => number.padStart(99, "0"));
 		const capped = parseCapped(output);
-		// 163 lines and the newlines between them take 16,299 bytes, and one more newline leaves 84.
-		assert.deepEqual(capped.head, [...lines.slice(0, 163), lines[163]!.slice(0, 84)]);
-		assert.deepEqual(capped.tail, [lines[236]!.slice(-84), ...lines.slice(237)]);
-		assert.equal(capped.says, "the rest of the line above, 72 lines, and the start of the line below omitted");
+		// 163 lines and the newlines between them take 16,299 bytes, and one more newline leaves 84, too few for a line.
+		assert.deepEqual(capped.head, lines.slice(0, 163));
+		assert.deepEqual(capped.tail, lines.slice(237));
+		assert.equal(capped.says, "74 lines omitted");
 		assert.equal(await readFile(capped.path, "utf8"), `${lines.join("\n")}\n`);
 	});
 
@@ -240,24 +350,27 @@ describe("the default cap through bash", () => {
 		assert.match(await readFile(capped.path, "utf8"), /^1\n2\n[^]*\n1500\n[^]*Command exited with code 3$/);
 	});
 
-	test("when Pi truncated the output, the marker points at the file Pi saved", async () => {
-		const { output, isError } = await testSession.bash("seq 1 3000");
+	test("when Pi kept only the last 2,000 lines, the head and tail come from the file Pi saved, which the marker names in place of Pi's line", async () => {
+		const { id, output, isError } = await testSession.bash("seq 1 3000");
 		assert.equal(isError, false, output);
 		const capped = parseCapped(output);
-		// Pi shows the last 2,000 lines and names its file in a last line of its own.
-		assert.deepEqual(capped.head, numbers(1001, 1500));
-		const piFile = /^\[Showing lines 1001-3000 of 3000\. Full output: (.+)\]$/.exec(capped.tail.at(-1) ?? "")?.[1];
-		assert.ok(piFile, output);
+		assert.deepEqual(capped.head, numbers(1, 500));
+		assert.deepEqual(capped.tail, numbers(2501, 3000));
+		assert.equal(capped.says, "2000 lines omitted");
+		const message = testSession.session.messages.find((message) => message.role === "toolResult" && message.toolCallId === id);
+		const piFile = message?.role === "toolResult" ? (message.details as { fullOutputPath?: string } | undefined)?.fullOutputPath : undefined;
+		assert.ok(piFile, "Pi saved no file");
 		assert.equal(capped.path, piFile.replaceAll("\\", "/"));
 		assert.equal(await readFile(capped.path, "utf8"), `${numbers(1, 3000).join("\n")}\n`);
 	});
 
-	test("when Pi truncated the output of a command that timed out, the marker points at the file Pi saved", async () => {
+	test("when Pi kept only the end of the output of a command that timed out, the head and tail come from the file Pi saved", async () => {
 		const { output, isError } = await testSession.call("bash", { command: "seq 1 3000; sleep 60", timeout: 3 });
 		assert.equal(isError, true, output);
 		const capped = parseCapped(output);
-		assert.match(capped.tail.at(-3) ?? "", /^\[Showing lines 1001-3000 of 3000\. Full output: /, output);
-		assert.equal(capped.tail.at(-1), "Command timed out after 3 seconds");
+		assert.deepEqual(capped.head, numbers(1, 500));
+		assert.deepEqual(capped.tail, [...numbers(2501, 3000), "", "Command timed out after 3 seconds"]);
+		assert.equal(capped.says, "2000 lines omitted");
 		assert.equal(await readFile(capped.path, "utf8"), `${numbers(1, 3000).join("\n")}\n`);
 	});
 });

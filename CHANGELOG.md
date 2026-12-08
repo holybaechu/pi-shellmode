@@ -21,8 +21,8 @@
 - `shellmode <group> --list` and the shell's description show a flag's default when it is a short string, number or boolean, as in `[--row_count <int> (default 10)]`.
 - Requests leave out `tool_search`, `codemode` and the tools `tool_search` loaded, because `shellmode` reaches them. `declare` keeps them.
 - Pi's `mcp_servers` system prompt section lists each server by its group and says how `shellmode` runs it, instead of pointing at `tool_search` and codemode.
-- The output cap is 1,000 lines and 32 KiB, up from 256 lines and 10 KiB. Each end of capped output fills its half of the bytes, so a line too long for what is left shows its start or its end instead of nothing, and the marker line says which line it cut.
-- When a shell call times out or is aborted after Pi cut its output, the output cap's line names the file Pi saved, which holds all of it, not a file holding only what Pi kept. When Pi could not save the file, the model gets all Pi kept.
+- The output cap is 1,000 lines and 32 KiB, up from 256 lines and 10 KiB. Each end of capped output shows the whole lines that fit its half of the bytes. A line over 512 bytes that does not fit what is left shows its start or its end instead of nothing, and the marker line says which line it cut.
+- When Pi kept only the end of a shell call's output, the start and the end the model gets come from the file Pi saved, which holds all of it, so the start is the output's own and not that of what Pi kept. The output cap's line names that file in place of Pi's `[Showing ...]` line, also when the call times out or is aborted. When Pi could not save the file, the model gets all Pi kept.
 - When the PowerShell shim's request file cannot be read, `shellmode` prints one line and exits 3, not a stack trace and exit 1.
 - Pi's settings set Shellmode's options under `shellmode`, in `~/.pi/agent/settings.json` or a trusted project's `.pi/settings.json`. An option passed to `createShellmodeExtension` wins over the setting.
 - An SDK agent imports `createShellmodeExtension` from `pi-shellmode`. The path `pi-shellmode/src/index.ts` no longer resolves.

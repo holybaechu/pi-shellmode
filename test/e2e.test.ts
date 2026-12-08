@@ -198,6 +198,22 @@ test("hands nothing to another shellmode on PATH: a flag it does not own, --, an
 	]);
 });
 
+test("a JSON line longer than Pi keeps shows its start in the head and its end, then Done., in the tail, read from the file Pi saved", async () => {
+	const json = JSON.stringify({ rows: Array.from({ length: 1500 }, (_, id) => ({ id, email: `user${id}@example.com` })) });
+	assert.ok(json.length > 50 * 1024, "Pi keeps only the end of it");
+	await writeFile(join(cwd, "rows.json"), `${json}\n`);
+	const { output, isError } = await testSession.bash("cat rows.json; echo Done.");
+	assert.equal(isError, false, output);
+	const [head, marker = "", tail, ...rest] = output.split("\n");
+	// Each end's 16 KiB, less the tail's "Done." and the newline before it.
+	assert.equal(head, json.slice(0, 16_384));
+	const path = /^\[\.\.\. the middle of the line above omitted\. The line below is its end\. Full output: (.+)\]$/.exec(marker)?.[1];
+	assert.ok(path, output.slice(16_384, 16_600));
+	assert.equal(tail, json.slice(-(16_384 - "\nDone.".length)));
+	assert.deepEqual(rest, ["Done."]);
+	assert.equal(await readFile(path, "utf8"), `${json}\nDone.\n`);
+});
+
 /** Writes `<dir>/stub/<name>`, a program that prints `stub ran`. */
 async function stubCommand(dir: string, name: string): Promise<void> {
 	await mkdir(join(dir, "stub"), { recursive: true });

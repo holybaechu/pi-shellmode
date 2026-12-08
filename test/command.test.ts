@@ -293,12 +293,14 @@ describe("a flag's default in --list and the section", () => {
 		// Its JSON, quotes included, is 20 characters, and the next one's is 21.
 		sheet: { type: "string", default: "a".repeat(18) },
 		worksheet: { type: "string", default: "a".repeat(19) },
+		// A schema built in code can hold a number JSON writes as null.
+		ratio: { type: "number", default: Number.POSITIVE_INFINITY },
 	};
 	const find: ToolSpec = { name: "find_rows", description: "Find rows.", parameters: { type: "object", properties, required: ["spreadsheet"] } };
 	const line =
-		'find_rows --spreadsheet <str> [--row_count <int> (default 10)] [--order <asc|desc> (default "asc")] [--strict (default true)] [--headers] [--after <str>] [--sheet <str> (default "aaaaaaaaaaaaaaaaaa")] [--worksheet <str>]: Find rows.';
+		'find_rows --spreadsheet <str> [--row_count <int> (default 10)] [--order <asc|desc> (default "asc")] [--strict (default true)] [--headers] [--after <str>] [--sheet <str> (default "aaaaaaaaaaaaaaaaaa")] [--worksheet <str>] [--ratio <num>]: Find rows.';
 
-	test("shows a short string, number or boolean default as --help says it, and leaves out a long one, null, and a switch's false", async () => {
+	test("shows a short string, number or boolean default as --help says it, and leaves out a long one, null, a number that is not finite, and a switch's false", async () => {
 		const list = await runCommand(parseCommand(["tools", "--list"], only(find)), nothing, noImages);
 		assert.equal(list.stdout, `${line}\n`);
 		const help = await runCommand(parseCommand(["tools", "find_rows", "--help"], only(find)), nothing, noImages);
