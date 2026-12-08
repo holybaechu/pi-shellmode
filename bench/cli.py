@@ -16,7 +16,8 @@ from pathlib import Path
 import harbor_io
 import pack
 import suite
-from runs import MAX_CONCURRENT, Arm
+from arms import CANDIDATE, PRESETS, describe, named, preset
+from runs import MAX_CONCURRENT
 from suite import BENCH, Task
 
 JOBS = BENCH / "jobs"
@@ -187,9 +188,13 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def package_arms(exp: Path, arms: dict[str, str]) -> dict[str, dict]:
+def plan_arms(exp: Path, specs: dict[str, str]) -> dict[str, dict]:
+    """plan["arms"]: a stock arm's preset and settings, or the package a Shellmode arm's ref packs to."""
     out = {}
-    for arm, ref in arms.items():
+    for arm, ref in specs.items():
+        if (name := preset(ref)) is not None:
+            out[arm] = {"pi": name, "settings": PRESETS[name]}
+            continue
         package = pack.pack(ref, exp / "packages")
         out[arm] = {"shellmode": ref, "commit": package.commit, "package": package.path.as_posix(),
                     "sha256": package.sha256}
@@ -269,15 +274,17 @@ def calibrate(args: argparse.Namespace) -> int:
     path = token_file(args)
     exp = new_experiment(args.name or f"calibrate-{args.model.removeprefix('claude-')}-{stamp()}")
     plan = {"name": exp.name, "kind": "calibrate", "created": stamp(), "model": args.model,
-            "judge_model": args.judge_model, "arms": package_arms(exp, {"baseline": args.baseline}),
+            "judge_model": args.judge_model, "arms": plan_arms(exp, {"baseline": args.baseline}),
             "runs": runs, "max_concurrent": args.n, "token_file": path.as_posix()}
     if args.endpoint:
         plan["endpoint"] = args.endpoint
     return start(exp, plan)
 
 
-def arm_order(index: int, rep: int) -> tuple[Arm, Arm]:
-    return ("baseline", "candidate") if (index + rep) % 2 else ("candidate", "baseline")
+def arm_order(arms: list[str], index: int, rep: int) -> list[str]:
+    """The arms rotated so each goes first equally often, over consecutive tasks and over reps."""
+    start = (index + rep) % len(arms)
+    return arms[start:] + arms[:start]
 
 
 def pick(tasks: list[dict], split: str, sources: list[str] | None) -> list[dict]:
@@ -286,6 +293,11 @@ def pick(tasks: list[dict], split: str, sources: list[str] | None) -> list[dict]
 
 
 def ab(args: argparse.Namespace) -> int:
+    try:
+        specs = named(args.candidate, args.baseline)
+    except ValueError as error:
+        print(f"refusing: {error}")
+        return 1
     frozen = harbor_io.read_json(FROZEN)
     if not frozen:
         print("no bench/frozen.json; run `freeze` on a calibration first")
@@ -313,12 +325,14 @@ def ab(args: argparse.Namespace) -> int:
     if drift:
         print("refusing: tasks changed since the freeze\n  " + "\n  ".join(drift))
         return 1
+    order = [CANDIDATE, *(arm for arm in specs if arm != CANDIDATE)]
     runs = []
     for rep in range(1, args.reps + 1):
         for index, entry in enumerate(picked):
             runs += [{"key": {"task": f"{entry['source']}:{entry['task']}", "arm": arm, "rep": rep,
                               "model": args.model}, "source": entry["source"], "name": entry["task"],
-                      "split": entry["split"]} for arm in arm_order(index, rep)]
+                      "split": entry["split"]} for arm in arm_order(order, index, rep)]
+    print("arms: " + ", ".join(f"{arm} = {spec}" for arm, spec in specs.items()))
     if not confirm(runs, args.n, args.yes):
         return 0
     path = token_file(args)
@@ -327,12 +341,12 @@ def ab(args: argparse.Namespace) -> int:
     plan = {"name": exp.name, "kind": "ab", "created": stamp(), "model": args.model, "judge_model": args.judge_model,
             "split": args.split, "sources": args.sources, "reps": args.reps, "frozen_sha256": sha256_file(FROZEN),
             "prereg_sha256": sha256_file(prereg),
-            "arms": package_arms(exp, {"baseline": args.baseline, "candidate": args.candidate}),
+            "arms": plan_arms(exp, specs),
             "runs": runs, "max_concurrent": args.n, "token_file": path.as_posix()}
     if args.endpoint:
         plan["endpoint"] = args.endpoint
     for arm, info in plan["arms"].items():
-        print(f"{arm}: {info['shellmode']} {info['commit'][:12]} package {info['sha256'][:16]}")
+        print(f"{arm}: {describe(info)}" + (f" package {info['sha256'][:16]}" if "sha256" in info else ""))
     return start(exp, plan)
 
 
@@ -560,9 +574,10 @@ def parser() -> argparse.ArgumentParser:
                          help="freeze only these sources; frozen.json then lists only their tasks")
     command.set_defaults(run=freeze_cmd)
 
-    command = commands.add_parser("ab", help="baseline ref against a candidate ref, in the background")
-    command.add_argument("--baseline", required=True, help="git ref")
-    command.add_argument("--candidate", default=pack.WORKTREE, help="git ref; default the working tree")
+    command = commands.add_parser("ab", help="baseline arms against a candidate arm, in the background")
+    command.add_argument("--baseline", required=True, nargs="+",
+                         help="git ref or pi:<preset>; name each of several as name=spec")
+    command.add_argument("--candidate", default=pack.WORKTREE, help="git ref or pi:<preset>; default the working tree")
     command.add_argument("--split", required=True, choices=suite.SPLITS)
     command.add_argument("--sources", nargs="*", choices=suite.SOURCES, help="only these sources' tasks; default all")
     command.add_argument("--reps", type=int, default=3)
