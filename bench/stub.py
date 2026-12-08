@@ -1,8 +1,8 @@
 """A host HTTP server that speaks enough of Anthropic's streaming Messages API for Pi.
 
 Dry runs point Pi here instead of Anthropic. As the agent's endpoint it plays two turns: a bash call
-that probes the container, or a codemode script that runs the probe through bash when Pi declares no bash
-tool, then a final answer. As the judge's endpoint it answers in text at once. In "limit" mode it answers
+that probes the container, or a codemode script that runs the probe through bash and lists ALL_TOOLS when Pi
+declares codemode, then a final answer. As the judge's endpoint it answers in text at once. In "limit" mode it answers
 every request with a 429, to test the runner's pause.
 Every request is saved, with the Authorization header reduced to its scheme and a hash.
 """
@@ -25,7 +25,9 @@ PROBE = (
     "if command -v shellmode >/dev/null; then shellmode --list; else tool --list; fi"
 )
 # In a codemode script, `tools.bash` resolves to an object whose `output` holds what the command printed.
-CODEMODE_PROBE = f"return (await tools.bash({{ command: {json.dumps(PROBE)} }})).output;"
+# A script that reads ALL_TOOLS waits for every MCP server to connect, so the names show what scripts can call.
+CODEMODE_PROBE = (f"const probe = (await tools.bash({{ command: {json.dumps(PROBE)} }})).output;\n"
+                  "return probe + ALL_TOOLS.map((tool) => tool.name).join(\"\\n\");")
 
 
 class Usage(NamedTuple):
@@ -150,10 +152,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         turn = turns_so_far(body)
         if self.server.mode == "agent" and turn == 0 and ("bash" in tools or "codemode" in tools):
             reply = "tool_use"
-            if "bash" in tools:
-                name, probe = tools["bash"], {"command": PROBE}
-            else:
+            # Codemode first, so an arm that has it shows that its scripts reach the task's MCP servers.
+            if "codemode" in tools:
                 name, probe = tools["codemode"], {"code": CODEMODE_PROBE}
+            else:
+                name, probe = tools["bash"], {"command": PROBE}
             events = reply_events(model, 0, {"type": "tool_use", "id": "toolu_stub0", "name": name, "input": {}},
                                   {"type": "input_json_delta", "partial_json": json.dumps(probe)}, "tool_use")
         else:

@@ -14,7 +14,8 @@ STOCK = "pi:"
 # Each preset's settings.json. An empty one writes no file.
 PRESETS: dict[str, dict] = {
     "default": {},  # what a user has after installing Pi
-    "codemode": {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}},  # codemode's cheapest mode
+    # Codemode in its `only` mode: the model sees codemode alone and reaches every other tool from scripts.
+    "codemode": {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}},
 }
 NAME = re.compile(r"[a-z][a-z0-9-]*")
 
