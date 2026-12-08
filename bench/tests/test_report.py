@@ -176,6 +176,24 @@ def test_ab_report_states_the_primary_statistic_and_the_gate():
     assert "t4 candidate rep 1: errored, boom" in text
 
 
+def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_its_own_heading():
+    plan = {"name": "x", "kind": "ab", "model": "m", "judge_model": "j",
+            "arms": {"codemode": {"pi": "codemode", "settings": {"defaultTools": ["+codemode"]}},
+                     "default": {"pi": "default", "settings": {}},
+                     "candidate": {"shellmode": "main", "commit": "1" * 40}}}
+    recs = []
+    for task, (cand, codemode, default) in {"t1": (1.0, 2.0, 4.0), "t2": (2.0, 1.0, 4.0)}.items():
+        recs += [run(task, "candidate", 1, cost=cand), run(task, "codemode", 1, solved=False, cost=codemode),
+                 run(task, "default", 1, cost=default)]
+    text = report_md(plan, recs)
+    assert "arms: codemode = pi:codemode, default = pi:default, candidate = main (111111111111)\n" in text
+    codemode, default = text.split("\n## Candidate against codemode\n")[1].split("\n## Candidate against default\n")
+    assert "R = 1.000 over 2 tasks (geomean of median candidate / median codemode cost)" in codemode
+    assert "Candidate solved 2, codemode 0 over 2 (task, rep) pairs graded in both arms" in codemode
+    assert f"R = {(1 / 4 * 2 / 4) ** 0.5:.3f} over 2 tasks (geomean of median candidate / median default cost)" in default
+    assert "Candidate solved 2, default 2 over 2 (task, rep) pairs graded in both arms" in default
+
+
 def error_of(reason: str) -> str:
     key = RunKey("shellbench:t1", "candidate", 1, "m")
     return record({"key": asdict(key), "name": "t1", "source": "shellbench"},
