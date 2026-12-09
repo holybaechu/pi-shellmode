@@ -18,6 +18,8 @@ import type { Shell } from "./command.ts";
 
 export type ShellExecute = ReturnType<typeof createBashToolDefinition>["execute"];
 
+export type ShellResult = Awaited<ReturnType<ShellExecute>>;
+
 /** Builds a shell tool override's `execute` that runs each call after `adjust` has changed its spawn. */
 export type ShellTransport = (pi: ExtensionAPI, adjust: (spawn: BashSpawnContext) => BashSpawnContext) => ShellExecute;
 

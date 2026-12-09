@@ -6,7 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
-import type { ShellExecute } from "./transport.ts";
+import type { ShellResult } from "./transport.ts";
 
 export interface OutputCap {
 	readonly maxLines: number;
@@ -16,7 +16,6 @@ export interface OutputCap {
 /** 10 KiB and 256 lines. */
 export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 10_240, maxLines: 256 };
 
-type ShellResult = Awaited<ReturnType<ShellExecute>>;
 type Content = ShellResult["content"];
 
 /**
