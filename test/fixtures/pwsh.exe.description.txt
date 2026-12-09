@@ -1,4 +1,4 @@
-Execute a PowerShell command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.
+Execute a PowerShell command in the current working directory. Returns stdout and stderr. Output over 256 lines or 10.0KB keeps its head and tail, and a line between them names the temp file with the full output. Optionally provide a timeout in seconds.
 
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipelines, loops, and other commands.
 - `shellmode <group> <tool> --key value`, with the flags each tool lists below. `<json>` flags take JSON.

@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
+import { formatSize, truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { ShellExecute } from "./transport.ts";
 
 export interface OutputCap {
@@ -15,6 +15,14 @@ export interface OutputCap {
 
 /** 10 KiB and 256 lines. */
 export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 10_240, maxLines: 256 };
+
+/** What Pi's shell tools say about truncating their output, which the cap makes untrue. A test pins it to Pi's words. */
+export const PI_LIMIT = "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file.";
+
+/** A shell tool's description with {@link PI_LIMIT} told in the cap's terms, or as it is when Pi words it otherwise. */
+export function describeCap(description: string, { maxLines, maxBytes }: OutputCap): string {
+	return description.replace(PI_LIMIT, () => `Output over ${maxLines} lines or ${formatSize(maxBytes)} keeps its head and tail, and a line between them names the temp file with the full output.`);
+}
 
 type ShellResult = Awaited<ReturnType<ShellExecute>>;
 type Content = ShellResult["content"];
