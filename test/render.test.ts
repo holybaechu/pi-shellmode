@@ -80,6 +80,12 @@ describe("renderView", () => {
 		assert.equal(view({ rows }), 'rows[2]{note,code,flag,text}:\n  "a, b","3","true","say \\"hi\\""\n  "line\\nbreak","007","null"," padded"\n');
 		assert.equal(view({ note: "a, b", quote: 'say "hi"', list: "- item", tag: "<b>", empty: "" }), 'note: a, b\nquote: say "hi"\nlist: "- item"\ntag: <b>\nempty: ""\n');
 		assert.equal(view({ cut: "a \ud83d", whole: "a \u{1F600}" }), 'cut: "a \\ud83d"\nwhole: a \u{1F600}\n');
+		assert.equal(renderView('{"k": "1e5", "n": 1e5, "sep": "a\u2028b"}\n'), 'k: "1e5"\nn: 1e5\nsep: "a\u2028b"\n');
+		assert.equal(view({ tags: ["a,b", "c"] }), 'tags[2]: "a,b",c\n');
+	});
+
+	test("shows a list item's string that holds JSON as a string", () => {
+		assert.equal(view({ items: [{ a: 1 }, JSON.stringify({ b: 2, c: 3 })] }), 'items[2]:\n  - a: 1\n  - "{\\"b\\":2,\\"c\\":3}"\n');
 	});
 
 	test("prints each number as the JSON spells it", () => {
@@ -116,9 +122,10 @@ describe("renderView", () => {
 		assert.equal(view({ "foo-bar": 1, _x1: 2, rows }), '"foo-bar": 1\n_x1: 2\nrows[2]{"content-type",n}:\n  a,1\n  b,2\n');
 	});
 
-	test("gives no view of an object whose integer-like keys JavaScript would reorder, and leaves a string that holds one as it is", () => {
+	test("gives no view of an object with an integer-like key, which JavaScript lists first, and leaves a string that holds one as it is", () => {
 		assert.equal(renderView('{"30": "gold", "4": "silver", "17": "bronze", "note": "ranked best first"}\n'), undefined);
 		assert.equal(renderView('{"ok": true, "ranks": {"2": "b", "1": "a"}}\n'), undefined);
+		assert.equal(renderView('{"ranks": {"1": "a", "2": "b"}, "ok": true}\n'), undefined);
 		assert.equal(renderView('{"ok": true, "ranks": "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"}\n'), 'ok: true\nranks: "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"\n');
 	});
 
@@ -175,6 +182,18 @@ describe("showViews", () => {
 		const table = '{"rows": [{"x": {"a":1,"b":2}}, {"x": {"c":3}}]}\n';
 		const row = '  {"a":1,"b":2}\n';
 		assert.equal(showViews(table + row, [table, row]), 'rows[2]{x}:\n  {"a":1,"b":2}\n  {"c":3}\na: 1\nb: 2\n');
+	});
+
+	test("leaves the longest text a call printed as it is when it has no view, with what another call printed inside it", () => {
+		const row = '    {"a": 1, "b": 2}\n';
+		const ranked = `{\n  "30": "gold",\n  "items": [\n${row}  ]\n}\n`;
+		assert.equal(showViews(ranked + row, [row, ranked]), `${ranked}a: 1\nb: 2\n`);
+		const lines = `${printed}{"c": 3}\n`;
+		assert.equal(showViews(printed + lines, [printed, lines]), `a: 1\nb: 2\n${lines}`);
+	});
+
+	test("leaves a text that ends no line where it is", () => {
+		assert.equal(showViews(`${printed.trimEnd()} and more\n`, [printed.trimEnd()]), `${printed.trimEnd()} and more\n`);
 	});
 
 	test("puts a view with $ patterns in as it is", () => {

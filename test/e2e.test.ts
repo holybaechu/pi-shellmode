@@ -369,7 +369,7 @@ describe("a JSON result", () => {
 		const call = (text: string) => `shellmode tools ticket --subject "[L2] Data migration failing" --description "${text}"`;
 		assert.equal((await records.bash(call(description))).output, ticket(description));
 		// An empty variable leaves the space before it, which the view shows.
-		assert.equal((await records.bash(call(`${description} $SIGNATURE`))).output, ticket(JSON.stringify(`${description} `)));
+		assert.equal((await records.bash(`unset SIGNATURE; ${call(`${description} $SIGNATURE`)}`)).output, ticket(JSON.stringify(`${description} `)));
 	});
 });
 

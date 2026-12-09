@@ -3,9 +3,9 @@
 //   key: value              a scalar. A string is bare unless it could read as another value or holds a delimiter.
 //   key:                    an object, its fields indented below it
 //   key[3]: a,b,c           an array of scalars
-//   key[3]{id,cells.Rule}:  an array of objects with the same keys in the same order, one row each. Nested objects with
-//                           the same keys in the same order become dotted columns. A column with one value in every
-//                           row is named once, in the header. When every column has one value, the first stays.
+//   key[3]{id,cells.Rule}:  an array of two or more objects with the same keys in the same order, one row each. Nested
+//                           objects with the same keys in the same order become dotted columns. A column with one value
+//                           in every row is named once, in the header. When every column has one value, the first stays.
 //   key[3]:                 any other array, one `- ` item each
 //   key|fromjson:           a field's one-line string that holds a JSON object or array with something in it, shown
 //                           parsed: the JSON it holds, not the string's own spacing or escapes. Not in a table.
@@ -42,8 +42,8 @@ export function shellShowsWhole(text: string): boolean {
 }
 
 /**
- * The view of `printed`, what a call printed: undefined unless `printed` is a JSON object or array with something in it
- * and the view is shorter. Its lines end as those of `printed` do.
+ * The view of `printed`, what a call printed, which ends with a newline: undefined unless `printed` is a JSON object or
+ * array with something in it and the view is shorter. Its lines end as those of `printed` do.
  */
 export function renderView(printed: string): string | undefined {
 	const value = container(printed);
@@ -58,25 +58,24 @@ export function renderView(printed: string): string | undefined {
 		throw error;
 	}
 	const end = printed.endsWith("\r\n") ? "\r\n" : "\n";
-	const view = `${lines.join(end)}${printed.endsWith("\n") ? end : ""}`;
+	const view = lines.map((line) => line + end).join("");
 	return view.length < printed.length ? view : undefined;
 }
 
 /**
  * `text` with each text a call printed, which ends a line, replaced by its view where it starts a line, in one pass from
- * the start: where several start, the longest. A view is not read again. PowerShell passes a captured or piped call's
- * text on with `\r\n` line ends, and its view gets them too. A pipe that prefixes each line, such as `sed 's/^/> /'`,
- * leaves the printed text mid-line, and there it stays.
+ * the start: where several start, the longest, which stays as it is when it has no view. A view is not read again.
+ * PowerShell passes a captured or piped call's text on with `\r\n` line ends, and its view gets them too. A pipe that
+ * prefixes each line, such as `sed 's/^/> /'`, leaves the printed text mid-line, and there it stays.
  */
 export function showViews(text: string, printed: readonly string[]): string {
 	const views = new Map<string, string>();
-	for (const form of new Set(printed.flatMap((raw) => [raw, raw.replace(/\r?\n/g, "\r\n")]))) {
-		const view = text.includes(form) ? renderView(form) : undefined;
-		if (view !== undefined) views.set(form, view);
+	for (const form of new Set(printed.flatMap((raw) => (raw.endsWith("\n") ? [raw, raw.replace(/\r?\n/g, "\r\n")] : [])))) {
+		if (text.includes(form)) views.set(form, renderView(form) ?? form);
 	}
 	const forms = [...views.keys()].sort((a, b) => b.length - a.length);
 	let shown = "";
-	// Each step starts a line: a text a call printed ends one.
+	// Each step starts a line, as each form ends one.
 	for (let at = 0; at < text.length; ) {
 		const form = forms.find((form) => text.startsWith(form, at));
 		const end = form === undefined ? text.indexOf("\n", at) + 1 || text.length : at + form.length;
@@ -93,24 +92,24 @@ const INDEX = /^(?:0|[1-9]\d*)$/;
 const STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
 
 /**
- * The value `text` holds as JSON, or undefined when it holds none, an object whose keys JavaScript would reorder, or an
- * object that names a key twice, of which JavaScript keeps one.
+ * The value `text` holds as JSON, or undefined when it holds none, an object with an integer-like key, which JavaScript
+ * lists first whatever order the JSON gives, or an object that names a key twice, of which JavaScript keeps one.
  */
 function parse(text: string): Json | undefined {
 	let members = 0;
-	let reordered = false;
+	let indexed = false;
 	try {
 		const value = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
 			if (typeof value === "number") return new Num(context?.source ?? String(value));
 			if (typeof value === "object" && value !== null && !Array.isArray(value)) {
 				const keys = Object.keys(value);
 				members += keys.length;
-				reordered ||= keys.some((key) => INDEX.test(key));
+				indexed ||= keys.some((key) => INDEX.test(key));
 			}
 			return value;
 		}) as Json;
 		const named = [...text.matchAll(STRING)].filter(([, colon]) => colon !== undefined).length;
-		return reordered || named > members ? undefined : value;
+		return indexed || named > members ? undefined : value;
 	} catch {
 		return undefined;
 	}
