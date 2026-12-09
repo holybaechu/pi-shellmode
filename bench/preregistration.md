@@ -16,13 +16,15 @@ Copy this file, fill in every field, and commit it before `ab --yes`. `ab` store
   - LOSS if R ≥ <1.10> and p < <0.05>.
   - Otherwise no difference.
   - Only a held-out WIN counts as a result. A dev WIN only earns a held-out run.
-- **Sources.** Primary: <all | one source>. Guard: <none | the other sources>. Left out: <none | each with its proof>.
-  - The rule above and the solved gate apply to R over the primary source's tasks. With all sources primary, which is the default, that is every task.
-  - A guard source checks for harm only. It fails when its R ≥ 1.10 with p < 0.05, or when its solved gate fails. A failed guard makes the result a LOSS.
-  - When every source is run, the all-task solved gate guards too. Its failure makes the result a LOSS.
-  - A guard source may be left out of the run only when the candidate cannot behave differently there. State the proof: the changed code is reachable only from a `shellmode` call, and the first request (system prompt and tool declarations) is identical in both arms.
+- **Sources.** Primary: <all | one source>. Guard: <none | sources>. Left out: <none | sources, each with its proof>.
+  - Every source in the split is in exactly one of the three. With all primary, which is the default, Guard and Left out are none, and the rule and the gate cover every task.
+  - With one primary source, the rule applies to R over its tasks and the solved gate to its (task, rep) pairs.
+  - Name one primary source from the diff alone, before any run of the change: only its tasks can reach the changed code. Results already seen for the change do not justify it.
+  - A guard source checks for harm only. It fails when its R ≥ 1.10 with p < 0.05, or when its solved gate fails. When more than one source is run, the all-task solved gate guards too. A WIN with a failed guard is reported as a LOSS.
+  - A source may be left out of the run only when the candidate cannot behave differently there. State the proof: the changed code runs only inside a `shellmode` call, no task of that source gives `shellmode` a tool to call, and on its tasks the first request (system prompt and tool declarations) is identical in both arms.
   - A change to the `shellmode` command surface registers AutomationBench as primary at 5 reps, since only its tasks call `shellmode`.
-  - A change every task sees, such as the prompt or shell output handling, keeps all three sources primary.
+  - A change every task sees, such as the prompt or shell output handling, keeps every source primary.
+  - A source needs at least 6 tasks for its p to fall below 0.05. On dev, SWE-rebench has 4.
 - **Solved gate.** Pair each (task, rep) graded in both arms. W counts the pairs only the candidate solved, L the pairs only the baseline solved. Pairs both arms solved or both failed do not count. The gate FAILS when the exact one-sided sign test gives p < 0.05 that the candidate solves fewer, with p the chance that W + L fair coin flips give W or fewer heads. With W + L = 0, p is 1. A WIN that fails the gate is reported as a LOSS.
 - **Exclusions and reruns.**
   - The runner reruns limits, watchdog kills and infra errors on its own. After 3 errors a run is given up, then excluded and listed.
@@ -35,7 +37,7 @@ Copy this file, fill in every field, and commit it before `ab --yes`. `ab` store
   - The per-task log ratios have a standard deviation of 0.277, and single tasks ranged from 0.76 to 2.61. SWE-rebench spreads most, with 0.44 against 0.13 for AutomationBench and 0.07 for ShellBench.
   - The gate passed with 52 against 49 solved over 72 pairs, p = 0.79.
   - The same code solved fewer runs later in the run: 55 of 72 among each task's 3 earliest runs, 46 of 72 among its 3 latest. `ab` starts both arms of a rep within minutes of each other, so the gate compares only runs that ran side by side.
-  - A rule on fewer than all sources needs each of those sources' own noise figure, from the report's By source table of an A/A on the same model. Here, per source over 8 tasks: AutomationBench R = 0.932, p = 0.15; ShellBench R = 1.070, p = 0.023; SWE-rebench R = 1.201, p = 0.35. Every gate passed.
+  - A per-source rule needs each source's own noise figure, from the report's By source table of an A/A on the same model. Here, per source over 8 tasks: AutomationBench R = 0.932, p = 0.15; ShellBench R = 1.070, p = 0.023; SWE-rebench R = 1.201, p = 0.35. Every gate passed.
 - **Stop rule.** Run every planned run once to a final outcome or give-up. No peeking, no early stop, no added reps.
 - **Several baselines.** The rule and the gate apply to the candidate against each baseline separately.
 

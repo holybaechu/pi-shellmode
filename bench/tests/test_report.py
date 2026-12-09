@@ -184,8 +184,9 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
                      "candidate": {"shellmode": "main", "commit": "1" * 40}}}
     recs = []
     for task, (cand, codemode, default) in {"t1": (1.0, 2.0, 4.0), "t2": (2.0, 1.0, 4.0)}.items():
-        recs += [run(task, "candidate", 1, cost=cand, source=task), run(task, "default", 1, cost=default, source=task),
-                 run(task, "codemode", 1, solved=False, cost=codemode, source=task)]
+        recs += [run(task, "candidate", 1, cost=cand, source=task, agent_sec=100, turns=10),
+                 run(task, "default", 1, cost=default, source=task, agent_sec=400, turns=40),
+                 run(task, "codemode", 1, solved=False, cost=codemode, source=task, agent_sec=200, turns=5)]
     text = report_md(plan, recs)
     assert "arms: codemode = pi:codemode, default = pi:default, candidate = main (111111111111)\n" in text
     codemode, default = text.split("\n## Candidate against codemode\n")[1].split("\n## Candidate against default\n")
@@ -195,6 +196,8 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
     assert "Candidate solved 2, default 2 over 2 (task, rep) pairs graded in both arms" in default
     assert "| t1 | 1 | 0.500 | 1.0000 | 1 | 0 | 1.0000 | PASS |" in codemode
     assert "| t1 | 1 | 0.250 | 1.0000 | 1 | 1 | 1.0000 | PASS |" in default
+    assert "| all | 0.500 | 2.000 | $1.5000 | - |\n| t1 | 0.500 | 2.000 | $1.0000 | - |" in codemode
+    assert "| all | 0.250 | 0.250 | $1.5000 | $4.0000 |\n| t1 | 0.250 | 0.250 | $1.0000 | $4.0000 |" in default
 
 
 def error_of(reason: str) -> str:
@@ -291,10 +294,30 @@ def test_time_and_turns_compare_task_by_task_so_a_missing_run_of_a_short_task_mo
     assert report_md(PLAN, recs).endswith("| all | 1.000 | 1.000 | $1.0000 | $1.0000 |\n")
 
 
-def test_a_solved_run_without_a_cost_does_not_cheapen_cost_per_solved():
-    recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "candidate", 2, cost=None),
+def test_time_and_turns_take_each_task_median_so_one_slow_rep_moves_nothing():
+    recs = [run("t1", arm, rep, agent_sec=sec, turns=sec / 10)
+            for arm, secs in (("candidate", (10, 10, 1000)), ("baseline", (10, 10, 10))) for rep, sec in enumerate(secs)]
+    assert report_md(PLAN, recs).endswith("| all | 1.000 | 1.000 | $1.0000 | $1.0000 |\n")
+
+
+def test_a_time_that_is_not_positive_counts_as_not_recorded():
+    recs = [run("t1", "candidate", 1, agent_sec=-1.0, turns=0), run("t1", "baseline", 1, agent_sec=5.0, turns=3)]
+    assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
+
+
+@pytest.mark.parametrize("missing", [None, 0.0])
+def test_a_solved_run_without_a_cost_does_not_cheapen_cost_per_solved(missing):
+    recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "candidate", 2, cost=missing),
             run("t1", "baseline", 1, cost=1.0), run("t1", "baseline", 2, cost=1.0)]
     assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
+
+
+def test_runs_without_a_source_share_a_row_named_with_a_dash():
+    recs = [run("t1", "candidate", 1, source="a"), run("t1", "baseline", 1, source="a"),
+            run("t2", "candidate", 1), run("t2", "baseline", 1)]
+    text = report_md(PLAN, recs)
+    assert "| - | 1 | 1.000 | 1.0000 | 1 | 1 | 1.0000 | PASS |\n| a | 1 | 1.000 |" in text
+    assert "None" not in text
 
 
 def test_a_single_source_run_prints_no_source_table():
