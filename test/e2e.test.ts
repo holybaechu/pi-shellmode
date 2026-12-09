@@ -64,24 +64,20 @@ test("shellmode output pipes into ordinary commands", async () => {
 test("after cd, shellmode still reaches the bridge, and a relative path reaches the tool as typed", async () => {
 	const { output, isError } = await testSession.bash("mkdir -p sub && cd sub && shellmode tools probe --n 1 --s ../cfg.txt");
 	assert.equal(isError, false, output);
-	assert.deepEqual(JSON.parse(output), { n: 1, s: "../cfg.txt" });
+	assert.equal(output, "n: 1\ns: ../cfg.txt\n");
 });
 
 // Windows keeps a process's working directory from being removed.
 test("shellmode still runs after a command removed the shell's directory", { skip: process.platform === "win32" }, async () => {
 	const { output } = await testSession.bash('mkdir gone && cd gone && rmdir ../gone && shellmode tools probe --n 1; echo "exit=$?"');
-	assert.match(output, /^\{"n":1\}$/m);
+	assert.match(output, /^n: 1$/m);
 	assert.match(output, /exit=0/);
 });
 
 test("arguments reach the tool exactly as typed", async () => {
 	const { output, isError } = await testSession.bash('shellmode tools probe --n 1 --s "// header" && shellmode tools probe --n 2 --s /usr/bin && shellmode tools probe --n 3 --s -');
 	assert.equal(isError, false, output);
-	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line)), [
-		{ n: 1, s: "// header" },
-		{ n: 2, s: "/usr/bin" },
-		{ n: 3, s: "-" },
-	]);
+	assert.equal(output, 'n: 1\ns: // header\nn: 2\ns: /usr/bin\nn: 3\ns: "-"\n');
 });
 
 test("backslashes and long commands reach bash intact", async () => {
@@ -91,7 +87,7 @@ test("backslashes and long commands reach bash intact", async () => {
 	);
 	assert.equal(isError, false, output);
 	assert.equal(await readFile(join(cwd, "bs.js"), "utf8"), `${source}\n`);
-	assert.deepEqual(JSON.parse(output.split("\n", 1)[0]!), { n: 1, s: String.raw`a\\b` });
+	assert.deepEqual(output.split("\n", 2), ["n: 1", String.raw`s: a\\b`]);
 	assert.match(output, /x END\s*$/);
 });
 
@@ -99,7 +95,7 @@ test("& and wait run nested calls in parallel under the bash call", async () => 
 	const before = toolCalls.length;
 	const { id, output, isError } = await testSession.bash("for s in x y z; do shellmode tools probe --n 1 --s $s & done; wait");
 	assert.equal(isError, false, output);
-	assert.deepEqual(output.trim().split("\n").map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
+	assert.deepEqual(output.match(/^s: .$/gm)?.sort(), ["s: x", "s: y", "s: z"]);
 	const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
 	assert.equal(nested.length, 3);
 	for (const call of nested) {
@@ -267,6 +263,116 @@ describe("images", () => {
 	});
 });
 
+describe("a JSON result", () => {
+	let records: TestSession;
+	let uncapped: TestSession;
+	const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `r${index + 1}`, note: null, status: "archived", tags: [] }));
+	/** What `records --count <count>` prints, and what the model reads in its place. */
+	const printed = (count: number) => `${JSON.stringify({ success: true, rows: rows(count) })}\n`;
+	const table = (count: number) => `rows[${count}]{id} (every row also has note=null, status=archived, tags=[]):\n${rows(count).map(({ id }) => `  ${id}\n`).join("")}`;
+	const view = (count: number) => `success: true\n${table(count)}`;
+	/** The same with `--bare`, whose rows hold an id and an index alone: one short line printed, and a view of one line per row. */
+	const bare = (count: number) => `${JSON.stringify({ success: true, rows: rows(count).map(({ id }, n) => ({ id, n })) })}\n`;
+	const bareView = (count: number) => `success: true\nrows[${count}]{id,n}:\n${rows(count).map(({ id }, n) => `  ${id},${n}\n`).join("")}`;
+
+	before(async () => {
+		const tool = (pi: ExtensionAPI) => {
+			pi.registerTool({
+				name: "records",
+				label: "records",
+				description: "List records.",
+				parameters: Type.Object({ count: Type.Integer(), fail: Type.Optional(Type.Boolean()), bare: Type.Optional(Type.Boolean()) }),
+				execute: async (_id, { count, fail, bare: idsOnly }) => {
+					if (fail) throw new Error(JSON.stringify({ success: false, error: "rate limited", rows: rows(count) }));
+					return { content: [{ type: "text", text: (idsOnly ? bare : printed)(count).trim() }], details: undefined };
+				},
+			});
+			pi.registerTool({
+				name: "ticket",
+				label: "ticket",
+				description: "Create a ticket.",
+				parameters: Type.Object({ subject: Type.String(), description: Type.String() }),
+				execute: async (_id, params) => ({ content: [{ type: "text", text: JSON.stringify({ id: 5949442017, ...params, status: 2 }, null, 2) }], details: undefined }),
+			});
+			pi.registerTool({
+				name: "echo",
+				label: "echo",
+				description: "Print a text.",
+				parameters: Type.Object({ text: Type.String() }),
+				execute: async (_id, { text }) => ({ content: [{ type: "text", text }], details: undefined }),
+			});
+		};
+		records = await openSession({ extensionFactories: [createShellmodeExtension(), tool] });
+		uncapped = await openSession({ extensionFactories: [createShellmodeExtension({ outputCap: false }), tool] });
+	});
+
+	after(async () => {
+		await records?.dispose();
+		await uncapped?.dispose();
+	});
+
+	test("printed straight to the output shows its view, and redirected to a file it stays as printed", async () => {
+		assert.equal((await records.bash("shellmode tools records --count 2")).output, view(2));
+		const { output, isError } = await records.bash("shellmode tools records --count 2 > out.json");
+		assert.equal(isError, false, output);
+		assert.equal(output, "(no output)");
+		assert.equal(await readFile(join(records.cwd, "out.json"), "utf8"), printed(2));
+	});
+
+	test("shows the view of each call in one command, and of a failing call's error", async () => {
+		const { output, isError } = await records.bash('shellmode tools records --count 2; shellmode tools records --count 3 --fail; echo "exit=$?"; shellmode tools records --count 2 --fail 2> err.json');
+		assert.equal(isError, true, output);
+		assert.equal(output, `${view(2)}success: false\nerror: rate limited\n${table(3)}exit=1\n\n\nCommand exited with code 1`);
+		assert.equal(await readFile(join(records.cwd, "err.json"), "utf8"), `${JSON.stringify({ success: false, error: "rate limited", rows: rows(2) })}\n`);
+	});
+
+	test("shows the view of a call that printed JSON and then timed out", async () => {
+		const { output, isError } = await records.call("bash", { command: "shellmode tools records --count 2; sleep 30", timeout: 1 });
+		assert.equal(isError, true, output);
+		assert.equal(output, `${view(2)}\n\nCommand timed out after 1 seconds`);
+	});
+
+	test("shows a view within the output cap whole, though what the call printed is over it", async () => {
+		assert.ok(printed(200).length > 10_240);
+		assert.equal((await records.bash("shellmode tools records --count 200")).output, view(200));
+	});
+
+	test("shows what the call printed when only that is within the output cap", async () => {
+		assert.ok(bare(300).length < 10_240 && bareView(300).split("\n").length > 256);
+		assert.equal((await records.bash("shellmode tools records --count 300 --bare")).output, bare(300));
+	});
+
+	test("caps a view when both are over the output cap, and names a file that holds what the shell printed", async () => {
+		assert.ok(bare(1000).length > 10_240);
+		const { output, isError } = await records.bash("shellmode tools records --count 1000 --bare");
+		assert.equal(isError, false, output);
+		const lines = bareView(1000).trimEnd().split("\n");
+		const marker = /^\[\.\.\. 746 lines of the view omitted\. Full output, with the JSON as printed: (.+)\]$/.exec(output.split("\n")[128] ?? "");
+		assert.ok(marker, output);
+		assert.equal(output, [...lines.slice(0, 128), marker[0], ...lines.slice(874)].join("\n"));
+		assert.equal(await readFile(marker[1]!, "utf8"), bare(1000));
+	});
+
+	test("shows the whole view when the output cap is off", async () => {
+		assert.equal((await uncapped.bash("shellmode tools records --count 1000 --bare")).output, bareView(1000));
+	});
+
+	test("leaves a call's view as it is where another call printed the text of one of its rows", async () => {
+		const { output, isError } = await records.bash(`shellmode tools echo --text '{"rows": [{"x": {"a":1,"b":2}}, {"x": {"c":3}}]}'; shellmode tools echo --text '  {"a":1,"b":2}'`);
+		assert.equal(isError, false, output);
+		assert.equal(output, 'rows[2]{x}:\n  {"a":1,"b":2}\n  {"c":3}\na: 1\nb: 2\n');
+	});
+
+	test("shows a long value a flag sent in full, as the shell passed it", async () => {
+		const description = "Escalated from Intercom conversation conv_e1 (Data migration failing) for contact nathan@techstart.io.";
+		const ticket = (shown: string) => `id: 5949442017\nsubject: "[L2] Data migration failing"\ndescription: ${shown}\nstatus: 2\n`;
+		const call = (text: string) => `shellmode tools ticket --subject "[L2] Data migration failing" --description "${text}"`;
+		assert.equal((await records.bash(call(description))).output, ticket(description));
+		// An empty variable leaves the space before it, which the view shows.
+		assert.equal((await records.bash(`unset SIGNATURE; ${call(`${description} $SIGNATURE`)}`)).output, ticket(JSON.stringify(`${description} `)));
+	});
+});
+
 describe("a command named myagent", () => {
 	let myagent: TestSession;
 
@@ -281,7 +387,7 @@ describe("a command named myagent", () => {
 	test("runs the tools, and says its name in the section, its usage and its errors", async () => {
 		const { output, declared } = await myagent.bash('myagent tools probe --n 1\nmyagent --help\nmyagent zappier; echo "exit=$?"');
 		assert.match(declared.get("bash")?.description ?? "", /In this shell, `myagent` runs Pi tools/);
-		assert.match(output, /^\{"n":1\}\nUsage:\n {2}myagent \[--json\] <group> <tool> /);
+		assert.match(output, /^n: 1\nUsage:\n {2}myagent \[--json\] <group> <tool> /);
 		assert.match(output, /unknown group "zappier"\nGroups: tools\nexit=2\n$/);
 		assert.doesNotMatch(output, /\bshellmode\b/);
 	});

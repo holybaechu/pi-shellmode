@@ -450,6 +450,42 @@ describe("runCommand", () => {
 		assert.equal(plain.stdout, "wrote a\n");
 	});
 
+	test("--json prints an MCP tool's data: its own structuredContent, else the JSON its one text part holds, as the server wrote it", async () => {
+		const mcpScope = splitTools("shellmode", [{ ...upload, name: "mcp__drive__upload" }], (name) => (name.startsWith("mcp__drive__") ? "mcp__drive" : undefined), new Map([["mcp__drive", "drive"]]));
+		const command = parseCommand(["--json", "drive", "upload", "--path", "a", "--content", "b"], mcpScope);
+		const text = '{"30": "gold", "4": "silver", "id": 12345678901234567890, "price": 1.0}';
+		const callResult = (structured: object) => async () => outcome({ content: [{ type: "text", text }], structuredContent: structured });
+		const data = await run(command, callResult({ content: [{ type: "text", text }], isError: false }));
+		assert.equal(data.stdout, `${text}\n`);
+		const own = await run(command, callResult({ content: [{ type: "text", text }], structuredContent: { total: 3 } }));
+		assert.equal(own.stdout, '{"total":3}\n');
+		const prose = { content: [{ type: "text", text: "not JSON" }], isError: false };
+		assert.equal((await run(command, callResult(prose))).stdout, `${JSON.stringify(prose)}\n`);
+		const parts = { content: [{ type: "text", text }, { type: "text", text: '{"more": true}' }], isError: false };
+		assert.equal((await run(command, callResult(parts))).stdout, `${JSON.stringify(parts)}\n`);
+		const image = { content: [{ type: "text", text }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }], isError: false };
+		assert.equal((await run(command, callResult(image))).stdout, `${JSON.stringify(image)}\n`);
+		const failed = await run(command, async () => outcome({ content: [{ type: "text", text }], structuredContent: { content: [{ type: "text", text: '{"error": "gone"}' }], isError: true } }, true));
+		assert.deepEqual(failed, { exitCode: 1, stdout: "", stderr: '{"error": "gone"}\n' });
+	});
+
+	test("--json prints the structured output of a tool that is no MCP tool as it is, though it holds a content array", async () => {
+		const command = parseCommand(["--json", "tools", "upload", "--path", "a", "--content", "b"], toolScope);
+		const message = { id: "msg_1", role: "assistant", content: [{ type: "text", text: '{"answer": 42}' }], usage: { output_tokens: 7 } };
+		const reply = await run(command, async () => outcome({ content: [{ type: "text", text: "42" }], structuredContent: message }));
+		assert.equal(reply.stdout, `${JSON.stringify(message)}\n`);
+	});
+
+	test("reports what each call printed, to stdout or stderr", async () => {
+		const reported: string[] = [];
+		const command = parse(["upload", "--path", "a", "--content", "b"]);
+		const json = '{"success": true, "rows": [{"id": "r1", "n": 1}, {"id": "r2", "n": 2}]}';
+		const reply = await runCommand(command, async () => outcome({ content: [{ type: "text", text: json }] }), noImages, (printed) => reported.push(printed));
+		assert.equal(reply.stdout, `${json}\n`);
+		await runCommand(command, async () => outcome({ content: [{ type: "text", text: "wrote a" }] }, true), noImages, (printed) => reported.push(printed));
+		assert.deepEqual(reported, [`${json}\n`, "wrote a\n"]);
+	});
+
 	test("passes the parsed arguments to the tool and maps errors to exit 1 on stderr", async () => {
 		const calls: unknown[] = [];
 		const reply = await run(parse(["upload", "--path", "a", "--content", "b"]), async (name, args) => {
@@ -630,6 +666,7 @@ describe("describeShell with bash syntax", () => {
 				"In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
 				"- `shellmode <group> <tool> --key value`, with the flags `shellmode <group> --list` lists. `<json>` flags take JSON.",
 				"- `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.",
+				"- A call's JSON result is shown compactly wherever the output prints it whole. Pipes, files and variables hold the exact JSON.",
 				"- Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.",
 				"- Run independent calls in parallel with `&` and `wait`.",
 				"Groups:",

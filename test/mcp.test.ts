@@ -93,6 +93,17 @@ for (const exposure of ["deferred", "codemode"] as const) {
 			assert.equal(output, "echo: hi\necho: null\necho: null\n");
 		});
 
+		test("a result that holds JSON shows its view, with --json too, and --json pipes and saves the JSON as the server wrote it", async () => {
+			const call = `shellmode demo --json upper --text '{"rows": [{"id": "a1"}, {"id": "a2"}]}'`;
+			const view = "ROWS[2]{ID}:\n  A1\n  A2\n";
+			assert.equal((await testSession.bash(call.replace(" --json", ""))).output, view);
+			assert.equal((await testSession.bash(call)).output, view);
+			const piped = await testSession.bash(`${call} | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).ROWS[1].ID"`);
+			assert.equal(piped.output, "A2\n");
+			await testSession.bash(`${call} > data.json`);
+			assert.equal(await readFile(join(testSession.cwd, "data.json"), "utf8"), '{"ROWS": [{"ID": "A1"}, {"ID": "A2"}]}\n');
+		});
+
 		test("requests declare bash alone, whose description gives the server one line", async () => {
 			const { declared } = await testSession.bash("true");
 			assert.deepEqual([...declared.keys()], ["bash"]);
