@@ -85,6 +85,38 @@ describe("renderView", () => {
 		// [2]:\n  - [1]: 1\n  - [1]: 2\n
 		assert.equal(renderView("[[1],[2]]\n", {}), undefined);
 	});
+
+	test("gives no view of an empty object, and shows one inside a result", () => {
+		assert.equal(renderView("{}\n", {}), undefined);
+		assert.equal(renderView("{  }\n", {}), undefined);
+		assert.equal(view({ deleted: true, meta: {} }), "deleted: true\nmeta: {}\n");
+	});
+
+	test("quotes a list item that could read as a member", () => {
+		assert.equal(view({ log: ["Note: retry later", { code: 429 }] }), 'log[2]:\n  - "Note: retry later"\n  - code: 429\n');
+		assert.equal(view({ log: ["x[2]: a,b", "rows:", "a:b", { y: 1 }] }), 'log[4]:\n  - "x[2]: a,b"\n  - "rows:"\n  - a:b\n  - y: 1\n');
+	});
+
+	test("quotes a key that a jq path cannot spell bare", () => {
+		const rows = [
+			{ "content-type": "a", n: 1 },
+			{ "content-type": "b", n: 2 },
+		];
+		assert.equal(view({ "foo-bar": 1, _x1: 2, rows }), '"foo-bar": 1\n_x1: 2\nrows[2]{"content-type",n}:\n  a,1\n  b,2\n');
+	});
+
+	test("gives no view of an object whose integer-like keys JavaScript would reorder, and leaves a string that holds one as it is", () => {
+		assert.equal(renderView('{"30": "gold", "4": "silver", "17": "bronze", "note": "ranked best first"}\n', {}), undefined);
+		assert.equal(renderView('{"ok": true, "ranks": {"2": "b", "1": "a"}}\n', {}), undefined);
+		assert.equal(renderView('{"ok": true, "ranks": "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"}\n', {}), 'ok: true\nranks: "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"\n');
+	});
+
+	test("gives no view, and throws nothing, when the JSON is nested deeper than the stack lets the view recurse", () => {
+		const deep = `${"[".repeat(2000)}{"a":1},1${"]".repeat(2000)}\n`;
+		/** Calls `call` with `frames` more frames on the stack, so that some calls run out of stack while rendering. */
+		const deeper = (frames: number, call: () => unknown): unknown => (frames === 0 ? call() : deeper(frames - 1, call));
+		for (let frames = 0; frames < 12_000; frames += 50) assert.equal(deeper(frames, () => renderView(deep, {})), undefined, `${frames} frames`);
+	});
 });
 
 describe("showViews", () => {

@@ -36,8 +36,8 @@ const STEP = "  ";
 
 /** A string never bare: empty, blank at an end, with a control character, or one that reads as a number, a literal, quoted or bracketed text, a reference, or a list item. */
 const NEVER_BARE = /^$|^\s|\s$|[\p{Cc}\u2028\u2029]|^["[{<-]|^(?:true|false|null)$|^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
-/** Also quoted in a field: nothing more, as the value runs to the end of its line. */
-const FIELD = /(?!)/;
+/** Also quoted in a list item, where it could read as a member. */
+const ITEM = /: |:$/;
 /** Also quoted in a table cell or an array of scalars, which commas separate. */
 const CELL = /[,"]/;
 /** Also quoted in the list of a table's shared values, which parentheses close. */
@@ -51,14 +51,20 @@ interface Context {
 
 /**
  * The view of `printed`, what a call printed, given the arguments the call sent: undefined unless `printed` is a JSON
- * object or array and the view is shorter.
+ * object or array with something in it and the view is shorter.
  */
 export function renderView(printed: string, args: Readonly<Record<string, unknown>>): string | undefined {
-	const value = /^\s*[[{]/.test(printed) ? parse(printed) : undefined;
-	if (!isContainer(value)) return undefined;
+	const value = container(printed);
+	if (value === undefined) return undefined;
 	const cx: Context = { lines: [], echo: echoes(args) };
-	if (Array.isArray(value)) field("", value, "", cx);
-	else members(value, "", cx);
+	try {
+		if (Array.isArray(value)) field("", value, "", cx);
+		else members(value, "", cx);
+	} catch (error) {
+		// JSON nested deeper than the stack lets the view recurse.
+		if (error instanceof RangeError) return undefined;
+		throw error;
+	}
 	const view = `${cx.lines.join("\n")}${printed.endsWith("\n") ? "\n" : ""}`;
 	return view.length < printed.length ? view : undefined;
 }
@@ -86,12 +92,28 @@ export function minify(text: string): string | undefined {
 	return value === undefined ? undefined : inline(value);
 }
 
+/** Keys that JavaScript lists first, in ascending order, whatever order the JSON gives them. */
+const INDEX = /^(?:0|[1-9]\d*)$/;
+
+/** The value `text` holds as JSON, or undefined when it holds none, or an object whose keys JavaScript would reorder. */
 function parse(text: string): Json | undefined {
+	let reordered = false;
 	try {
-		return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => (typeof value === "number" ? new Num(context?.source ?? String(value)) : value)) as Json;
+		const value = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
+			if (typeof value === "number") return new Num(context?.source ?? String(value));
+			if (typeof value === "object" && value !== null && !Array.isArray(value)) reordered ||= Object.keys(value).some((key) => INDEX.test(key));
+			return value;
+		}) as Json;
+		return reordered ? undefined : value;
 	} catch {
 		return undefined;
 	}
+}
+
+/** The object or array with something in it that `text` holds as JSON, if it holds one. */
+function container(text: string): Json[] | JsonObject | undefined {
+	const value = /^\s*[[{]/.test(text) ? parse(text) : undefined;
+	return isContainer(value) && Object.keys(value).length > 0 ? value : undefined;
 }
 
 function isObject(value: Json | undefined): value is JsonObject {
@@ -112,11 +134,12 @@ function field(name: string, value: Json, indent: string, cx: Context): void {
 	const reference = cx.echo(value);
 	if (reference !== undefined) return void line(reference);
 	if (typeof value === "string" && name !== "") {
-		const held = embedded(value);
+		const held = container(value);
 		if (held !== undefined) return field(`${name}|fromjson`, held, indent, cx);
 	}
 	if (Array.isArray(value)) return array(name, value, indent, cx);
-	if (!isObject(value)) return void line(scalar(value, FIELD));
+	// Without a name, the value is a list item.
+	if (!isObject(value)) return void line(scalar(value, name === "" ? ITEM : undefined));
 	if (Object.keys(value).length === 0) return void line("{}");
 	if (name !== "") cx.lines.push(`${indent}${name}:`);
 	members(value, name === "" ? indent : indent + STEP, cx);
@@ -176,15 +199,15 @@ function cell(value: Json, quoted: RegExp, cx: Context): string {
 	return cx.echo(value) ?? (isContainer(value) ? inline(value) : scalar(value, quoted));
 }
 
-function scalar(value: null | boolean | string | Num, quoted: RegExp): string {
+function scalar(value: null | boolean | string | Num, quoted?: RegExp): string {
 	if (value instanceof Num) return value.text;
 	if (typeof value !== "string") return String(value);
-	return NEVER_BARE.test(value) || quoted.test(value) ? JSON.stringify(value) : value;
+	return NEVER_BARE.test(value) || quoted?.test(value) ? JSON.stringify(value) : value;
 }
 
-/** A key as a jq path spells it: bare, or quoted when it is not one word. */
+/** A key as a jq path spells it: bare when `.key` reaches it, else quoted. */
 function keyText(key: string): string {
-	return /^[A-Za-z_][\w-]*$/.test(key) ? key : JSON.stringify(key);
+	return /^[A-Za-z_]\w*$/.test(key) ? key : JSON.stringify(key);
 }
 
 function pathText(path: readonly string[]): string {
@@ -208,12 +231,6 @@ function canonical(value: unknown): string {
 		return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonical(object[key])}`).join(",")}}`;
 	}
 	return JSON.stringify(value) ?? "null";
-}
-
-/** The object or array that a string holds as JSON, when it holds one with something in it. */
-function embedded(text: string): Json[] | JsonObject | undefined {
-	const value = /^\s*[[{]/.test(text) ? parse(text) : undefined;
-	return isContainer(value) && Object.keys(value).length > 0 ? value : undefined;
 }
 
 /**
