@@ -50,7 +50,7 @@ def ab_argv(tmp_path, monkeypatch, tasks):
 
 
 @pytest.mark.parametrize("baselines, refusal", [
-    (["pi:nope"], "pi:nope: no such preset; known: pi:default, pi:codemode"),
+    (["pi:nope"], "pi:nope: no such preset; known: pi:default, pi:codemode, pi:direct"),
     (["main", "pi:codemode"], "main: with several baselines, name each one as name=spec"),
     (["a=main", "a=pi:codemode"], "a: two baselines have this name"),
     (["candidate=main"], "candidate: an arm name matches [a-z][a-z0-9-]* and is not candidate"),
@@ -62,11 +62,12 @@ def test_ab_refuses_baselines_it_cannot_name_or_run_before_anything_else(tmp_pat
     assert capsys.readouterr().out == f"refusing: {refusal}\n"
 
 
-def test_a_stock_arm_plans_its_preset_and_settings_and_packs_nothing(tmp_path):
-    planned = cli.plan_arms(tmp_path, {"codemode": "pi:codemode", "default": "pi:default"})
-    assert planned == {"codemode": {"pi": "codemode",
+def test_a_stock_arm_plans_its_preset_settings_and_exposure_and_packs_nothing(tmp_path):
+    planned = cli.plan_arms(tmp_path, {"codemode": "pi:codemode", "default": "pi:default", "direct": "pi:direct"})
+    assert planned == {"codemode": {"pi": "codemode", "exposure": None,
                                     "settings": {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}},
-                       "default": {"pi": "default", "settings": {}}}
+                       "default": {"pi": "default", "settings": {}, "exposure": None},
+                       "direct": {"pi": "direct", "settings": {}, "exposure": "direct"}}
     assert list(tmp_path.iterdir()) == []
 
 

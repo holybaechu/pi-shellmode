@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from dry import missing_tools
+from dry import Outcome, check_agent, missing_tools
 
 
 @pytest.mark.parametrize("probe, missing", [
@@ -14,3 +16,33 @@ from dry import missing_tools
 ])
 def test_missing_tools_reads_each_tools_version_line(probe, missing):
     assert missing_tools(probe) == missing
+
+
+def captured(tmp_path, tools: list[str]):
+    """An Outcome whose endpoint saw a tool call then an answer, each declaring these tools."""
+    capture = tmp_path / "capture"
+    capture.mkdir()
+    for number, reply in enumerate(("tool_use", "text"), start=1):
+        body = {"model": "m", "system": "", "tools": [{"name": name, "input_schema": {}} for name in tools],
+                "messages": []}
+        record = {"path": "/v1/messages", "headers": {}, "auth": {}, "body": body, "reply": reply}
+        (capture / f"{number:04d}.json").write_text(json.dumps(record), encoding="utf-8")
+    return Outcome("x", tmp_path / "job", capture)
+
+
+@pytest.mark.parametrize("tools, declared", [
+    (["read", "bash", "edit", "write", "mcp__zapier__gmail_find_email"], True),
+    (["read", "bash", "edit", "write"], False),
+    (["read", "bash", "edit", "write", "mcp__other__gmail_find_email"], False),
+])
+def test_a_direct_arm_passes_only_when_its_requests_declare_the_task_mcp_tools(tmp_path, tools, declared):
+    outcome = captured(tmp_path, tools)
+    check_agent(outcome, "t", "m", ["zapier"], {"pi": "direct", "settings": {}, "exposure": "direct"})
+    assert ("declares none of the zapier MCP server's tools" not in outcome.failures) == declared
+    assert not [failure for failure in outcome.failures if failure.startswith("declares tools")]
+
+
+def test_an_arm_that_reaches_mcp_through_codemode_must_not_declare_mcp_tools(tmp_path):
+    outcome = captured(tmp_path, ["read", "bash", "edit", "write", "codemode", "mcp__zapier__gmail_find_email"])
+    check_agent(outcome, "t", "m", ["zapier"], {"pi": "default", "settings": {}})
+    assert "declares MCP tools ['mcp__zapier__gmail_find_email'], expected none" in outcome.failures

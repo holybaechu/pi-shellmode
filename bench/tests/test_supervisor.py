@@ -232,13 +232,21 @@ def config_for(source: str, name: str, jobs_dir: Path) -> dict:
     return supervisor.job_config(PLAN, run, jobs_dir)[0]
 
 
-def test_a_stock_arm_runs_stock_pi_with_its_presets_settings_and_no_package(tmp_path, local_tasks):
-    codemode = {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}
-    plan = PLAN | {"arms": {"codemode": {"pi": "codemode", "settings": codemode}}}
-    run = {"key": {"task": "shellbench:t1", "arm": "codemode", "rep": 1, "model": "m"}, "source": "shellbench",
+CODEMODE = {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}
+
+
+@pytest.mark.parametrize("arm, kwargs", [
+    ({"pi": "direct", "settings": {}, "exposure": "direct"}, {"pi": "direct", "settings": {}, "exposure": "direct"}),
+    # A plan written before presets had an exposure runs as it did: Pi's default.
+    ({"pi": "codemode", "settings": CODEMODE}, {"pi": "codemode", "settings": CODEMODE, "exposure": None}),
+])
+def test_a_stock_arm_runs_stock_pi_with_its_presets_settings_and_exposure_and_no_package(tmp_path, local_tasks, arm,
+                                                                                       kwargs):
+    plan = PLAN | {"arms": {"stock": arm}}
+    run = {"key": {"task": "shellbench:t1", "arm": "stock", "rep": 1, "model": "m"}, "source": "shellbench",
            "name": local_tasks("t1", None)}
     config = supervisor.job_config(plan, run, tmp_path)[0]
-    assert config["agents"][0]["kwargs"] == {"pi": "codemode", "settings": codemode}
+    assert config["agents"][0]["kwargs"] == kwargs
 
 
 def harbor_agent_timeout(config: dict, own: float | None) -> float | None:
