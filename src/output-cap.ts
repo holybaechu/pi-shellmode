@@ -23,9 +23,10 @@ export const PI_LIMIT = "Output is truncated to last 2000 lines or 50KB (whichev
 const size = (bytes: number): string => (bytes % 1024 ? `${bytes} bytes` : `${bytes / 1024}KB`);
 
 /**
- * A shell tool's description with {@link PI_LIMIT} told in the cap's terms. Pi cuts first, so each limit is the
- * smaller of the cap's and Pi's. A cap no tighter than Pi's on either leaves Pi's words, which stay the better account
- * of it, as does a Pi that words it otherwise.
+ * A shell tool's description with {@link PI_LIMIT} told in the cap's terms. Pi cuts the shell's text first, so each
+ * limit is the smaller of the cap's and Pi's. A view of what Pi kept can have more lines than Pi's limit, and counts
+ * against the cap's own. A cap no tighter than Pi's on either leaves Pi's words, which stay the better account of it,
+ * as does a Pi that words it otherwise.
  */
 export function describeCap(description: string, { maxLines, maxBytes }: OutputCap): string {
 	if (maxLines >= DEFAULT_MAX_LINES && maxBytes >= DEFAULT_MAX_BYTES) return description;

@@ -199,6 +199,14 @@ describe("capOutput with a view", () => {
 		const output = `${numbers(1, 300).join(",")}\n`;
 		assert.equal(text(await withoutTempDir(() => run(output))), view(output));
 	});
+
+	test("holds a view of more lines than Pi keeps to the cap's own line limit, not to Pi's", async () => {
+		// One line of text, which Pi keeps whole, with a view of more lines than Pi's 2,000.
+		const loose: OutputCap = { maxLines: 5000, maxBytes: 20_480 };
+		const output = `${numbers(1, 2100).join(",")}\n`;
+		const result = await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), loose, "bash", view);
+		assert.equal(text(result), view(output));
+	});
 });
 
 describe("the default cap through bash", () => {
