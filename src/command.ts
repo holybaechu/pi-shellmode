@@ -1,6 +1,6 @@
 import { EXIT } from "./protocol.mjs";
 import type { BridgeReply } from "./protocol.mjs";
-import { minify, type Printed } from "./render.ts";
+import type { Printed } from "./render.ts";
 
 /** What the command needs to know about a callable Pi tool. `ctx.tools` entries satisfy it. */
 export interface ToolSpec {
@@ -15,6 +15,8 @@ export interface CommandTool extends ToolSpec {
 	readonly piName?: string;
 	/** The tool's `promptGuidelines`, which the description section, `--list` and `--help` show. */
 	readonly guidelines?: readonly string[];
+	/** Whether the tool is an MCP server's, whose structured output Pi gives as the server's whole call result. */
+	readonly mcp?: boolean;
 }
 
 /** The group of the tools of no namespace. */
@@ -140,7 +142,7 @@ export function splitTools(
 	const groups = [...namespaced].map(([namespace, { name, tools }]): Group => ({
 		name,
 		namespace,
-		tools: leaves(tools, namespace).map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name) })),
+		tools: leaves(tools, namespace).map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name), mcp: namespace.startsWith("mcp__") })),
 	}));
 	return { command, groups: [{ name: TOOLS_GROUP, tools: own }, ...groups] };
 }
@@ -390,7 +392,7 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, att
 			const outcome = await callTool(command.tool.piName ?? command.tool.name, command.args);
 			const { content, structuredContent } = outcome.result;
 			const printed = withNewline(
-				command.json && structuredContent !== undefined ? jsonOf(structuredContent) : content.map((part) => partText(part, attach)).join("\n"),
+				command.json && structuredContent !== undefined ? jsonOf(structuredContent, command.tool.mcp === true) : content.map((part) => partText(part, attach)).join("\n"),
 			);
 			report({ raw: printed, args: command.typed });
 			return outcome.isError ? { exitCode: EXIT.toolError, stdout: "", stderr: printed } : { exitCode: EXIT.ok, stdout: printed, stderr: "" };
@@ -400,14 +402,24 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, att
 
 /**
  * What `--json` prints of a tool's structured output. For an MCP tool, Pi gives the whole call result, and the data is
- * its own `structuredContent`, else the JSON its one text part holds.
+ * its own `structuredContent`, else the JSON its one text part holds, as the server wrote it.
  */
-function jsonOf(structured: unknown): string {
-	if (!isCallResult(structured)) return JSON.stringify(structured);
-	if (structured.structuredContent !== undefined) return JSON.stringify(structured.structuredContent);
-	const [part, ...rest] = structured.content;
-	const data = rest.length === 0 && part?.type === "text" && typeof part.text === "string" ? minify(part.text) : undefined;
-	return data ?? JSON.stringify(structured);
+function jsonOf(structured: unknown, mcp: boolean): string {
+	if (mcp && isCallResult(structured)) {
+		if (structured.structuredContent !== undefined) return JSON.stringify(structured.structuredContent);
+		const [part, ...rest] = structured.content;
+		if (rest.length === 0 && part?.type === "text" && typeof part.text === "string" && isJson(part.text)) return part.text;
+	}
+	return JSON.stringify(structured);
+}
+
+function isJson(text: string): boolean {
+	try {
+		JSON.parse(text);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 /** An MCP call result: an object whose `content` is an array of typed parts. */

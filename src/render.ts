@@ -95,12 +95,6 @@ export function showViews(text: string, printed: readonly Printed[]): string {
 		}, text);
 }
 
-/** The JSON `text` holds, minified, each number spelled as `text` spells it. Undefined when `text` is no JSON. */
-export function minify(text: string): string | undefined {
-	const value = parse(text);
-	return value === undefined ? undefined : inline(value);
-}
-
 /** Keys that JavaScript lists first, in ascending order, whatever order the JSON gives them. */
 const INDEX = /^(?:0|[1-9]\d*)$/;
 

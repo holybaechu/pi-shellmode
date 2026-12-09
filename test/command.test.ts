@@ -451,18 +451,26 @@ describe("runCommand", () => {
 		assert.equal(plain.stdout, "wrote a\n");
 	});
 
-	test("--json prints an MCP call result's data: its own structuredContent, else the JSON of its one text part, minified as sent", async () => {
-		const command = parseCommand(["--json", "tools", "upload", "--path", "a", "--content", "b"], toolScope);
-		const text = '{"id": 12345678901234567890, "price": 1.0, "rows": [{"a": 1}]}';
+	test("--json prints an MCP tool's data: its own structuredContent, else the JSON its one text part holds, as the server wrote it", async () => {
+		const mcpScope = splitTools("shellmode", [{ ...upload, name: "mcp__drive__upload" }], (name) => (name.startsWith("mcp__drive__") ? "mcp__drive" : undefined), new Map([["mcp__drive", "drive"]]));
+		const command = parseCommand(["--json", "drive", "upload", "--path", "a", "--content", "b"], mcpScope);
+		const text = '{"30": "gold", "4": "silver", "id": 12345678901234567890, "price": 1.0}';
 		const callResult = (structured: object) => async () => outcome({ content: [{ type: "text", text }], structuredContent: structured });
 		const data = await run(command, callResult({ content: [{ type: "text", text }], isError: false }));
-		assert.equal(data.stdout, '{"id":12345678901234567890,"price":1.0,"rows":[{"a":1}]}\n');
+		assert.equal(data.stdout, `${text}\n`);
 		const own = await run(command, callResult({ content: [{ type: "text", text }], structuredContent: { total: 3 } }));
 		assert.equal(own.stdout, '{"total":3}\n');
 		const prose = { content: [{ type: "text", text: "not JSON" }], isError: false };
 		assert.equal((await run(command, callResult(prose))).stdout, `${JSON.stringify(prose)}\n`);
 		const failed = await run(command, async () => outcome({ content: [{ type: "text", text }], structuredContent: { content: [{ type: "text", text: '{"error": "gone"}' }], isError: true } }, true));
-		assert.deepEqual(failed, { exitCode: 1, stdout: "", stderr: '{"error":"gone"}\n' });
+		assert.deepEqual(failed, { exitCode: 1, stdout: "", stderr: '{"error": "gone"}\n' });
+	});
+
+	test("--json prints the structured output of a tool that is no MCP tool as it is, though it holds a content array", async () => {
+		const command = parseCommand(["--json", "tools", "upload", "--path", "a", "--content", "b"], toolScope);
+		const message = { id: "msg_1", role: "assistant", content: [{ type: "text", text: '{"answer": 42}' }], usage: { output_tokens: 7 } };
+		const reply = await run(command, async () => outcome({ content: [{ type: "text", text: "42" }], structuredContent: message }));
+		assert.equal(reply.stdout, `${JSON.stringify(message)}\n`);
 	});
 
 	test("reports what each call printed, to stdout or stderr, with the arguments it was given", async () => {
