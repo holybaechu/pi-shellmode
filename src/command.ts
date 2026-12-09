@@ -14,6 +14,8 @@ export interface CommandTool extends ToolSpec {
 	readonly piName?: string;
 	/** The tool's `promptGuidelines`, which the description section, `--list` and `--help` show. */
 	readonly guidelines?: readonly string[];
+	/** Whether the tool is an MCP server's, whose structured output Pi gives as the server's whole call result. */
+	readonly mcp?: boolean;
 }
 
 /** The group of the tools of no namespace. */
@@ -75,6 +77,9 @@ export type CallTool = (name: string, args: Record<string, unknown>) => Promise<
 /** Takes an image of a nested call's result for the shell call's own result, and returns the line printed in its place. */
 export type AttachImage = (image: Image) => string;
 
+/** Takes the text a nested call printed. */
+export type ReportPrinted = (printed: string) => void;
+
 /** Pi's built-in tools. The shell reads, lists, searches and edits files itself, and the rest would recurse or nest an orchestrator. */
 const EXCLUDED = new Set(["read", "ls", "grep", "find", "edit", "write", "bash", "powershell", "codemode"]);
 
@@ -135,7 +140,7 @@ export function splitTools(
 	const groups = [...namespaced].map(([namespace, { name, tools }]): Group => ({
 		name,
 		namespace,
-		tools: leaves(tools, namespace).map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name) })),
+		tools: leaves(tools, namespace).map(({ leaf, tool }) => ({ ...tool, name: leaf, piName: tool.name, guidelines: guidelinesOf(tool.name), mcp: namespace.startsWith("mcp__") })),
 	}));
 	return { command, groups: [{ name: TOOLS_GROUP, tools: own }, ...groups] };
 }
@@ -236,6 +241,7 @@ export function describeShell(
 		`In this shell, \`${command}\` runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
 		`- \`${call} --key value\`, with the flags ${flags}. \`<json>\` flags take JSON.`,
 		`- \`${call} --help\` describes a tool. \`${command} --json <group> <tool> ...\` prints its structured output as JSON.`,
+		"- A call's JSON result is shown compactly wherever the output prints it whole. Pipes, files and variables hold the exact JSON.",
 		`- Errors go to stderr with a nonzero exit code. \`${command}\` works only while this ${syntax.shell} call runs.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
 		"Groups:",
@@ -368,10 +374,10 @@ function unknownGroup(name: string, { groups }: CommandScope): string {
 }
 
 /**
- * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool, and
- * `attach` each image of its result.
+ * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool,
+ * `attach` each image of its result, and `report` what a call printed, for its view (src/render.ts).
  */
-export async function runCommand(command: ParsedCommand, callTool: CallTool, attach: AttachImage): Promise<BridgeReply> {
+export async function runCommand(command: ParsedCommand, callTool: CallTool, attach: AttachImage, report: ReportPrinted = () => {}): Promise<BridgeReply> {
 	switch (command.kind) {
 		case "usage":
 			return { exitCode: EXIT.usage, stdout: "", stderr: withNewline(command.message) };
@@ -382,15 +388,41 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, att
 		case "call": {
 			const outcome = await callTool(command.tool.piName ?? command.tool.name, command.args);
 			const { content, structuredContent } = outcome.result;
-			const text =
-				command.json && structuredContent !== undefined
-					? JSON.stringify(structuredContent)
-					: content.map((part) => partText(part, attach)).join("\n");
-			return outcome.isError
-				? { exitCode: EXIT.toolError, stdout: "", stderr: withNewline(text) }
-				: { exitCode: EXIT.ok, stdout: withNewline(text), stderr: "" };
+			const printed = withNewline(
+				command.json && structuredContent !== undefined ? jsonOf(structuredContent, command.tool.mcp === true) : content.map((part) => partText(part, attach)).join("\n"),
+			);
+			report(printed);
+			return outcome.isError ? { exitCode: EXIT.toolError, stdout: "", stderr: printed } : { exitCode: EXIT.ok, stdout: printed, stderr: "" };
 		}
 	}
+}
+
+/**
+ * What `--json` prints of a tool's structured output. For an MCP tool, Pi gives the whole call result, and the data is
+ * its own `structuredContent`, else the JSON its one text part holds, as the server wrote it.
+ */
+function jsonOf(structured: unknown, mcp: boolean): string {
+	if (mcp && isCallResult(structured)) {
+		if (structured.structuredContent !== undefined) return JSON.stringify(structured.structuredContent);
+		const [part, ...rest] = structured.content;
+		if (rest.length === 0 && part?.type === "text" && typeof part.text === "string" && isJson(part.text)) return part.text;
+	}
+	return JSON.stringify(structured);
+}
+
+function isJson(text: string): boolean {
+	try {
+		JSON.parse(text);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** An MCP call result: an object whose `content` is an array of typed parts. */
+function isCallResult(value: unknown): value is { content: CallOutcome["result"]["content"]; structuredContent?: unknown } {
+	if (typeof value !== "object" || value === null || !("content" in value) || !Array.isArray(value.content)) return false;
+	return value.content.every((part: unknown) => typeof part === "object" && part !== null && "type" in part && typeof part.type === "string");
 }
 
 /** A text part's text, the line printed in place of an image with data, or any other part as JSON. */

@@ -54,6 +54,8 @@ Pi's shell tools keep only the last 2,000 lines or 50 KiB of longer output, so t
 
 Each shell's description states these limits in place of Pi's own.
 
+The cap counts the shorter view of each call's JSON ([Output](command.md#output)). When that view is over the cap and the shell's own output is not, the model gets the shell's output. When both are over, the line says it counts lines of the view: `[... 746 lines of the view omitted. Full output, with the JSON as printed: <file>]`. The file always holds the shell's output, never the view.
+
 The exit code, the structured output and the images do not change. The `outputCap` option in [Configuration](configuration.md) changes the limits or turns the cap off.
 
 ## Files
@@ -67,6 +69,7 @@ The exit code, the structured output and the images do not change. The `outputCa
 | `src/bridge.ts` | The pipe or socket server of one shell call |
 | `src/transport.ts` | How each shell gets its command ([Windows](windows.md)) |
 | `src/images.ts` | The images a shell call attaches |
+| `src/render.ts` | The shorter view the model reads of a call's printed JSON |
 | `src/output-cap.ts` | The output cap |
 | `src/dispatcher.mjs` | The client the shims run, in plain JS because Node does not strip types under `node_modules` |
 | `src/protocol.mjs` | The environment variables, exit codes and request and reply shapes that the extension and the client share |

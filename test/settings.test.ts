@@ -139,7 +139,7 @@ describe("a session with the shellmode setting", () => {
 	test("command names the command the model sees and runs", async () => {
 		const { output, declared } = await testSession.bash('myagent tools probe --n 1; shellmode tools probe --n 1; echo "exit=$?"');
 		assert.match(declared.get("bash")?.description ?? "", /In this shell, `myagent` runs Pi tools/);
-		assert.match(output, /^\{"n":1\}\n[^]*exit=127\n$/);
+		assert.match(output, /^n: 1\n[^]*exit=127\n$/);
 	});
 
 	test("declare keeps a tool declared", async () => {
@@ -164,7 +164,7 @@ describe("a session with the shellmode setting and a factory option", () => {
 
 	test("the factory's command wins, and the setting's outputCap still applies", async () => {
 		const { output } = await testSession.bash('myagent tools probe --n 1; fromsettings tools probe --n 1; echo "exit=$?"');
-		assert.match(output, /^\{"n":1\}\n[^]*exit=127\n$/);
+		assert.match(output, /^n: 1\n[^]*exit=127\n$/);
 		assert.equal((await testSession.bash("seq 1 1000")).output, THOUSAND);
 	});
 });
@@ -186,6 +186,6 @@ describe("a session with a shellmode setting of the wrong shape", () => {
 		assert.deepEqual(notices, [
 			'warning: Shellmode: shellmode.command must be one word of letters, digits, _ and - that starts with a letter, and no Windows device name, not "1pi". Shellmode uses "shellmode".',
 		]);
-		assert.equal((await testSession.bash("shellmode tools probe --n 1")).output, '{"n":1}\n');
+		assert.equal((await testSession.bash("shellmode tools probe --n 1")).output, "n: 1\n");
 	});
 });

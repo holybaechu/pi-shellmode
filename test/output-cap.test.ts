@@ -12,7 +12,8 @@ import { createShellmodeExtension, type ShellmodeOptions } from "../src/index.ts
 import { capOutput, DEFAULT_OUTPUT_CAP, describeCap, PI_LIMIT, type OutputCap } from "../src/output-cap.ts";
 import { openSession, type TestSession } from "./session.ts";
 
-const MARKER = /^\[\.\.\. (\d+) lines? omitted\. Full output: (.+)\]$/;
+/** The marker of a cut text, or of a cut view, whose lines are not the file's. */
+const MARKER = /^\[\.\.\. (\d+) lines?(?: of the view)? omitted\. Full output(?:, with the JSON as printed)?: (.+)\]$/;
 
 /** The lines before and after the text's one marker line, and what the marker says. */
 function parseCapped(text: string): { head: string[]; tail: string[]; omitted: number; path: string; marker: string } {
@@ -31,6 +32,21 @@ function numbers(from: number, to: number): string[] {
 
 function text(result: { content: readonly ({ type: "text"; text: string } | { type: "image" })[] }): string {
 	return result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
+/** Runs `call` with a temp dir that does not exist, so no file can be saved there. */
+async function withoutTempDir<T>(call: () => Promise<T>): Promise<T> {
+	const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+	const missing = join(tmpdir(), "no-such-dir", "deeper");
+	Object.assign(process.env, { TMPDIR: missing, TEMP: missing, TMP: missing });
+	try {
+		return await call();
+	} finally {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
 }
 
 describe("capOutput", () => {
@@ -63,6 +79,7 @@ describe("capOutput", () => {
 		assert.deepEqual(capped.head, numbers(1, 5));
 		assert.deepEqual(capped.tail, numbers(96, 100));
 		assert.equal(capped.omitted, 90);
+		assert.equal(capped.marker, `[... 90 lines omitted. Full output: ${capped.path}]`);
 		assert.ok(isAbsolute(capped.path) && !capped.path.includes("\\"), capped.path);
 		assert.equal(await readFile(capped.path, "utf8"), output);
 		// The marker names no word that would tell the model it is being measured.
@@ -126,18 +143,61 @@ describe("capOutput", () => {
 	});
 
 	test("leaves the text whole when it cannot save the full output", async () => {
-		const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
-		const missing = join(tmpdir(), "no-such-dir", "deeper");
-		Object.assign(process.env, { TMPDIR: missing, TEMP: missing, TMP: missing });
-		try {
-			const output = `${numbers(1, 100).join("\n")}\n`;
-			assert.equal(text(await run(output)), output);
-		} finally {
-			for (const [key, value] of Object.entries(saved)) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
-		}
+		const output = `${numbers(1, 100).join("\n")}\n`;
+		assert.equal(text(await withoutTempDir(() => run(output))), output);
+	});
+});
+
+describe("capOutput with a view", () => {
+	const cap: OutputCap = { maxLines: 10, maxBytes: 1000 };
+	/** A view that puts each comma-separated item on a line of its own, as a table puts each row. */
+	const view = (output: string) => output.replaceAll(",", "\n");
+	const run = (output: string, details?: { fullOutputPath?: string; fullOutputError?: string }) =>
+		capOutput(async () => ({ content: [{ type: "text", text: output }], details }), cap, "bash", view);
+
+	test("shows the view when it is within the cap", async () => {
+		assert.equal(text(await run("a,b,c\n")), "a\nb\nc\n");
+	});
+
+	test("shows the text itself when only it is within the cap", async () => {
+		const output = `${numbers(1, 30).join(",")}\n`;
+		assert.equal(text(await run(output)), output);
+		const message = `${output}\n\nCommand timed out after 1 seconds`;
+		await assert.rejects(
+			capOutput(async () => Promise.reject(new Error(message)), cap, "bash", view),
+			(error: Error) => error.message === message,
+		);
+	});
+
+	test("caps the view when both are over the cap, with a marker that counts the view's lines and names a file that holds the text itself", async () => {
+		const output = `${numbers(1, 300).join(",")}\n`;
+		const capped = parseCapped(text(await run(output)));
+		assert.deepEqual(capped.head, numbers(1, 5));
+		assert.deepEqual(capped.tail, numbers(296, 300));
+		assert.equal(capped.marker, `[... 290 lines of the view omitted. Full output, with the JSON as printed: ${capped.path}]`);
+		assert.equal(await readFile(capped.path, "utf8"), output);
+		const piSaved = parseCapped(text(await run(output, { fullOutputPath: "/tmp/pi-bash-0123abcd.log" })));
+		assert.equal(piSaved.path, "/tmp/pi-bash-0123abcd.log");
+	});
+
+	test("shows the whole view when the cap is off, or when Pi truncated the output and could not save it", async () => {
+		const output = `${numbers(1, 300).join(",")}\n`;
+		const off = await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), false, "bash", view);
+		assert.equal(text(off), view(output));
+		assert.equal(text(await run(output, { fullOutputError: "ENOSPC: no space left on device" })), view(output));
+	});
+
+	test("shows the whole view of a thrown error whose output Pi truncated and could not save", async () => {
+		const message = `${numbers(1001, 3000).join(",")}\n\n[Showing lines 1001-3000 of 3000. Could not save the full output: ENOSPC: no space left on device]\n\nCommand aborted`;
+		await assert.rejects(
+			capOutput(async () => Promise.reject(new Error(message)), cap, "bash", view),
+			(error: Error) => error.message === view(message),
+		);
+	});
+
+	test("shows the whole view when both are over the cap and it cannot save the full output", async () => {
+		const output = `${numbers(1, 300).join(",")}\n`;
+		assert.equal(text(await withoutTempDir(() => run(output))), view(output));
 	});
 });
 
