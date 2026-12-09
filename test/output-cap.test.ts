@@ -10,7 +10,8 @@ import { createShellmodeExtension } from "../src/index.ts";
 import { capOutput, type OutputCap } from "../src/output-cap.ts";
 import { openSession, type TestSession } from "./session.ts";
 
-const MARKER = /^\[\.\.\. (\d+) lines? omitted\. Full output: (.+)\]$/;
+/** The marker of a cut text, or of a cut view, whose lines are not the file's. */
+const MARKER = /^\[\.\.\. (\d+) lines?(?: of the view)? omitted\. Full output(?:, with the JSON as printed)?: (.+)\]$/;
 
 /** The lines before and after the text's one marker line, and what the marker says. */
 function parseCapped(text: string): { head: string[]; tail: string[]; omitted: number; path: string; marker: string } {
@@ -61,6 +62,7 @@ describe("capOutput", () => {
 		assert.deepEqual(capped.head, numbers(1, 5));
 		assert.deepEqual(capped.tail, numbers(96, 100));
 		assert.equal(capped.omitted, 90);
+		assert.equal(capped.marker, `[... 90 lines omitted. Full output: ${capped.path}]`);
 		assert.ok(isAbsolute(capped.path) && !capped.path.includes("\\"), capped.path);
 		assert.equal(await readFile(capped.path, "utf8"), output);
 		// The marker names no word that would tell the model it is being measured.
@@ -160,12 +162,12 @@ describe("capOutput with a view", () => {
 		);
 	});
 
-	test("caps the view when both are over the cap, and names a file that holds the text itself", async () => {
+	test("caps the view when both are over the cap, with a marker that counts the view's lines and names a file that holds the text itself", async () => {
 		const output = `${numbers(1, 300).join(",")}\n`;
 		const capped = parseCapped(text(await run(output)));
 		assert.deepEqual(capped.head, numbers(1, 5));
 		assert.deepEqual(capped.tail, numbers(296, 300));
-		assert.equal(capped.omitted, 290);
+		assert.equal(capped.marker, `[... 290 lines of the view omitted. Full output, with the JSON as printed: ${capped.path}]`);
 		assert.equal(await readFile(capped.path, "utf8"), output);
 		const piSaved = parseCapped(text(await run(output, { fullOutputPath: "/tmp/pi-bash-0123abcd.log" })));
 		assert.equal(piSaved.path, "/tmp/pi-bash-0123abcd.log");

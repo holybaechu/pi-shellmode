@@ -65,7 +65,10 @@ async function capText(text: string, cap: OutputCap | false, tool: string, saved
 	const path = saved ?? (await saveOutput(text, tool));
 	// With no file to point at, the model sees the whole view rather than lose its middle.
 	if (path === undefined) return shown;
-	const marker = `[... ${cut.omitted} ${cut.omitted === 1 ? "line" : "lines"} omitted. Full output: ${path.replaceAll("\\", "/")}]`;
+	const lines = `${cut.omitted} ${cut.omitted === 1 ? "line" : "lines"}`;
+	const file = path.replaceAll("\\", "/");
+	// The file's lines are not the view's.
+	const marker = shown === text ? `[... ${lines} omitted. Full output: ${file}]` : `[... ${lines} of the view omitted. Full output, with the JSON as printed: ${file}]`;
 	return [...cut.head, marker, cut.tail].join("\n");
 }
 

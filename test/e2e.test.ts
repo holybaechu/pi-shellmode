@@ -340,7 +340,7 @@ describe("a JSON result", () => {
 		const { output, isError } = await records.bash("shellmode tools records --count 1000 --bare");
 		assert.equal(isError, false, output);
 		const lines = bareView(1000).trimEnd().split("\n");
-		const marker = /^\[\.\.\. 746 lines omitted\. Full output: (.+)\]$/.exec(output.split("\n")[128] ?? "");
+		const marker = /^\[\.\.\. 746 lines of the view omitted\. Full output, with the JSON as printed: (.+)\]$/.exec(output.split("\n")[128] ?? "");
 		assert.ok(marker, output);
 		assert.equal(output, [...lines.slice(0, 128), marker[0], ...lines.slice(874)].join("\n"));
 		assert.equal(await readFile(marker[1]!, "utf8"), bare(1000));
