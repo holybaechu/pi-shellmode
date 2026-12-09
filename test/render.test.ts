@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { keep, renderView, showViews } from "../src/render.ts";
+import { renderView, shellShowsWhole, showViews } from "../src/render.ts";
 
 /** The view of `value` printed as a server prints it, with spaces, and a newline. */
-const view = (value: unknown, args: Record<string, string> = {}) => renderView(`${JSON.stringify(value, null, 1).replaceAll("\n", "")}\n`, args);
+const view = (value: unknown) => renderView(`${JSON.stringify(value, null, 1).replaceAll("\n", "")}\n`);
 
 describe("renderView", () => {
 	test("prints an array of objects with the same keys as a table, one row each, and every other field once", () => {
@@ -51,81 +51,34 @@ describe("renderView", () => {
 		assert.equal(view({ results: [{ count: "2", files }] }), 'results[1]:\n  - count: "2"\n    files|fromjson[2]{id,title}:\n      f1,Plan\n      f2,Budget\n');
 	});
 
-	test("shows a long value that repeats a flag's text as a reference to its flag, and keeps short values and ids", () => {
-		const body = "Hello team,\n\nThe quarterly review moves to Friday at 10:00 UTC. Bring your numbers.\n\nThanks.";
-		const values = { "Request ID": "GDPR-001", Action: "Purged the tickets and deleted the user record" };
-		const args = { to: "team@example.com", body, values: JSON.stringify(values, null, 1), id: "m1" };
-		const message = { id: "m1", to: ["team@example.com"], body_plain: body, body_html: `<p>${body}</p>`, snippet: body.slice(0, 70), cells: values };
-		assert.equal(
-			view({ message }, args),
-			[
-				"message:",
-				"  id: m1",
-				"  to[1]: team@example.com",
-				"  body_plain: <same as --body>",
-				'  body_html: "<p>" + <same as --body> + "</p>"',
-				"  snippet: <first 70 characters of --body>",
-				"  cells: <same as --values>",
-				"",
-			].join("\n"),
-		);
-	});
-
-	test("refers to a JSON flag only for the same JSON, with its keys in the same order and its numbers spelled alike", () => {
-		const name = "a name long enough that the record it is in runs past sixty-four characters";
-		const record = (id: string, first = "id") => (first === "id" ? `{"id": ${id}, "name": "${name}"}` : `{"name": "${name}", "id": ${id}}`);
-		const printed = (id: string, first?: string) => `{"saved": true, "record": ${record(id, first)}}\n`;
-		assert.equal(renderView(printed("12345678901234567890"), { data: record("12345678901234567890") }), "saved: true\nrecord: <same as --data>\n");
-		assert.equal(renderView(printed("12345678901234567000"), { data: record("12345678901234567890") }), `saved: true\nrecord:\n  id: 12345678901234567000\n  name: ${name}\n`);
-		assert.equal(renderView(printed("1"), { data: record("1.0") }), `saved: true\nrecord:\n  id: 1\n  name: ${name}\n`);
-		assert.equal(renderView(printed("1", "name"), { data: record("1") }), `saved: true\nrecord:\n  name: ${name}\n  id: 1\n`);
-	});
-
-	test("refers to a flag whose text is a JSON object or array only for that JSON, so a string equal to the text shows as one", () => {
-		const data = `{"id": 1, "name": "a name long enough that the record it is in runs past sixty-four characters"}`;
-		const stored = JSON.stringify(data);
-		assert.equal(renderView(`{"stored": ${stored}, "copies": [${stored}, ${data}]}\n`, { data }), `stored|fromjson: <same as --data>\ncopies[2]:\n  - ${stored}\n  - <same as --data>\n`);
-		// Integer-like keys give such a flag no reference at all.
-		const ranks = `{"2": "silver", "1": "gold", "note": "the medals of the relay team, ranked by the judges"}`;
-		assert.equal(renderView(`{"ranks": ${JSON.stringify(ranks)}}\n`, { ranks }), `ranks: ${JSON.stringify(ranks)}\n`);
-	});
-
-	test("gives no reference to the start of a flag's text that ends inside a surrogate pair", () => {
-		const body = `${"The team photo is attached, with everyone who joined the offsite this year ".repeat(2)}\u{1F600} and more.`;
-		const cut = body.slice(0, body.indexOf("\u{1F600}") + 1);
-		const whole = body.slice(0, body.indexOf("\u{1F600}") + 2);
-		assert.equal(renderView(`${JSON.stringify({ snippet: cut })}\n`, { body }), `snippet: ${JSON.stringify(cut)}\n`);
-		assert.equal(renderView(`${JSON.stringify({ snippet: whole })}\n`, { body }), `snippet: <first ${[...whole].length} characters of --body>\n`);
-	});
-
 	test("quotes a cell that holds a comma, a newline or a quote, and a string that would read as another value", () => {
 		const rows = [
 			{ note: "a, b", code: "3", flag: "true", text: 'say "hi"' },
 			{ note: "line\nbreak", code: "007", flag: "null", text: " padded" },
 		];
 		assert.equal(view({ rows }), 'rows[2]{note,code,flag,text}:\n  "a, b","3","true","say \\"hi\\""\n  "line\\nbreak","007","null"," padded"\n');
-		assert.equal(view({ note: "a, b", quote: 'say "hi"', list: "- item", ref: "<b>", empty: "" }), 'note: a, b\nquote: say "hi"\nlist: "- item"\nref: "<b>"\nempty: ""\n');
+		assert.equal(view({ note: "a, b", quote: 'say "hi"', list: "- item", tag: "<b>", empty: "" }), 'note: a, b\nquote: say "hi"\nlist: "- item"\ntag: <b>\nempty: ""\n');
 		assert.equal(view({ cut: "a \ud83d", whole: "a \u{1F600}" }), 'cut: "a \\ud83d"\nwhole: a \u{1F600}\n');
 	});
 
 	test("prints each number as the JSON spells it", () => {
-		assert.equal(renderView('{"id": 12345678901234567890, "price": 1.0, "rate": 1e-05}\n', {}), "id: 12345678901234567890\nprice: 1.0\nrate: 1e-05\n");
+		assert.equal(renderView('{"id": 12345678901234567890, "price": 1.0, "rate": 1e-05}\n'), "id: 12345678901234567890\nprice: 1.0\nrate: 1e-05\n");
 	});
 
 	test("gives no view of text that is no JSON object or array", () => {
-		for (const text of ["wrote a\n", '"just a string"\n', "42\n", "{not json}\n", '{"a": 1}\n[image 1 attached: image/png]\n']) assert.equal(renderView(text, {}), undefined, text);
+		for (const text of ["wrote a\n", '"just a string"\n', "42\n", "{not json}\n", '{"a": 1}\n[image 1 attached: image/png]\n']) assert.equal(renderView(text), undefined, text);
 	});
 
 	test("gives no view that is not shorter than what the call printed", () => {
-		assert.equal(renderView('{"a":"b"}\n', {}), "a: b\n");
-		assert.equal(renderView("[]\n", {}), undefined);
+		assert.equal(renderView('{"a":"b"}\n'), "a: b\n");
+		assert.equal(renderView("[]\n"), undefined);
 		// [2]:\n  - [1]: 1\n  - [1]: 2\n
-		assert.equal(renderView("[[1],[2]]\n", {}), undefined);
+		assert.equal(renderView("[[1],[2]]\n"), undefined);
 	});
 
 	test("gives no view of an empty object, and shows one inside a result", () => {
-		assert.equal(renderView("{}\n", {}), undefined);
-		assert.equal(renderView("{  }\n", {}), undefined);
+		assert.equal(renderView("{}\n"), undefined);
+		assert.equal(renderView("{  }\n"), undefined);
 		assert.equal(view({ deleted: true, meta: {} }), "deleted: true\nmeta: {}\n");
 	});
 
@@ -143,69 +96,52 @@ describe("renderView", () => {
 	});
 
 	test("gives no view of an object whose integer-like keys JavaScript would reorder, and leaves a string that holds one as it is", () => {
-		assert.equal(renderView('{"30": "gold", "4": "silver", "17": "bronze", "note": "ranked best first"}\n', {}), undefined);
-		assert.equal(renderView('{"ok": true, "ranks": {"2": "b", "1": "a"}}\n', {}), undefined);
-		assert.equal(renderView('{"ok": true, "ranks": "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"}\n', {}), 'ok: true\nranks: "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"\n');
+		assert.equal(renderView('{"30": "gold", "4": "silver", "17": "bronze", "note": "ranked best first"}\n'), undefined);
+		assert.equal(renderView('{"ok": true, "ranks": {"2": "b", "1": "a"}}\n'), undefined);
+		assert.equal(renderView('{"ok": true, "ranks": "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"}\n'), 'ok: true\nranks: "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"\n');
 	});
 
 	test("gives no view, and throws nothing, when the JSON is nested deeper than the stack lets the view recurse", () => {
 		const deep = `${"[".repeat(2000)}{"a":1},1${"]".repeat(2000)}\n`;
 		/** Calls `call` with `frames` more frames on the stack, so that some calls run out of stack while rendering. */
 		const deeper = (frames: number, call: () => unknown): unknown => (frames === 0 ? call() : deeper(frames - 1, call));
-		for (let frames = 0; frames < 12_000; frames += 50) assert.equal(deeper(frames, () => renderView(deep, {})), undefined, `${frames} frames`);
+		for (let frames = 0; frames < 12_000; frames += 50) assert.equal(deeper(frames, () => renderView(deep)), undefined, `${frames} frames`);
 	});
 });
 
-describe("keep", () => {
-	const raw = '{"saved": true}\n';
-
-	test("keeps nothing of a call whose text Pi's shell would cut, over 2,000 lines or 50 KB", () => {
-		assert.deepEqual(keep({ raw, args: {} }, ""), { raw, args: {} });
-		assert.equal(keep({ raw: "1\n".repeat(2001), args: {} }, ""), undefined);
-		assert.equal(keep({ raw: `"${"x".repeat(51 * 1024)}"\n`, args: {} }, ""), undefined);
-	});
-
-	test("keeps the flags whose text the shell call's command holds as written", () => {
-		const text = "Escalated from Intercom conversation conv_e1 (Data migration failing) for nathan@techstart.io.";
-		const args = { subject: "[L2] Data migration failing", text, data: '{"a": 1}', quoted: 'say "hi"' };
-		const command = `msg='${text}'; shellmode tools send --subject "[L2] $title" --text "$msg" --data "$(cat d.json)" --quoted "say \\"hi\\""`;
-		assert.deepEqual(keep({ raw, args }, command), { raw, args: { text } });
+describe("shellShowsWhole", () => {
+	test("says no to a text Pi's shell would cut, over 2,000 lines or 50 KB", () => {
+		assert.equal(shellShowsWhole('{"saved": true}\n'), true);
+		assert.equal(shellShowsWhole("1\n".repeat(2001)), false);
+		assert.equal(shellShowsWhole(`"${"x".repeat(51 * 1024)}"\n`), false);
 	});
 });
 
 describe("showViews", () => {
-	const printed = { raw: '{"a": 1, "b": 2}\n', args: {} };
+	const printed = '{"a": 1, "b": 2}\n';
 
 	test("replaces what a call printed where it starts a line, and leaves text it does not hold alone", () => {
-		assert.equal(showViews(`before\n${printed.raw}${printed.raw}after\n`, [printed]), "before\na: 1\nb: 2\na: 1\nb: 2\nafter\n");
+		assert.equal(showViews(`before\n${printed}${printed}after\n`, [printed]), "before\na: 1\nb: 2\na: 1\nb: 2\nafter\n");
 		assert.equal(showViews('{"a": 1, "b"\n', [printed]), '{"a": 1, "b"\n');
-		assert.equal(showViews('{"a": 1}\n', [{ raw: "wrote a\n", args: {} }]), '{"a": 1}\n');
+		assert.equal(showViews('{"a": 1}\n', ["wrote a\n"]), '{"a": 1}\n');
 	});
 
 	test("leaves what a call printed where a pipe prefixed its line", () => {
-		assert.equal(showViews(`piped: ${printed.raw}`, [printed]), `piped: ${printed.raw}`);
+		assert.equal(showViews(`piped: ${printed}`, [printed]), `piped: ${printed}`);
 	});
 
 	test("shows the view with \\r\\n line ends where PowerShell passed the call's text on with them", () => {
-		const pretty = { raw: '{\n  "a": 1,\n  "b": 2\n}\n', args: {} };
+		const pretty = '{\n  "a": 1,\n  "b": 2\n}\n';
 		assert.equal(showViews('{"a": 1, "b": 2}\r\n{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\nafter\r\n', [printed, pretty]), "a: 1\r\nb: 2\r\na: 1\r\nb: 2\r\nafter\r\n");
 	});
 
 	test("replaces a longer printed text before one it holds", () => {
-		const inner = { raw: '{"b": 2}\n', args: {} };
-		const outer = { raw: `{"a": [\n${inner.raw}]}\n`, args: {} };
-		assert.equal(showViews(outer.raw + inner.raw, [inner, outer]), "a[1]:\n  - b: 2\nb: 2\n");
-	});
-
-	test("leaves what two calls printed alike but would show differently", () => {
-		const body = "The quarterly review moves to Friday at 10:00 UTC. Bring your numbers.";
-		const raw = `{"body": "${body}"}\n`;
-		const echoed = { raw, args: { body } };
-		assert.equal(showViews(raw + raw, [echoed, { raw, args: {} }]), raw + raw);
-		assert.equal(showViews(raw + raw, [echoed, echoed]), "body: <same as --body>\nbody: <same as --body>\n");
+		const inner = '{"b": 2}\n';
+		const outer = `{"a": [\n${inner}]}\n`;
+		assert.equal(showViews(outer + inner, [inner, outer]), "a[1]:\n  - b: 2\nb: 2\n");
 	});
 
 	test("puts a view with $ patterns in as it is", () => {
-		assert.equal(showViews('{"p": "$&"}\n', [{ raw: '{"p": "$&"}\n', args: {} }]), "p: $&\n");
+		assert.equal(showViews('{"p": "$&"}\n', ['{"p": "$&"}\n']), "p: $&\n");
 	});
 });

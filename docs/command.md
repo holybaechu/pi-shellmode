@@ -56,13 +56,11 @@ rows[2]{id,cells.Name} (every row also has sheet=ws_1, bold=false):
   r1,Ada
   r2,"Lin, Jo"
 message:
-  body: <same as --body>
-  subject: "Re: " + <same as --subject>
-  snippet: <first 98 characters of --body>
+  subject: Re: Budget
   files|fromjson[1]: a.txt
 ```
 
-An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. A long value that repeats a flag's text refers to it: the same value, a string that holds it, or its start. A flag whose text is a JSON object or array refers only to the same JSON, with its keys in the same order and its numbers spelled alike. A reference stands only for a flag's text written in the shell call's command, so a value the shell built, from a command's output or a loop's variable, gets none. No value is left out.
+An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. No value is left out.
 
 Pipes, files and captures get the exact text. Printing a file or variable that holds a result shows it compactly too, and so does a line of other output that equals a call's whole result. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
 

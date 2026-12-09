@@ -35,7 +35,7 @@ import {
 import { attachments } from "./images.ts";
 import { capOutput } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
-import { keep, type Printed, showViews } from "./render.ts";
+import { shellShowsWhole, showViews } from "./render.ts";
 import { isCommandName, resolveConfig, type ShellmodeOptions } from "./settings.ts";
 import { writeShims } from "./shims.ts";
 import { bashExecute, findProgram, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
@@ -192,16 +192,15 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const { command, outputCap } = resolve().config;
 					const dir = (shimDir ??= writeShims(command));
 					const images = attachments();
-					const printed: Printed[] = [];
+					const printed: string[] = [];
 					const bridge = await openBridge(({ argv }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
 						// The model sees no hidden tool declared, so its guidelines show in `shellmode <group> --list` and `shellmode <group> <tool> --help`.
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
-						return runCommand(parseCommand(argv, scope), call, images.attach, (call) => {
-							const kept = keep(call, params.command);
-							if (kept) printed.push(kept);
+						return runCommand(parseCommand(argv, scope), call, images.attach, (text) => {
+							if (shellShowsWhole(text)) printed.push(text);
 						});
 					});
 					try {

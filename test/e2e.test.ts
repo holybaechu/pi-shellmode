@@ -350,21 +350,13 @@ describe("a JSON result", () => {
 		assert.equal((await uncapped.bash("shellmode tools records --count 1000 --bare")).output, bareView(1000));
 	});
 
-	describe("that repeats a flag", () => {
+	test("shows a long value a flag sent in full, as the shell passed it", async () => {
 		const description = "Escalated from Intercom conversation conv_e1 (Data migration failing) for contact nathan@techstart.io.";
 		const ticket = (shown: string) => `id: 5949442017\nsubject: "[L2] Data migration failing"\ndescription: ${shown}\nstatus: 2\n`;
-
-		test("refers to the flag when the command holds its text as written, in the call or in a variable it sets", async () => {
-			const call = `shellmode tools ticket --subject "[L2] Data migration failing" --description "${description}"`;
-			assert.equal((await records.bash(call)).output, ticket("<same as --description>"));
-			const assigned = `msg="${description}"; shellmode tools ticket --subject "[L2] Data migration failing" --description "$msg"`;
-			assert.equal((await records.bash(assigned)).output, ticket("<same as --description>"));
-		});
-
-		test("shows the value when the shell built the flag's text, as a loop whose variables came out wrong", async () => {
-			const loop = `while IFS='|' read conv title e; do shellmode tools ticket --subject "[L2] Data migration failing" --description "Escalated from Intercom conversation $conv ($title) for contact $e."; done <<'E'\nconv_e1 Data migration failing nathan@techstart.io\nE`;
-			assert.equal((await records.bash(loop)).output, ticket("Escalated from Intercom conversation conv_e1 Data migration failing nathan@techstart.io () for contact ."));
-		});
+		const call = (text: string) => `shellmode tools ticket --subject "[L2] Data migration failing" --description "${text}"`;
+		assert.equal((await records.bash(call(description))).output, ticket(description));
+		// An empty variable leaves the space before it, which the view shows.
+		assert.equal((await records.bash(call(`${description} $SIGNATURE`))).output, ticket(JSON.stringify(`${description} `)));
 	});
 });
 

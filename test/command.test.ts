@@ -20,7 +20,6 @@ import {
 	type ToolSpec,
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "../src/command.ts";
-import { type Printed, showViews } from "../src/render.ts";
 // Pi does not export the renderer of the MCP extension's `mcp_servers` section, the text Shellmode rewrites, so the test
 // reaches it by file.
 import { renderServersSection } from "../node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/index.js";
@@ -477,36 +476,14 @@ describe("runCommand", () => {
 		assert.equal(reply.stdout, `${JSON.stringify(message)}\n`);
 	});
 
-	test("reports what each call printed, to stdout or stderr, with the text of its flags", async () => {
-		const reported: Printed[] = [];
+	test("reports what each call printed, to stdout or stderr", async () => {
+		const reported: string[] = [];
 		const command = parse(["upload", "--path", "a", "--content", "b"]);
 		const json = '{"success": true, "rows": [{"id": "r1", "n": 1}, {"id": "r2", "n": 2}]}';
 		const reply = await runCommand(command, async () => outcome({ content: [{ type: "text", text: json }] }), noImages, (printed) => reported.push(printed));
 		assert.equal(reply.stdout, `${json}\n`);
 		await runCommand(command, async () => outcome({ content: [{ type: "text", text: "wrote a" }] }, true), noImages, (printed) => reported.push(printed));
-		const args = { path: "a", content: "b" };
-		assert.deepEqual(reported, [
-			{ raw: `${json}\n`, args },
-			{ raw: "wrote a\n", args },
-		]);
-	});
-
-	test("reports the text the shell passed for each flag, unparsed", async () => {
-		const reported: Printed[] = [];
-		const command = parse(["probe", "--text", "t", "--count=1.50", "--force", "false", "--options", '{"id": 12345678901234567890, "b": 1.0}']);
-		await runCommand(command, async () => outcome({ content: [{ type: "text", text: "ok" }] }), noImages, (printed) => reported.push(printed));
-		assert.deepEqual(reported, [{ raw: "ok\n", args: { text: "t", count: "1.50", force: "false", options: '{"id": 12345678901234567890, "b": 1.0}' } }]);
-	});
-
-	test("reports the flags the shell passed, so a view shows the default of a required flag left out, not a reference to it", async () => {
-		const footer = "Sent from the shared support inbox. Reply to this message to reach the on-call agent.";
-		const parameters = { type: "object", properties: { to: { type: "string" }, footer: { type: "string", default: footer } }, required: ["to", "footer"] };
-		const command = parseCommand(["tools", "send", "--to", "a@b.c"], only({ name: "send", description: "Send a message.", parameters }));
-		const reported: Printed[] = [];
-		const send: CallTool = async (_name, args) => outcome({ content: [{ type: "text", text: JSON.stringify({ sent: true, message: args }, null, 2) }] });
-		const reply = await runCommand(command, send, noImages, (printed) => reported.push(printed));
-		assert.deepEqual(reported, [{ raw: reply.stdout, args: { to: "a@b.c" } }]);
-		assert.equal(showViews(reply.stdout, reported), `sent: true\nmessage:\n  to: a@b.c\n  footer: ${footer}\n`);
+		assert.deepEqual(reported, [`${json}\n`, "wrote a\n"]);
 	});
 
 	test("passes the parsed arguments to the tool and maps errors to exit 1 on stderr", async () => {
