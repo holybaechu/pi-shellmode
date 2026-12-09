@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import json
 import random
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -11,6 +12,11 @@ CACHE = BENCH / "cache"
 SHELLBENCH_TASKS = CACHE / "shellbench" / "tasks"
 AUTOMATIONBENCH_TASKS = BENCH / "automationbench" / "cache" / "tasks"
 LOCAL_TASKS = {"shellbench": SHELLBENCH_TASKS, "automationbench": AUTOMATIONBENCH_TASKS}
+# AutomationBench's tool schemas: upstream's mark every parameter required, plain only those with no default.
+# generate.py writes each task in both; other sources have one kind.
+UPSTREAM, PLAIN = "upstream", "plain"
+PLAIN_TASKS = {"automationbench": AUTOMATIONBENCH_TASKS.with_name("tasks-plain")}
+TOOLS_FILE = "environment/zapier/task.json"
 SOURCES = ("swe-rebench", "shellbench", "automationbench", "terminal-bench")
 SPLITS = ("dev", "heldout", "long")
 
@@ -20,6 +26,7 @@ class Task:
     source: str
     name: str
     published_pass_rate: float | None = None
+    tool_schemas: str = UPSTREAM
 
     @property
     def key(self) -> str:
@@ -27,13 +34,35 @@ class Task:
 
     @property
     def local_dir(self) -> Path | None:
-        root = LOCAL_TASKS.get(self.source)
+        root = PLAIN_TASKS.get(self.source) if self.tool_schemas == PLAIN else None
+        root = root or LOCAL_TASKS.get(self.source)
         return root / self.name if root else None
 
     @property
     def judged(self) -> bool:
         directory = self.local_dir
         return directory is not None and (directory / "tests" / "pi_scorer").is_dir()
+
+
+def plain_drift(task: Task) -> list[str]:
+    """How a task's plain build differs from its upstream one other than in marking fewer parameters required."""
+    if task.source not in PLAIN_TASKS:
+        return []
+    upstream, plain = replace(task, tool_schemas=UPSTREAM).local_dir, replace(task, tool_schemas=PLAIN).local_dir
+    files = {root: {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+             for root in (upstream, plain)}
+    problems = [f"{task.name}: {name} is in one build only" for name in sorted(files[upstream] ^ files[plain])]
+    for name in sorted(files[upstream] & files[plain]):
+        ours, theirs = (upstream / name).read_bytes(), (plain / name).read_bytes()
+        if name == TOOLS_FILE:
+            ours, theirs = json.loads(ours), json.loads(theirs)
+            required = [[set(tool["parameters"].pop("required", [])) for tool in config["tools"]]
+                        for config in (ours, theirs)]
+            if any(not fewer <= every for every, fewer in zip(*required)):
+                problems.append(f"{task.name}: {name} marks a parameter required that upstream does not")
+        if ours != theirs:
+            problems.append(f"{task.name}: {name} differs beyond the required parameters")
+    return problems
 
 
 @dataclass(frozen=True)

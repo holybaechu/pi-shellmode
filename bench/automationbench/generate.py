@@ -5,12 +5,14 @@
 """Harbor 0.28 task dirs for AutomationBench tasks, with the task's tools served over MCP.
 
   uv run bench/automationbench/generate.py [NAME ...]
-      Write cache/tasks/<NAME>/ for each name (default: every name in candidates.txt).
+      Write cache/tasks/<NAME>/ for each name (default: every name in candidates.txt), and cache/tasks-plain/<NAME>/,
+      the same task with plain tool schemas (plain_defs()).
       Run them with `harbor run -p bench/automationbench/cache/tasks ...`.
   uv run bench/automationbench/generate.py candidates
       Rewrite candidates.txt from SEED and the rule in pick_candidates().
   uv run bench/automationbench/generate.py check [NAME ...]
-      Replay each oracle/<NAME>.json in-process and grade it; also grade the untouched world.
+      Replay each oracle/<NAME>.json in-process and grade it; also grade the untouched world, and replay the oracle
+      twice more, with every defaulted argument sent and with each one left out.
 
 Interface for the agent side:
   - Task names (dir names, and Harbor's task_name) are <domain>-<example_id>, e.g. sales-528.
@@ -26,6 +28,7 @@ schemas, task rows and allowed_services come from upstream's code at its pinned 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import random
@@ -41,6 +44,7 @@ HERE = Path(__file__).resolve().parent
 CACHE = HERE / "cache"
 UPSTREAM = CACHE / "upstream"
 OUT = CACHE / "tasks"
+PLAIN_OUT = CACHE / "tasks-plain"
 TEMPLATE = HERE / "template"
 ORACLE = HERE / "oracle"
 CANDIDATES = HERE / "candidates.txt"
@@ -107,8 +111,6 @@ def load_tasks() -> dict[str, Task]:
 
 def tool_defs() -> dict[str, dict]:
     """Tool schemas exactly as verifiers' StatefulToolEnv.add_tool builds them for the runner."""
-    import inspect
-
     from automationbench.tools import ALL_TOOLS
     from verifiers.envs.stateful_tool_env import filter_signature
     from verifiers.utils.tool_utils import convert_func_to_tool_def
@@ -128,6 +130,22 @@ def tool_defs() -> dict[str, dict]:
             params.pop("$defs")
         defs[d.name] = {"name": d.name, "description": d.description, "parameters": params}
     return defs
+
+
+def plain_defs(defs: dict[str, dict], tools: list) -> dict[str, dict]:
+    """The same schemas with only the parameters that have no default in the tool's signature required, as FastMCP's
+    pydantic model of the function marks them. Upstream's strict schemas mark every parameter required."""
+    out = {}
+    for tool in tools:
+        signature = inspect.signature(tool).parameters
+        params = dict(defs[tool.__name__]["parameters"])
+        # In place, so the schema's text changes only there. With none, no key, as pydantic writes it.
+        params["required"] = [name for name in params.get("required", [])
+                              if signature[name].default is inspect.Parameter.empty]
+        if not params["required"]:
+            del params["required"]
+        out[tool.__name__] = {**defs[tool.__name__], "parameters": params}
+    return out
 
 
 def visible_text(task: Task, defs: dict[str, dict]) -> str:
@@ -193,12 +211,12 @@ def render(rel: str, **values: str) -> str:
     return text
 
 
-def write_task(task: Task, defs: dict[str, dict]) -> Path:
+def write_task(task: Task, defs: dict[str, dict], out: Path = OUT) -> Path:
     from automationbench.runner import compute_allowed_services, strip_none_values
 
     if why := exclusion(task, defs):
         raise SystemExit(f"{task.name}: {why}")
-    dest = OUT / task.name
+    dest = out / task.name
     shutil.rmtree(dest, ignore_errors=True)
     initial_state = strip_none_values(task.info["initial_state"])
     assertions = [strip_none_values(a) for a in task.assertions]
@@ -236,7 +254,7 @@ def check(tasks: list[Task]) -> bool:
     from automationbench.runner import compute_allowed_services, strip_none_values
 
     sys.path.insert(0, str(TEMPLATE / "environment/zapier"))
-    from world import World
+    from world import TOOLS, World
 
     ok = True
     for task in tasks:
@@ -254,10 +272,27 @@ def check(tasks: list[Task]) -> bool:
             if raised or re.search(r'"success": ?false|"error": ?["{]', text):
                 errors.append(f"call {i} {c['tool']}: {text[:300]}")
         done = world.grade(task.assertions)
+        # A plain schema lets the model leave out an argument that has a default: the call must act as if it sent it.
+        # The world stamps new records with the clock and random ids, so two worlds compare by their grades.
+        worlds, left_out = {"sent": World(initial, allowed), "left out": World(initial, allowed)}, 0
+        for i, c in enumerate(calls, start=1):
+            parameters = inspect.signature(TOOLS[c["tool"]]).parameters.items()
+            defaults = {name: p.default for name, p in parameters if p.default is not inspect.Parameter.empty}
+            given = {name: value for name, value in c["args"].items()
+                     if name not in defaults or defaults[name] != value}
+            left_out += len(defaults.keys() - given.keys())
+            for label, args in (("sent", defaults | c["args"]), ("left out", given)):
+                text, raised = worlds[label].call(c["tool"], args)
+                if raised or re.search(r'"success": ?false|"error": ?["{]', text):
+                    errors.append(f"call {i} {c['tool']} with its defaults {label}: {text[:300]}")
+        verdicts = lambda grade: (grade["partial_credit"], [r["passed"] for r in grade["assertion_results"]])
+        for label, other in worlds.items():
+            if verdicts(other.grade(task.assertions)) != verdicts(done):
+                errors.append(f"with defaults {label}, the world grades unlike the oracle's")
         good = done["task_completed_correctly"] == 1.0 and idle["task_completed_correctly"] == 0.0 and not errors
         ok &= good
         print(f"{'ok  ' if good else 'FAIL'} {task.name:<16} oracle {done['partial_credit']:.3f} "
-              f"idle {idle['partial_credit']:.3f} ({len(calls)} calls)")
+              f"idle {idle['partial_credit']:.3f} ({len(calls)} calls, {left_out} defaulted args sent or left out)")
         for e in errors:
             print("     ", e)
         for r in done["assertion_results"]:
@@ -278,8 +313,12 @@ def inner(argv: list[str]) -> int:
     selected = [tasks[n] for n in (names or read_candidates())]
     if command == "check":
         return 0 if check(selected) else 1
+    from automationbench.tools import ALL_TOOLS
+
+    plain = plain_defs(defs, ALL_TOOLS)
     for task in selected:
         print(write_task(task, defs))
+        print(write_task(task, plain, PLAIN_OUT))
     return 0
 
 

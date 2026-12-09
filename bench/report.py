@@ -123,7 +123,8 @@ def report_md(plan: dict, recs: list[dict]) -> str:
     excluded = [r for r in recs if r["status"] not in GRADED]
     lines = [f"# {plan['name']}", "",
              f"{plan['kind']} on {plan['model']}; judge {plan.get('judge_model')}; "
-             "arms: " + ", ".join(f"{arm} = {describe(info)}" for arm, info in plan["arms"].items()), ""]
+             + (f"AutomationBench tool schemas {plan['tool_schemas']}; " if "tool_schemas" in plan else "")
+             + "arms: " + ", ".join(f"{arm} = {describe(info)}" for arm, info in plan["arms"].items()), ""]
     if plan["kind"] == "ab":
         baselines = [arm for arm in plan["arms"] if arm != CANDIDATE]
         for index, baseline in enumerate(baselines):
