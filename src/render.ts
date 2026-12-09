@@ -38,8 +38,8 @@ const ECHO_MIN = 64;
 
 const STEP = "  ";
 
-/** A string never bare: empty, blank at an end, with a control character, or one that reads as a number, a literal, quoted or bracketed text, a reference, or a list item. */
-const NEVER_BARE = /^$|^\s|\s$|[\p{Cc}\u2028\u2029]|^["[{<-]|^(?:true|false|null)$|^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
+/** A string never bare: empty, blank at an end, with a control character or a lone surrogate, or one that reads as a number, a literal, quoted or bracketed text, a reference, or a list item. */
+const NEVER_BARE = /^$|^\s|\s$|[\p{Cc}\p{Cs}\u2028\u2029]|^["[{<-]|^(?:true|false|null)$|^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 /** Also quoted in a list item, where it could read as a member. */
 const ITEM = /: |:$/;
 /** Also quoted in a table cell or an array of scalars, which commas separate. */

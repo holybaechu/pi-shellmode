@@ -69,6 +69,7 @@ describe("renderView", () => {
 		];
 		assert.equal(view({ rows }), 'rows[2]{note,code,flag,text}:\n  "a, b","3","true","say \\"hi\\""\n  "line\\nbreak","007","null"," padded"\n');
 		assert.equal(view({ note: "a, b", quote: 'say "hi"', list: "- item", ref: "<b>", empty: "" }), 'note: a, b\nquote: say "hi"\nlist: "- item"\nref: "<b>"\nempty: ""\n');
+		assert.equal(view({ cut: "a \ud83d", whole: "a \u{1F600}" }), 'cut: "a \\ud83d"\nwhole: a \u{1F600}\n');
 	});
 
 	test("prints each number as the JSON spells it", () => {
