@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from report import freeze, record, report_md
+from report import freeze, record, records, report_md
 from runs import Attempt, RunKey, Status
 from suite import BENCH, Selection
 
@@ -349,3 +349,18 @@ def test_old_records_without_the_secondary_fields_print_a_dash():
     assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $3.0000 |\n")
     no_costs = [{k: v for k, v in r.items() if k != "cost_usd"} for r in recs]
     assert report_md(PLAN, no_costs).endswith("| all | - | - | - | - |\n")
+
+
+def test_the_report_header_names_the_plans_tool_schemas():
+    text = report_md(PLAN | {"tool_schemas": "plain"}, [])
+    assert text.splitlines()[2].startswith("ab on m; judge j; AutomationBench tool schemas plain; arms: baseline = ")
+
+
+def test_a_record_names_the_plans_tool_schemas_only_for_a_source_built_both_ways(tmp_path):
+    planned = [{"key": {"task": f"{source}:t", "arm": "candidate", "rep": 1, "model": "m"}, "source": source,
+                "name": "t", "split": "heldout"} for source in ("automationbench", "shellbench")]
+    for name, plan in (("plain", {"runs": planned, "tool_schemas": "plain"}), ("old", {"runs": planned})):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    assert [rec.get("tool_schemas") for rec in records(tmp_path / "plain")] == ["plain", None]
+    assert all("tool_schemas" not in rec for rec in records(tmp_path / "old"))

@@ -16,7 +16,7 @@ import runs
 import stats
 from arms import BASELINE, CANDIDATE, describe
 from runs import RunKey, Status
-from suite import BENCH, Selection
+from suite import BENCH, PLAIN_TASKS, Selection
 
 FREEZE_SEED = 20261205
 GRADED = ("solved", "unsolved")
@@ -80,7 +80,11 @@ def records(exp: Path) -> list[dict]:
     for run in plan["runs"]:
         attempts = ledger.get(RunKey(**run["key"]), [])
         attempt = runs.final(attempts) or (attempts[-1] if attempts else None)
-        out.append(record(run, attempt, len(attempts)))
+        rec = record(run, attempt, len(attempts))
+        # Only where the plan names them and the source has both builds, so a row says which build its task ran as.
+        if "tool_schemas" in plan and run["source"] in PLAIN_TASKS:
+            rec["tool_schemas"] = plan["tool_schemas"]
+        out.append(rec)
     return out
 
 
@@ -191,7 +195,8 @@ def report_md(plan: dict, recs: list[dict]) -> str:
     excluded = [r for r in recs if r["status"] not in GRADED]
     lines = [f"# {plan['name']}", "",
              f"{plan['kind']} on {plan['model']}; judge {plan.get('judge_model')}; "
-             "arms: " + ", ".join(f"{arm} = {describe(info)}" for arm, info in plan["arms"].items()), ""]
+             + (f"AutomationBench tool schemas {plan['tool_schemas']}; " if "tool_schemas" in plan else "")
+             + "arms: " + ", ".join(f"{arm} = {describe(info)}" for arm, info in plan["arms"].items()), ""]
     if plan["kind"] == "ab":
         baselines = [arm for arm in plan["arms"] if arm != CANDIDATE]
         for index, baseline in enumerate(baselines):

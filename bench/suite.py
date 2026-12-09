@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import json
 import random
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -11,6 +12,11 @@ CACHE = BENCH / "cache"
 SHELLBENCH_TASKS = CACHE / "shellbench" / "tasks"
 AUTOMATIONBENCH_TASKS = BENCH / "automationbench" / "cache" / "tasks"
 LOCAL_TASKS = {"shellbench": SHELLBENCH_TASKS, "automationbench": AUTOMATIONBENCH_TASKS}
+# AutomationBench's tool schemas: upstream's mark every parameter required, plain only those with no default.
+# generate.py writes each task in both; other sources have one kind.
+UPSTREAM, PLAIN = "upstream", "plain"
+PLAIN_TASKS = {"automationbench": AUTOMATIONBENCH_TASKS.with_name("tasks-plain")}
+TOOLS_FILE = "environment/zapier/task.json"
 SOURCES = ("swe-rebench", "shellbench", "automationbench", "terminal-bench")
 SPLITS = ("dev", "heldout", "long")
 
@@ -20,6 +26,7 @@ class Task:
     source: str
     name: str
     published_pass_rate: float | None = None
+    tool_schemas: str = UPSTREAM
 
     @property
     def key(self) -> str:
@@ -27,13 +34,49 @@ class Task:
 
     @property
     def local_dir(self) -> Path | None:
-        root = LOCAL_TASKS.get(self.source)
+        root = PLAIN_TASKS.get(self.source) if self.tool_schemas == PLAIN else None
+        root = root or LOCAL_TASKS.get(self.source)
         return root / self.name if root else None
 
     @property
     def judged(self) -> bool:
         directory = self.local_dir
         return directory is not None and (directory / "tests" / "pi_scorer").is_dir()
+
+
+def plain_required(parameters: dict) -> list[str]:
+    """The parameters a plain schema requires, read off upstream's schema: those it gives no default and no null type."""
+    properties = parameters.get("properties") or {}
+    return [name for name in parameters.get("required") or []
+            if "default" not in properties.get(name, {})
+            and not any(branch.get("type") == "null" for branch in properties.get(name, {}).get("anyOf") or [])]
+
+
+def plain_drift(task: Task) -> list[str]:
+    """How a task's plain build differs from its upstream one other than in requiring only the parameters with no
+    default."""
+    if task.source not in PLAIN_TASKS:
+        return []
+    upstream, plain = replace(task, tool_schemas=UPSTREAM).local_dir, replace(task, tool_schemas=PLAIN).local_dir
+    files = {root: {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+             for root in (upstream, plain)}
+    problems = [f"{task.name}: {name} is in one build only" for name in sorted(files[upstream] ^ files[plain])]
+    for name in sorted(files[upstream] & files[plain]):
+        ours, theirs = (upstream / name).read_bytes(), (plain / name).read_bytes()
+        if name == TOOLS_FILE:
+            ours, theirs = json.loads(ours), json.loads(theirs)
+            # generate.py reads the defaults off each tool's signature, so this checks it against upstream's schema.
+            expected = [plain_required(tool["parameters"]) for tool in ours["tools"]]
+            required = [[tool["parameters"].pop("required", None) or [] for tool in config["tools"]]
+                        for config in (ours, theirs)]
+            if required[1] != expected:
+                problems.append(f"{task.name}: {name} does not require exactly the parameters upstream gives no "
+                                "default")
+            # As text, so the order the model reads the tools and their parameters in counts too.
+            ours, theirs = json.dumps(ours), json.dumps(theirs)
+        if ours != theirs:
+            problems.append(f"{task.name}: {name} differs beyond the required parameters")
+    return problems
 
 
 @dataclass(frozen=True)

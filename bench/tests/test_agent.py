@@ -7,6 +7,7 @@ import pytest
 from harbor.agents.installed.base import NonZeroAgentExitCodeError
 from harbor.agents.installed.pi import Pi
 from harbor.models.agent.context import AgentContext
+from harbor.models.task.config import MCPServerConfig
 
 import cli
 from arms import agent_kwargs
@@ -142,23 +143,36 @@ class ContainerShell(Shell):
 
 
 CODEMODE = {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}
+ZAPIER = MCPServerConfig(name="zapier", transport="streamable-http", url="http://zapier:8000/mcp")
+NOTES = MCPServerConfig(name="notes", transport="stdio", command="notes-mcp", args=["--ro"])
+
+
+def configured(tmp_path, monkeypatch, arm: dict) -> tuple[ShellmodePi, ContainerShell]:
+    (tmp_path / "token").write_text("sk-ant-oat01-test")
+    monkeypatch.setenv(TOKEN_FILE_ENV, str(tmp_path / "token"))
+    agent = ShellmodePi(logs_dir=tmp_path / "logs", model_name="anthropic/claude-sonnet-5-5",
+                        mcp_servers=[ZAPIER, NOTES], **agent_kwargs(arm))
+    container = ContainerShell()
+    asyncio.run(agent.configure(container))
+    return agent, container
+
+
+def stock_arm(tmp_path, spec: str) -> dict:
+    return cli.plan_arms(tmp_path, {"arm": spec})["arm"]
 
 
 @pytest.mark.parametrize("spec, settings, name", [("pi:default", None, "pi-default"),
                                                   ("pi:codemode", CODEMODE, "pi-codemode"),
+                                                  ("pi:direct", None, "pi-direct"),
                                                   ("main", None, "pi-shellmode-main")])
 def test_an_arm_gets_its_presets_settings_and_only_a_shellmode_arm_gets_the_extension(tmp_path, monkeypatch, spec,
                                                                                     settings, name):
-    (tmp_path / "token").write_text("sk-ant-oat01-test")
-    monkeypatch.setenv(TOKEN_FILE_ENV, str(tmp_path / "token"))
     if spec.startswith("pi:"):
-        arm = cli.plan_arms(tmp_path, {"arm": spec})["arm"]
+        arm = stock_arm(tmp_path, spec)
     else:
         (tmp_path / "pi-shellmode.tar").write_bytes(b"tar")
         arm = {"shellmode": spec, "commit": "0" * 40, "package": str(tmp_path / "pi-shellmode.tar"), "sha256": "0"}
-    agent = ShellmodePi(logs_dir=tmp_path / "logs", model_name="anthropic/claude-sonnet-5-5", **agent_kwargs(arm))
-    container = ContainerShell()
-    asyncio.run(agent.configure(container))
+    agent, container = configured(tmp_path, monkeypatch, arm)
 
     written = container.files.get("/root/.pi/agent/settings.json")
     assert (json.loads(written) if written else None) == settings
@@ -167,3 +181,32 @@ def test_an_arm_gets_its_presets_settings_and_only_a_shellmode_arm_gets_the_exte
     extension = [path for path, data in container.files.items() if data == b"tar"]
     assert bool(extension) == (name == "pi-shellmode-main")
     assert agent.to_agent_info().name == name
+
+
+def mcp_json(container: ContainerShell) -> dict:
+    return json.loads(container.files["/root/.pi/agent/mcp.json"])["mcpServers"]
+
+
+def recorded_exposure(agent: ShellmodePi) -> str:
+    context = AgentContext()
+    agent.populate_context_post_run(context)
+    return context.metadata["settings"]["mcp_exposure"]
+
+
+def test_the_direct_arm_declares_every_task_mcp_server_direct_and_records_it(tmp_path, monkeypatch):
+    agent, container = configured(tmp_path, monkeypatch, stock_arm(tmp_path, "pi:direct"))
+    assert mcp_json(container) == {
+        "zapier": {"url": "http://zapier:8000/mcp", "exposure": "direct"},
+        "notes": {"command": "notes-mcp", "args": ["--ro"], "exposure": "direct"},
+    }
+    assert recorded_exposure(agent) == "direct"
+
+
+@pytest.mark.parametrize("arm", [{"pi": "default", "settings": {}, "exposure": None},
+                                 # A plan written before presets had an exposure.
+                                 {"pi": "default", "settings": {}}])
+def test_an_arm_without_an_exposure_leaves_pi_its_default(tmp_path, monkeypatch, arm):
+    agent, container = configured(tmp_path, monkeypatch, arm)
+    assert mcp_json(container) == {"zapier": {"url": "http://zapier:8000/mcp"},
+                                   "notes": {"command": "notes-mcp", "args": ["--ro"]}}
+    assert recorded_exposure(agent) == "pi default (codemode)"
