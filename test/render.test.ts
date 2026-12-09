@@ -135,10 +135,17 @@ describe("showViews", () => {
 		assert.equal(showViews('{"a": 1, "b": 2}\r\n{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\nafter\r\n', [printed, pretty]), "a: 1\r\nb: 2\r\na: 1\r\nb: 2\r\nafter\r\n");
 	});
 
-	test("replaces a longer printed text before one it holds", () => {
+	test("replaces the longest text a call printed where several start, and none inside it", () => {
 		const inner = '{"b": 2}\n';
 		const outer = `{"a": [\n${inner}]}\n`;
 		assert.equal(showViews(outer + inner, [inner, outer]), "a[1]:\n  - b: 2\nb: 2\n");
+		assert.equal(showViews(`${inner} \n`, [inner, `${inner} \n`]), "b: 2\n");
+	});
+
+	test("leaves a view as it is where another call printed the text of one of its rows", () => {
+		const table = '{"rows": [{"x": {"a":1,"b":2}}, {"x": {"c":3}}]}\n';
+		const row = '  {"a":1,"b":2}\n';
+		assert.equal(showViews(table + row, [table, row]), 'rows[2]{x}:\n  {"a":1,"b":2}\n  {"c":3}\na: 1\nb: 2\n');
 	});
 
 	test("puts a view with $ patterns in as it is", () => {

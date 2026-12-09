@@ -61,10 +61,10 @@ export function renderView(printed: string): string | undefined {
 }
 
 /**
- * `text` with each text a call printed replaced by its view where it starts a line, the longest printed text first. A
- * view is rendered only for text that `text` holds. PowerShell passes a captured or piped call's text on with `\r\n`
- * line ends, and its view gets them too. A pipe that prefixes each line, such as `sed 's/^/> /'`, leaves the printed
- * text mid-line, and there it stays.
+ * `text` with each text a call printed, which ends a line, replaced by its view where it starts a line, in one pass from
+ * the start: where several start, the longest. A view is not read again. PowerShell passes a captured or piped call's
+ * text on with `\r\n` line ends, and its view gets them too. A pipe that prefixes each line, such as `sed 's/^/> /'`,
+ * leaves the printed text mid-line, and there it stays.
  */
 export function showViews(text: string, printed: readonly string[]): string {
 	const views = new Map<string, string>();
@@ -72,12 +72,16 @@ export function showViews(text: string, printed: readonly string[]): string {
 		const view = text.includes(form) ? renderView(form) : undefined;
 		if (view !== undefined) views.set(form, view);
 	}
-	return [...views]
-		.sort(([a], [b]) => b.length - a.length)
-		.reduce((shown, [form, view]) => {
-			const [first = "", ...rest] = shown.split(form);
-			return rest.reduce((joined, part) => `${joined}${joined === "" || joined.endsWith("\n") ? view : form}${part}`, first);
-		}, text);
+	const forms = [...views.keys()].sort((a, b) => b.length - a.length);
+	let shown = "";
+	// Each step starts a line: a text a call printed ends one.
+	for (let at = 0; at < text.length; ) {
+		const form = forms.find((form) => text.startsWith(form, at));
+		const end = form === undefined ? text.indexOf("\n", at) + 1 || text.length : at + form.length;
+		shown += form === undefined ? text.slice(at, end) : views.get(form);
+		at = end;
+	}
+	return shown;
 }
 
 /** Keys that JavaScript lists first, in ascending order, whatever order the JSON gives them. */

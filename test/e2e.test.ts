@@ -294,6 +294,13 @@ describe("a JSON result", () => {
 				parameters: Type.Object({ subject: Type.String(), description: Type.String() }),
 				execute: async (_id, params) => ({ content: [{ type: "text", text: JSON.stringify({ id: 5949442017, ...params, status: 2 }, null, 2) }], details: undefined }),
 			});
+			pi.registerTool({
+				name: "echo",
+				label: "echo",
+				description: "Print a text.",
+				parameters: Type.Object({ text: Type.String() }),
+				execute: async (_id, { text }) => ({ content: [{ type: "text", text }], details: undefined }),
+			});
 		};
 		records = await openSession({ extensionFactories: [createShellmodeExtension(), tool] });
 		uncapped = await openSession({ extensionFactories: [createShellmodeExtension({ outputCap: false }), tool] });
@@ -348,6 +355,12 @@ describe("a JSON result", () => {
 
 	test("shows the whole view when the output cap is off", async () => {
 		assert.equal((await uncapped.bash("shellmode tools records --count 1000 --bare")).output, bareView(1000));
+	});
+
+	test("leaves a call's view as it is where another call printed the text of one of its rows", async () => {
+		const { output, isError } = await records.bash(`shellmode tools echo --text '{"rows": [{"x": {"a":1,"b":2}}, {"x": {"c":3}}]}'; shellmode tools echo --text '  {"a":1,"b":2}'`);
+		assert.equal(isError, false, output);
+		assert.equal(output, 'rows[2]{x}:\n  {"a":1,"b":2}\n  {"c":3}\na: 1\nb: 2\n');
 	});
 
 	test("shows a long value a flag sent in full, as the shell passed it", async () => {
