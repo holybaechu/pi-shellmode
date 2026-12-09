@@ -23,13 +23,14 @@ const size = (bytes: number): string => (bytes % 1024 ? `${bytes} bytes` : `${by
 
 /**
  * A shell tool's description with {@link PI_LIMIT} told in the cap's terms. Pi cuts first, so each limit is the
- * smaller of the cap's and Pi's, and a cap no tighter than Pi's on either leaves Pi's words, as does a Pi that words it otherwise.
+ * smaller of the cap's and Pi's. A cap no tighter than Pi's on either leaves Pi's words, which stay the better account
+ * of it, as does a Pi that words it otherwise.
  */
 export function describeCap(description: string, { maxLines, maxBytes }: OutputCap): string {
 	if (maxLines >= DEFAULT_MAX_LINES && maxBytes >= DEFAULT_MAX_BYTES) return description;
 	const limits = `${Math.min(maxLines, DEFAULT_MAX_LINES)} lines or ${size(Math.min(maxBytes, DEFAULT_MAX_BYTES))}`;
 	const pis = `${DEFAULT_MAX_LINES} lines or ${size(DEFAULT_MAX_BYTES)}`;
-	return description.replace(PI_LIMIT, () => `Output over ${limits} keeps its start and end (of the last ${pis}) and names a temp file with all of it.`);
+	return description.replace(PI_LIMIT, () => `Output over ${limits} keeps only its start and end (of the last ${pis}) and names a temp file with the full output.`);
 }
 
 type ShellResult = Awaited<ReturnType<ShellExecute>>;
