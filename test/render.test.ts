@@ -79,8 +79,15 @@ describe("renderView", () => {
 		assert.equal(renderView(printed("12345678901234567000"), { data: record("12345678901234567890") }), `saved: true\nrecord:\n  id: 12345678901234567000\n  name: ${name}\n`);
 		assert.equal(renderView(printed("1"), { data: record("1.0") }), `saved: true\nrecord:\n  id: 1\n  name: ${name}\n`);
 		assert.equal(renderView(printed("1", "name"), { data: record("1") }), `saved: true\nrecord:\n  name: ${name}\n  id: 1\n`);
-		// A string equal to the flag's text is the same as the flag, as the text is.
-		assert.equal(renderView(`{"stored": ${JSON.stringify(record("1"))}}\n`, { data: record("1") }), "stored: <same as --data>\n");
+	});
+
+	test("refers to a flag whose text is a JSON object or array only for that JSON, so a string equal to the text shows as one", () => {
+		const data = `{"id": 1, "name": "a name long enough that the record it is in runs past sixty-four characters"}`;
+		const stored = JSON.stringify(data);
+		assert.equal(renderView(`{"stored": ${stored}, "copies": [${stored}, ${data}]}\n`, { data }), `stored|fromjson: <same as --data>\ncopies[2]:\n  - ${stored}\n  - <same as --data>\n`);
+		// Integer-like keys give such a flag no reference at all.
+		const ranks = `{"2": "silver", "1": "gold", "note": "the medals of the relay team, ranked by the judges"}`;
+		assert.equal(renderView(`{"ranks": ${JSON.stringify(ranks)}}\n`, { ranks }), `ranks: ${JSON.stringify(ranks)}\n`);
 	});
 
 	test("gives no reference to the start of a flag's text that ends inside a surrogate pair", () => {

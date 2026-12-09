@@ -3,18 +3,18 @@
 //   key: value              a scalar. A string is bare unless it could read as another value or holds a delimiter.
 //   key:                    an object, its fields indented below it
 //   key[3]: a,b,c           an array of scalars
-//   key[3]{id,cells.Rule}:  an array of objects with the same keys, one row each. Nested objects with the same keys
-//                           become dotted columns. A column with one value in every row is named once, after the header.
+//   key[3]{id,cells.Rule}:  an array of objects with the same keys in the same order, one row each. Nested objects with
+//                           the same keys become dotted columns. A column with one value in every row is named once.
 //   key[3]:                 any other array, one `- ` item each
 //   key|fromjson:           a field's string that holds JSON, shown parsed
-//   <same as --body>        a long value equal to the text of --body, or to the JSON it holds
+//   <same as --body>        a long value equal to the text of --body, or the JSON object or array that text is
 //   "Re: " + <same as --subject>
 //                           a string that holds it
 //   <first 98 characters of --body>
 //                           its start
 //
-// A reference stands only for a flag's text written in the shell call's command, and for JSON with the same keys in the
-// same order and the same number spellings.
+// A reference stands only for a flag's text written in the shell call's command. A text that is a JSON object or array
+// stands whole only for the same JSON, with its keys in the same order and its numbers spelled alike.
 import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 
 /** What one nested call printed, and the text of each of its flags. */
@@ -141,6 +141,16 @@ function container(text: string): Json[] | JsonObject | undefined {
 	return isContainer(value) && Object.keys(value).length > 0 ? value : undefined;
 }
 
+/** Whether `text` is a JSON object or array, also one that `container` leaves out. */
+function isJsonContainer(text: string): boolean {
+	try {
+		const value: unknown = JSON.parse(text);
+		return typeof value === "object" && value !== null;
+	} catch {
+		return false;
+	}
+}
+
 function isObject(value: Json | undefined): value is JsonObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Num);
 }
@@ -248,9 +258,10 @@ function inline(value: Json): string {
 }
 
 /**
- * What stands for a value of 64 characters or more that repeats a flag's text: `<same as --body>` for a string equal to
- * the text, or an object or array that is the JSON the text holds, a string with the text inside it as its parts around
- * `<same as --body>`, and the start of the text as `<first 98 characters of --body>`. Other values stand for themselves.
+ * What stands for a value of 64 characters or more that repeats a flag's text: `<same as --body>` for the JSON object or
+ * array the text holds, else for a string equal to the text, a string with the text inside it as its parts around
+ * `<same as --body>`, and the start of the text as `<first 98 characters of --body>`. Other values stand for themselves,
+ * a string equal to a text that holds JSON among them, so that `<same as --body>` alone is never both.
  */
 function echoes(args: Readonly<Record<string, string>>): (value: Json) => string | undefined {
 	const flags = Object.entries(args);
@@ -260,8 +271,8 @@ function echoes(args: Readonly<Record<string, string>>): (value: Json) => string
 	const whole = new Map(
 		flags
 			.flatMap(([key, text]) => {
-				const held = container(text);
-				return [text, ...(held === undefined ? [] : [held])].map((value) => [inline(value), `<same as --${key}>`] as const);
+				const same = container(text) ?? (isJsonContainer(text) ? undefined : text);
+				return same === undefined ? [] : [[inline(same), `<same as --${key}>`] as const];
 			})
 			.reverse(),
 	);
@@ -273,6 +284,7 @@ function echoes(args: Readonly<Record<string, string>>): (value: Json) => string
 		const same = whole.get(json);
 		if (same !== undefined || typeof value !== "string") return same;
 		for (const [key, text] of texts) {
+			if (value === text) continue;
 			if (value.includes(text)) {
 				return value
 					.split(text)
