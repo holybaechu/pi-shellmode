@@ -85,6 +85,8 @@ def rewrite_tools(build, change) -> None:
      f"t: {TOOLS_FILE} marks a parameter required that upstream does not"),
     (lambda build: rewrite_tools(build, lambda p: p["properties"].pop("n")),
      f"t: {TOOLS_FILE} differs beyond the required parameters"),
+    (lambda build: rewrite_tools(build, lambda p: p.update(properties=dict(reversed(p["properties"].items())))),
+     f"t: {TOOLS_FILE} differs beyond the required parameters"),
     (lambda build: (build / "task.toml").write_text("[agent]", encoding="utf-8"),
      "t: task.toml differs beyond the required parameters"),
     (lambda build: (build / "extra.py").write_text("", encoding="utf-8"), "t: extra.py is in one build only"),

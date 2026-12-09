@@ -14,7 +14,7 @@ import runs
 import stats
 from arms import BASELINE, CANDIDATE, describe
 from runs import RunKey, Status
-from suite import BENCH, Selection
+from suite import BENCH, PLAIN_TASKS, Selection
 
 FREEZE_SEED = 20261205
 GRADED = ("solved", "unsolved")
@@ -78,7 +78,11 @@ def records(exp: Path) -> list[dict]:
     for run in plan["runs"]:
         attempts = ledger.get(RunKey(**run["key"]), [])
         attempt = runs.final(attempts) or (attempts[-1] if attempts else None)
-        out.append(record(run, attempt, len(attempts)))
+        rec = record(run, attempt, len(attempts))
+        # Only where the plan names them and the source has both builds, so a row says which build its task ran as.
+        if "tool_schemas" in plan and run["source"] in PLAIN_TASKS:
+            rec["tool_schemas"] = plan["tool_schemas"]
+        out.append(rec)
     return out
 
 

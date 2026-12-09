@@ -27,7 +27,7 @@ ab ... --tool-schemas plain             # AutomationBench tasks with plain tool 
 report --out <name>                     # runs.jsonl and report.md, copied to bench/results/<name>
 ```
 
-`pi:default` and `pi:codemode` reach a task's MCP tools through codemode scripts, Pi's default. `pi:direct` declares each one to the model.
+`pi:default` and `pi:codemode` reach a task's MCP tools through codemode scripts, Pi's default. `pi:direct` declares each one to the model. Pi turns its `codemode` tool on only for a server reached through it, so `pi:direct` has `read`, `bash`, `edit`, `write` and the MCP tools, and no `codemode`.
 
 To run calibrate, freeze and an A/A run one after another while you are away, write the steps to a file and start a chain. Each step is `{"argv": [cli args], "exp": its --name or null}`, and paths in `argv` are relative to `bench/`. Run the second line again after a crash or a reboot; it is safe to run twice:
 
@@ -47,7 +47,7 @@ Tests: `uv run --project bench pytest bench`.
 
 ## AutomationBench tool schemas
 
-Upstream's schemas mark every parameter required, even one with a default. `fetch` also builds each task with plain schemas, which require only the parameters with no default, as a FastMCP server would. The world, rubric and server stay the same, and a call that leaves a parameter out gets its default. `--tool-schemas plain` runs that build of the same frozen tasks. `ab` refuses one that differs from the frozen task in anything but its required lists. The plan records the choice and the report header names it.
+Upstream's schemas mark every parameter required, even one with a default. `fetch` also builds each task with plain schemas, which require only the parameters with no default, as a FastMCP server would. The world, rubric and server stay the same, and a call that leaves a parameter out gets its default. `--tool-schemas plain` runs that build of the same frozen tasks. `ab` refuses one that differs from the frozen task in anything but its required lists. The plan records the choice, the report header names it, and each AutomationBench row of `runs.jsonl` carries it.
 
 ## Rules
 

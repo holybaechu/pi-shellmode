@@ -60,6 +60,8 @@ def plain_drift(task: Task) -> list[str]:
                         for config in (ours, theirs)]
             if any(not fewer <= every for every, fewer in zip(*required)):
                 problems.append(f"{task.name}: {name} marks a parameter required that upstream does not")
+            # As text, so the order the model reads the tools and their parameters in counts too.
+            ours, theirs = json.dumps(ours), json.dumps(theirs)
         if ours != theirs:
             problems.append(f"{task.name}: {name} differs beyond the required parameters")
     return problems

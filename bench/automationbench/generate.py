@@ -250,6 +250,10 @@ def write_task(task: Task, defs: dict[str, dict], out: Path = OUT) -> Path:
     return dest
 
 
+# A tool's reply that reports its own failure.
+FAILED = re.compile(r'"success": ?false|"error": ?["{]')
+
+
 def check(tasks: list[Task]) -> bool:
     from automationbench.runner import compute_allowed_services, strip_none_values
 
@@ -269,13 +273,15 @@ def check(tasks: list[Task]) -> bool:
                 errors.append(f"call {i}: {c['tool']} is not in the task's tools")
                 continue
             text, raised = world.call(c["tool"], c["args"])
-            if raised or re.search(r'"success": ?false|"error": ?["{]', text):
+            if raised or FAILED.search(text):
                 errors.append(f"call {i} {c['tool']}: {text[:300]}")
         done = world.grade(task.assertions)
         # A plain schema lets the model leave out an argument that has a default: the call must act as if it sent it.
         # The world stamps new records with the clock and random ids, so two worlds compare by their grades.
         worlds, left_out = {"sent": World(initial, allowed), "left out": World(initial, allowed)}, 0
         for i, c in enumerate(calls, start=1):
+            if c["tool"] not in task.tools:
+                continue  # named above
             parameters = inspect.signature(TOOLS[c["tool"]]).parameters.items()
             defaults = {name: p.default for name, p in parameters if p.default is not inspect.Parameter.empty}
             given = {name: value for name, value in c["args"].items()
@@ -283,7 +289,7 @@ def check(tasks: list[Task]) -> bool:
             left_out += len(defaults.keys() - given.keys())
             for label, args in (("sent", defaults | c["args"]), ("left out", given)):
                 text, raised = worlds[label].call(c["tool"], args)
-                if raised or re.search(r'"success": ?false|"error": ?["{]', text):
+                if raised or FAILED.search(text):
                     errors.append(f"call {i} {c['tool']} with its defaults {label}: {text[:300]}")
         verdicts = lambda grade: (grade["partial_credit"], [r["passed"] for r in grade["assertion_results"]])
         for label, other in worlds.items():

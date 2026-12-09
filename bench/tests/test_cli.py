@@ -211,6 +211,23 @@ def test_ab_on_the_plain_build_refuses_one_that_is_not_the_frozen_task_with_fewe
                                        "  t: task.toml differs beyond the required parameters\n")
 
 
+def test_dry_runs_the_build_that_tool_schemas_names(tmp_path, monkeypatch):
+    import dry
+
+    monkeypatch.setitem(suite.LOCAL_TASKS, "automationbench", tmp_path / "tasks")
+    monkeypatch.setitem(suite.PLAIN_TASKS, "automationbench", tmp_path / "tasks-plain")
+    for root in ("tasks", "tasks-plain"):
+        (tmp_path / root / "finance-4060").mkdir(parents=True)
+        (tmp_path / root / "finance-4060" / "task.toml").write_text("", encoding="utf-8")
+    ran = []
+    monkeypatch.setattr(cli, "plan_arms", lambda root, specs: {})
+    monkeypatch.setattr(dry, "run", lambda tasks, *args, **kwargs: ran.extend(tasks) or [])
+    argv = ["dry", "--baseline", "pi:default", "--tasks", "automationbench:finance-4060", "--judge-task", ""]
+    assert cli.main([*argv, "--tool-schemas", "plain"]) == 0
+    assert cli.main(argv) == 0
+    assert [task.local_dir.parent.name for task in ran] == ["tasks-plain", "tasks"]
+
+
 def test_ab_on_the_plain_build_refuses_frozen_tasks_built_only_with_upstreams_schemas(tmp_path, capsys,
                                                                                      plain_heldout):
     shutil.rmtree(tmp_path / "tasks-plain")
