@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { formatSize, truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { ShellExecute } from "./transport.ts";
 
 export interface OutputCap {
@@ -19,9 +19,17 @@ export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 10_240, maxLines: 256 }
 /** What Pi's shell tools say about truncating their output, which the cap makes untrue. A test pins it to Pi's words. */
 export const PI_LIMIT = "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file.";
 
-/** A shell tool's description with {@link PI_LIMIT} told in the cap's terms, or as it is when Pi words it otherwise. */
+const size = (bytes: number): string => (bytes % 1024 ? `${bytes} bytes` : `${bytes / 1024}KB`);
+
+/**
+ * A shell tool's description with {@link PI_LIMIT} told in the cap's terms. Pi cuts first, so each limit is the
+ * smaller of the cap's and Pi's, and a cap no tighter than Pi's on either leaves Pi's words, as does a Pi that words it otherwise.
+ */
 export function describeCap(description: string, { maxLines, maxBytes }: OutputCap): string {
-	return description.replace(PI_LIMIT, () => `Output over ${maxLines} lines or ${formatSize(maxBytes)} keeps its head and tail, and a line between them names the temp file with the full output.`);
+	if (maxLines >= DEFAULT_MAX_LINES && maxBytes >= DEFAULT_MAX_BYTES) return description;
+	const limits = `${Math.min(maxLines, DEFAULT_MAX_LINES)} lines or ${size(Math.min(maxBytes, DEFAULT_MAX_BYTES))}`;
+	const pis = `${DEFAULT_MAX_LINES} lines or ${size(DEFAULT_MAX_BYTES)}`;
+	return description.replace(PI_LIMIT, () => `Output over ${limits} keeps its start and end (of the last ${pis}) and names a temp file with all of it.`);
 }
 
 type ShellResult = Awaited<ReturnType<ShellExecute>>;
