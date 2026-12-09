@@ -139,6 +139,46 @@ describe("capOutput", () => {
 	});
 });
 
+describe("capOutput with a view", () => {
+	const cap: OutputCap = { maxLines: 10, maxBytes: 1000 };
+	/** A view that puts each comma-separated item on a line of its own, as a table puts each row. */
+	const view = (output: string) => output.replaceAll(",", "\n");
+	const run = (output: string, details?: { fullOutputPath?: string; fullOutputError?: string }) =>
+		capOutput(async () => ({ content: [{ type: "text", text: output }], details }), cap, "bash", view);
+
+	test("shows the view when it is within the cap", async () => {
+		assert.equal(text(await run("a,b,c\n")), "a\nb\nc\n");
+	});
+
+	test("shows the text itself when only it is within the cap", async () => {
+		const output = `${numbers(1, 30).join(",")}\n`;
+		assert.equal(text(await run(output)), output);
+		const message = `${output}\n\nCommand timed out after 1 seconds`;
+		await assert.rejects(
+			capOutput(async () => Promise.reject(new Error(message)), cap, "bash", view),
+			(error: Error) => error.message === message,
+		);
+	});
+
+	test("caps the view when both are over the cap, and names a file that holds the text itself", async () => {
+		const output = `${numbers(1, 300).join(",")}\n`;
+		const capped = parseCapped(text(await run(output)));
+		assert.deepEqual(capped.head, numbers(1, 5));
+		assert.deepEqual(capped.tail, numbers(296, 300));
+		assert.equal(capped.omitted, 290);
+		assert.equal(await readFile(capped.path, "utf8"), output);
+		const piSaved = parseCapped(text(await run(output, { fullOutputPath: "/tmp/pi-bash-0123abcd.log" })));
+		assert.equal(piSaved.path, "/tmp/pi-bash-0123abcd.log");
+	});
+
+	test("shows the whole view when the cap is off, or when Pi truncated the output and could not save it", async () => {
+		const output = `${numbers(1, 300).join(",")}\n`;
+		const off = await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), false, "bash", view);
+		assert.equal(text(off), view(output));
+		assert.equal(text(await run(output, { fullOutputError: "ENOSPC: no space left on device" })), view(output));
+	});
+});
+
 describe("the default cap through bash", () => {
 	let testSession: TestSession;
 

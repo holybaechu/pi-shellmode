@@ -1,6 +1,7 @@
 // Caps the text a shell call returns to the model, the way Codex CLI does: over the line or byte limit, the model gets
 // the first and the last half of both budgets with one line between them that says how many lines it does not see and
 // where the full output is. The halves are cut by Pi's own head and tail truncation, so lines count as Pi counts them.
+// The text the model gets is the view of each nested call's JSON (src/render.ts), unless only the shell's own text fits.
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,11 +26,12 @@ type Content = ShellResult["content"];
 const PI_TRUNCATED = /(?:^|\n)\[Showing [^\n]*?\. (?:Full output: ([^\n]*)|Could not save the full output: [^\n]*)\]\n\n[^\n]*$/;
 
 /**
- * Runs a shell call and caps each text it returns to the model, a thrown error's message included. When Pi truncated
- * the output itself, the marker points at the file Pi saved, and when Pi could not save one the text stays whole.
- * Everything else in the result stays as it was.
+ * Runs a shell call and shows the model each text it returns, a thrown error's message included: `view` of the text
+ * when that fits the cap, else the text itself when that fits, else the view capped, with a marker that names a file
+ * holding the text itself. When Pi truncated the output, that file is Pi's, and when Pi could not save one the view
+ * stays whole. With the cap `false`, the model gets the view. Everything else in the result stays as it was.
  */
-export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap, tool: string): Promise<ShellResult> {
+export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap | false, tool: string, view: (text: string) => string = (text) => text): Promise<ShellResult> {
 	let result: ShellResult;
 	try {
 		result = await run();
@@ -37,29 +39,32 @@ export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap,
 		if (!(error instanceof Error)) throw error;
 		const pi = PI_TRUNCATED.exec(error.message);
 		// Pi kept only the end of the output and no file holds the rest, so the model sees all Pi kept.
-		if (pi && pi[1] === undefined) throw error;
-		const message = await capText(error.message, cap, tool, pi?.[1]);
+		const message = await capText(error.message, pi && pi[1] === undefined ? false : cap, tool, pi?.[1], view);
 		throw message === error.message ? error : new Error(message, { cause: error });
 	}
 	// The same holds for a result.
-	if (result.details?.fullOutputError !== undefined) return result;
-	return { ...result, content: await capContent(result.content, cap, tool, result.details?.fullOutputPath) };
+	const kept = result.details?.fullOutputError === undefined ? cap : false;
+	return { ...result, content: await capContent(result.content, kept, tool, result.details?.fullOutputPath, view) };
 }
 
 /**
  * Caps each text of a tool result's `content`. `saved` is the file that already holds the full output, if the tool saved
  * one. Otherwise an over-long text is saved to `pi-<tool>-<random hex>.log` in the temp dir.
  */
-function capContent(content: Content, cap: OutputCap, tool: string, saved: string | undefined): Promise<Content> {
-	return Promise.all(content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, saved) } : part)));
+function capContent(content: Content, cap: OutputCap | false, tool: string, saved: string | undefined, view: (text: string) => string): Promise<Content> {
+	return Promise.all(content.map(async (part) => (part.type === "text" ? { ...part, text: await capText(part.text, cap, tool, saved, view) } : part)));
 }
 
-async function capText(text: string, cap: OutputCap, tool: string, saved: string | undefined): Promise<string> {
-	const cut = cutMiddle(text, cap);
-	if (!cut) return text;
+async function capText(text: string, cap: OutputCap | false, tool: string, saved: string | undefined, view: (text: string) => string): Promise<string> {
+	const shown = view(text);
+	if (cap === false) return shown;
+	const cut = cutMiddle(shown, cap);
+	if (!cut) return shown;
+	// A view can take more lines than the text, as a table gives each row its own.
+	if (shown !== text && !cutMiddle(text, cap)) return text;
 	const path = saved ?? (await saveOutput(text, tool));
-	// With no file to point at, the model sees the whole text rather than lose its middle.
-	if (path === undefined) return text;
+	// With no file to point at, the model sees the whole view rather than lose its middle.
+	if (path === undefined) return shown;
 	const marker = `[... ${cut.omitted} ${cut.omitted === 1 ? "line" : "lines"} omitted. Full output: ${path.replaceAll("\\", "/")}]`;
 	return [...cut.head, marker, cut.tail].join("\n");
 }

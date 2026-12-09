@@ -265,11 +265,15 @@ describe("images", () => {
 
 describe("a JSON result", () => {
 	let records: TestSession;
+	let uncapped: TestSession;
 	const rows = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `r${index + 1}`, note: null, status: "archived", tags: [] }));
 	/** What `records --count <count>` prints, and what the model reads in its place. */
 	const printed = (count: number) => `${JSON.stringify({ success: true, rows: rows(count) })}\n`;
 	const table = (count: number) => `rows[${count}]{id} (every row also has note=null, status=archived, tags=[]):\n${rows(count).map(({ id }) => `  ${id}\n`).join("")}`;
 	const view = (count: number) => `success: true\n${table(count)}`;
+	/** The same with `--bare`, whose rows hold an id and an index alone: one short line printed, and a view of one line per row. */
+	const bare = (count: number) => `${JSON.stringify({ success: true, rows: rows(count).map(({ id }, n) => ({ id, n })) })}\n`;
+	const bareView = (count: number) => `success: true\nrows[${count}]{id,n}:\n${rows(count).map(({ id }, n) => `  ${id},${n}\n`).join("")}`;
 
 	before(async () => {
 		const tool = (pi: ExtensionAPI) =>
@@ -277,17 +281,19 @@ describe("a JSON result", () => {
 				name: "records",
 				label: "records",
 				description: "List records.",
-				parameters: Type.Object({ count: Type.Integer(), fail: Type.Optional(Type.Boolean()) }),
-				execute: async (_id, { count, fail }) => {
+				parameters: Type.Object({ count: Type.Integer(), fail: Type.Optional(Type.Boolean()), bare: Type.Optional(Type.Boolean()) }),
+				execute: async (_id, { count, fail, bare: idsOnly }) => {
 					if (fail) throw new Error(JSON.stringify({ success: false, error: "rate limited", rows: rows(count) }));
-					return { content: [{ type: "text", text: printed(count).trim() }], details: undefined };
+					return { content: [{ type: "text", text: (idsOnly ? bare : printed)(count).trim() }], details: undefined };
 				},
 			});
 		records = await openSession({ extensionFactories: [createShellmodeExtension(), tool] });
+		uncapped = await openSession({ extensionFactories: [createShellmodeExtension({ outputCap: false }), tool] });
 	});
 
 	after(async () => {
 		await records?.dispose();
+		await uncapped?.dispose();
 	});
 
 	test("printed straight to the output shows its view, and redirected to a file it stays as printed", async () => {
@@ -305,9 +311,35 @@ describe("a JSON result", () => {
 		assert.equal(await readFile(join(records.cwd, "err.json"), "utf8"), `${JSON.stringify({ success: false, error: "rate limited", rows: rows(2) })}\n`);
 	});
 
-	test("shows the view before the output cap counts it", async () => {
+	test("shows the view of a call that printed JSON and then timed out", async () => {
+		const { output, isError } = await records.call("bash", { command: "shellmode tools records --count 2; sleep 30", timeout: 1 });
+		assert.equal(isError, true, output);
+		assert.equal(output, `${view(2)}\n\nCommand timed out after 1 seconds`);
+	});
+
+	test("shows a view within the output cap whole, though what the call printed is over it", async () => {
 		assert.ok(printed(200).length > 10_240);
 		assert.equal((await records.bash("shellmode tools records --count 200")).output, view(200));
+	});
+
+	test("shows what the call printed when only that is within the output cap", async () => {
+		assert.ok(bare(300).length < 10_240 && bareView(300).split("\n").length > 256);
+		assert.equal((await records.bash("shellmode tools records --count 300 --bare")).output, bare(300));
+	});
+
+	test("caps a view when both are over the output cap, and names a file that holds what the shell printed", async () => {
+		assert.ok(bare(1000).length > 10_240);
+		const { output, isError } = await records.bash("shellmode tools records --count 1000 --bare");
+		assert.equal(isError, false, output);
+		const lines = bareView(1000).trimEnd().split("\n");
+		const marker = /^\[\.\.\. 746 lines omitted\. Full output: (.+)\]$/.exec(output.split("\n")[128] ?? "");
+		assert.ok(marker, output);
+		assert.equal(output, [...lines.slice(0, 128), marker[0], ...lines.slice(874)].join("\n"));
+		assert.equal(await readFile(marker[1]!, "utf8"), bare(1000));
+	});
+
+	test("shows the whole view when the output cap is off", async () => {
+		assert.equal((await uncapped.bash("shellmode tools records --count 1000 --bare")).output, bareView(1000));
 	});
 });
 
