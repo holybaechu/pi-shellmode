@@ -200,6 +200,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
 						return runCommand(parseCommand(argv, scope), call, images.attach, (text) => {
+							// A text Pi's shell would cut never shows whole, so a loop over large results keeps none of them.
 							if (shellShowsWhole(text)) printed.push(text);
 						});
 					});
