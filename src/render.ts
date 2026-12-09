@@ -7,8 +7,8 @@
 //                           the same keys in the same order become dotted columns. A column with one value in every
 //                           row is named once, in the header. When every column has one value, the first stays.
 //   key[3]:                 any other array, one `- ` item each
-//   key|fromjson:           a field's string that holds JSON on one line, shown parsed: the JSON it holds, not the
-//                           string's own spacing or escapes
+//   key|fromjson:           a field's one-line string that holds a JSON object or array with something in it, shown
+//                           parsed: the JSON it holds, not the string's own spacing or escapes. Not in a table.
 import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 
 /** A JSON number as its source spells it, as a JavaScript number would round a 20-digit id and respell 1.0. */

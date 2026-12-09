@@ -48,7 +48,7 @@ The tool's text goes to stdout and its errors to stderr.
 | 2 | Usage error. Nothing ran. |
 | 3 | `shellmode` ran outside a Shellmode shell call, or after it ended |
 
-When a call's output is a JSON object or array that reaches the shell's output whole, at the start of a line, the model reads a shorter view of it in its place:
+When a call's output is a JSON object or array that reaches the shell's output whole, at the start of a line, the model reads a view of it in its place if the view is shorter:
 
 ```text
 success: true
@@ -60,7 +60,7 @@ message:
   files|fromjson[1]: a.txt
 ```
 
-An array of objects with the same keys in the same order is a table, and nested objects with the same keys in the same order become dotted columns. A column with one value in every row is named once, in the header, but when every column has one value the first stays in the rows. A field's string that holds JSON on one line shows parsed, under `|fromjson`: the JSON it holds, not the string's own spacing or escapes. JSON that names a key twice, or whose integer-like keys JavaScript would reorder, gets no view: a call's result shows as printed, and a field's string as a string. No value is left out.
+An array of objects with the same keys in the same order is a table, and nested objects with the same keys in the same order become dotted columns. A column with one value in every row is named once, in the header, but when every column has one value the first stays in the rows. Outside a table, a field's one-line string that holds a JSON object or array with something in it shows parsed, under `|fromjson`: the JSON it holds, not the string's own spacing or escapes. JSON that names a key twice, or whose integer-like keys JavaScript would reorder, gets no view: a call's result shows as printed, and a field's string as a string. No value is left out.
 
 Pipes, files and captures get the exact text. In the same shell call, printing a file or variable that holds a result shows it compactly too, and so does a line of other output that equals a call's whole result. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
 
