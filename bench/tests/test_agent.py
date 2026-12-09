@@ -150,8 +150,8 @@ NOTES = MCPServerConfig(name="notes", transport="stdio", command="notes-mcp", ar
 def configured(tmp_path, monkeypatch, arm: dict) -> tuple[ShellmodePi, ContainerShell]:
     (tmp_path / "token").write_text("sk-ant-oat01-test")
     monkeypatch.setenv(TOKEN_FILE_ENV, str(tmp_path / "token"))
-    agent = ShellmodePi(logs_dir=tmp_path / "logs", model_name="anthropic/claude-sonnet-5-5", mcp_servers=[ZAPIER, NOTES],
-                        **agent_kwargs(arm))
+    agent = ShellmodePi(logs_dir=tmp_path / "logs", model_name="anthropic/claude-sonnet-5-5",
+                        mcp_servers=[ZAPIER, NOTES], **agent_kwargs(arm))
     container = ContainerShell()
     asyncio.run(agent.configure(container))
     return agent, container

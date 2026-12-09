@@ -244,3 +244,8 @@ def test_a_one_baseline_report_reads_as_the_committed_one(name):
     recs = [json.loads(line) for line in (results / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
     plan = {"name": name, **COMMITTED[name]}
     assert report_md(plan, recs) == (results / "report.md").read_text(encoding="utf-8")
+
+
+def test_the_report_header_names_the_plans_tool_schemas():
+    text = report_md(PLAN | {"tool_schemas": "plain"}, [])
+    assert text.splitlines()[2].startswith("ab on m; judge j; AutomationBench tool schemas plain; arms: baseline = ")

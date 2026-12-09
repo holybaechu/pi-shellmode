@@ -322,3 +322,18 @@ def test_a_run_that_cannot_start_halts_the_queue(tmp_path, monkeypatch, local_ta
     sup.lock.close()
     assert launched == []
     assert f"HALTED: cannot start {keys[0].slug}: " in supervisor.status(tmp_path)
+
+
+@pytest.mark.parametrize("plan, built", [(PLAN | {"tool_schemas": "plain"}, "tasks-plain"),
+                                         # A plan written before the plain build: upstream's schemas.
+                                         (PLAN, "tasks")])
+def test_an_automationbench_run_uses_the_build_of_its_plans_tool_schemas(tmp_path, monkeypatch, plan, built):
+    monkeypatch.setitem(suite.LOCAL_TASKS, "automationbench", tmp_path / "tasks")
+    monkeypatch.setitem(suite.PLAIN_TASKS, "automationbench", tmp_path / "tasks-plain")
+    for root in ("tasks", "tasks-plain"):
+        (tmp_path / root / "sales-503").mkdir(parents=True)
+        (tmp_path / root / "sales-503" / "task.toml").write_text("")
+    run = {"key": {"task": "automationbench:sales-503", "arm": "baseline", "rep": 1, "model": "m"},
+           "source": "automationbench", "name": "sales-503"}
+    config = supervisor.job_config(plan, run, tmp_path)[0]
+    assert config["tasks"] == [{"path": (tmp_path / built / "sales-503").as_posix()}]
