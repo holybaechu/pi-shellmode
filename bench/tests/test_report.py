@@ -196,6 +196,8 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
     assert "Candidate solved 2, default 2 over 2 (task, rep) pairs graded in both arms" in default
     assert "| t1 | 1 | 0.500 | 1.0000 | 1 | 0 | 1.0000 | PASS |" in codemode
     assert "| t1 | 1 | 0.250 | 1.0000 | 1 | 1 | 1.0000 | PASS |" in default
+    assert "| source | tasks | R | p | candidate solved | codemode solved | gate p | gate |" in codemode
+    assert "| source | agent time ratio | turns ratio | candidate cost per solved | default cost per solved |" in default
     assert "| all | 0.500 | 2.000 | $1.5000 | - |\n| t1 | 0.500 | 2.000 | $1.0000 | - |" in codemode
     assert "| all | 0.250 | 0.250 | $1.5000 | $4.0000 |\n| t1 | 0.250 | 0.250 | $1.0000 | $4.0000 |" in default
 
@@ -305,11 +307,18 @@ def test_a_time_that_is_not_positive_counts_as_not_recorded():
     assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
 
 
-@pytest.mark.parametrize("missing", [None, 0.0])
+@pytest.mark.parametrize("missing", [None, 0.0, -1.0])
 def test_a_solved_run_without_a_cost_does_not_cheapen_cost_per_solved(missing):
     recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "candidate", 2, cost=missing),
             run("t1", "baseline", 1, cost=1.0), run("t1", "baseline", 2, cost=1.0)]
     assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
+
+
+def test_a_source_named_all_keeps_its_own_row_beside_the_all_task_row():
+    recs = [run(task, arm, 1, cost=cost, source=source)
+            for task, source in (("t1", "all"), ("t2", "b")) for arm, cost in (("candidate", 1.0), ("baseline", 2.0))]
+    row = "| - | - | $1.0000 | $2.0000 |\n"
+    assert report_md(PLAN, recs).endswith(f"| all {row}| all {row}| b {row}")
 
 
 def test_runs_without_a_source_share_a_row_named_with_a_dash():
