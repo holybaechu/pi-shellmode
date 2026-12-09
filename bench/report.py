@@ -114,7 +114,7 @@ def task_ratio(candidate: list[dict], baseline: list[dict], field: str) -> float
 
 def cost_per_solved(arm_runs: list[dict]) -> float | None:
     """An arm's agent cost over its solved runs, among the runs that recorded a cost."""
-    costed = [r for r in arm_runs if (r.get("cost_usd") or 0) > 0]
+    costed = [r for r in arm_runs if r.get("cost_usd")]
     solved = sum(r["status"] == "solved" for r in costed)
     return sum(r["cost_usd"] for r in costed) / solved if solved else None
 

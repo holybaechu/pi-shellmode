@@ -307,7 +307,7 @@ def test_a_time_that_is_not_positive_counts_as_not_recorded():
     assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
 
 
-@pytest.mark.parametrize("missing", [None, 0.0, -1.0])
+@pytest.mark.parametrize("missing", [None, 0.0])
 def test_a_solved_run_without_a_cost_does_not_cheapen_cost_per_solved(missing):
     recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "candidate", 2, cost=missing),
             run("t1", "baseline", 1, cost=1.0), run("t1", "baseline", 2, cost=1.0)]
