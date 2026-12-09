@@ -32,6 +32,21 @@ function text(result: { content: readonly ({ type: "text"; text: string } | { ty
 	return result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
+/** Runs `call` with a temp dir that does not exist, so no file can be saved there. */
+async function withoutTempDir<T>(call: () => Promise<T>): Promise<T> {
+	const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
+	const missing = join(tmpdir(), "no-such-dir", "deeper");
+	Object.assign(process.env, { TMPDIR: missing, TEMP: missing, TMP: missing });
+	try {
+		return await call();
+	} finally {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+}
+
 describe("capOutput", () => {
 	const cap: OutputCap = { maxLines: 10, maxBytes: 1000 };
 	const run = (output: string, rest: { isError?: boolean; details?: { fullOutputPath?: string; fullOutputError?: string } } = {}) =>
@@ -126,18 +141,8 @@ describe("capOutput", () => {
 	});
 
 	test("leaves the text whole when it cannot save the full output", async () => {
-		const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
-		const missing = join(tmpdir(), "no-such-dir", "deeper");
-		Object.assign(process.env, { TMPDIR: missing, TEMP: missing, TMP: missing });
-		try {
-			const output = `${numbers(1, 100).join("\n")}\n`;
-			assert.equal(text(await run(output)), output);
-		} finally {
-			for (const [key, value] of Object.entries(saved)) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
-		}
+		const output = `${numbers(1, 100).join("\n")}\n`;
+		assert.equal(text(await withoutTempDir(() => run(output))), output);
 	});
 });
 
@@ -178,6 +183,11 @@ describe("capOutput with a view", () => {
 		const off = await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), false, "bash", view);
 		assert.equal(text(off), view(output));
 		assert.equal(text(await run(output, { fullOutputError: "ENOSPC: no space left on device" })), view(output));
+	});
+
+	test("shows the whole view when both are over the cap and it cannot save the full output", async () => {
+		const output = `${numbers(1, 300).join(",")}\n`;
+		assert.equal(text(await withoutTempDir(() => run(output))), view(output));
 	});
 });
 
