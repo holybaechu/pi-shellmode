@@ -5,6 +5,7 @@ Harbor imports this as `shellmode_agent:ShellmodePi`. Kwargs, a Shellmode arm's 
 - package: host path of the tar `pack.py` built for that arm
 - pi: a stock arm's preset name (`arms.PRESETS`)
 - settings: that preset's settings.json; empty writes none
+- exposure: that preset's exposure for each task MCP server; None writes no key, so Pi's default, codemode
 - endpoint: dry runs only, the base URL that replaces Anthropic's
 
 Everything goes under ~/.pi/agent, where a user's Pi reads it: the extension in extensions/, the preset in
@@ -29,6 +30,7 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 import runs
+from arms import McpExposure
 
 PI_VERSION = "1.7.0"
 AGENT_IMPORT = "shellmode_agent:ShellmodePi"
@@ -70,6 +72,7 @@ class ShellmodeOptions(PiOptions):
     package: str | None = Field(default=None, description="Host path of the extension tar built by pack.py.")
     pi: str | None = Field(default=None, description="Stock arms: the settings preset's name.")
     settings: dict | None = Field(default=None, description="Stock arms: the preset's settings.json.")
+    exposure: McpExposure | None = Field(default=None, description="Stock arms: each task MCP server's exposure.")
     endpoint: str | None = Field(default=None, description="Dry runs: base URL replacing Anthropic's.")
 
     @model_validator(mode="after")
@@ -162,9 +165,11 @@ class ShellmodePi(Pi):
             await self._upload_private(environment, f"{agent_dir}/models.json",
                                        {"providers": {"anthropic": {"baseUrl": self.options.endpoint}}})
         if self._task_mcp_servers:
+            exposure = {"exposure": self.options.exposure} if self.options.exposure else {}
             servers = {
                 server.name: ({"url": server.url, **({"headers": server.headers} if server.headers else {})}
                               if server.transport != "stdio" else {"command": server.command, "args": server.args})
+                             | exposure
                 for server in self._task_mcp_servers
             }
             await self._upload_private(environment, f"{agent_dir}/mcp.json", {"mcpServers": servers})
@@ -203,8 +208,8 @@ class ShellmodePi(Pi):
                 # Unset means Pi's default, which a user gets: defaultThinkingLevel "medium" in Pi 1.7.
                 "thinking": self.options.reasoning_effort or "pi default (medium)",
                 "mcp_servers": [server.name for server in self._task_mcp_servers],
-                # mcp.json as `pi mcp add <name> --url <url>` writes it: no exposure key, so codemode.
-                "mcp_exposure": "pi default (codemode)" if self._task_mcp_servers else None,
+                # With no exposure, mcp.json as `pi mcp add <name> --url <url>` writes it: no key, so codemode.
+                "mcp_exposure": (self.options.exposure or "pi default (codemode)") if self._task_mcp_servers else None,
                 "endpoint": "stub" if self.options.endpoint else "anthropic",
             },
         }

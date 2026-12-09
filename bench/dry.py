@@ -84,14 +84,26 @@ def check_auth(records: list[dict], token: str, failures: list[str]) -> None:
             failures.append(f"{record['path']}: sends x-api-key")
 
 
+def mcp_reach(arm: dict) -> str:
+    """How an arm's model reaches the task's MCP tools: Shellmode's commands, codemode scripts, or direct calls."""
+    return "shellmode" if "pi" not in arm else arm.get("exposure") or "codemode"
+
+
 def declared_tools(arm: dict, mcp_servers: list[str]) -> list[str]:
-    """The tools an arm's requests declare, lowercased, besides Pi's placeholder."""
+    """The tools an arm's requests declare, lowercased, besides Pi's placeholder and MCP tools."""
     if "pi" not in arm:
         return ["bash"]
     if arm["pi"] == "codemode":
         return ["codemode"]
     # Pi 1.7 turns codemode on from mcp.json, before the servers connect, so its scripts can call their tools.
-    return ["read", "bash", "edit", "write", *(["codemode"] if mcp_servers else [])]
+    return ["read", "bash", "edit", "write", *(["codemode"] if mcp_servers and mcp_reach(arm) == "codemode" else [])]
+
+
+def required_share(tools: list[dict]) -> str:
+    """How many of the declared MCP tools' parameters their schemas mark required."""
+    schemas = [tool.get("input_schema") or {} for tool in tools]
+    required = sum(len(schema.get("required") or []) for schema in schemas)
+    return f"{required} of {sum(len(schema.get('properties') or {}) for schema in schemas)} parameters required"
 
 
 # The tools every arm's container gets, with the first line each prints for --version.
@@ -108,13 +120,21 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
     if [record["reply"] for record in records] != ["tool_use", "text"]:
         failures.append(f"expected a tool call then an answer, got {[r['reply'] for r in records]}")
     check_auth(records, token, failures)
+    reach = mcp_reach(arm)
     for record in records:
         body = record["body"]
         if body.get("model") != model:
             failures.append(f"model {body.get('model')!r}, expected {model!r}")
         names = [tool.get("name") for tool in body.get("tools") or []]
-        if [name.lower() for name in names if name != PI_PLACEHOLDER] != (expected := declared_tools(arm, mcp_servers)):
+        mcp = [name for name in names if name.startswith("mcp__")]
+        if [name.lower() for name in names if name not in (PI_PLACEHOLDER, *mcp)] != (
+                expected := declared_tools(arm, mcp_servers)):
             failures.append(f"declares tools {names}, expected {expected}")
+        if mcp and reach != "direct":
+            failures.append(f"declares MCP tools {mcp}, expected none")
+        for server in mcp_servers if reach == "direct" else []:
+            if not any(name.startswith(f"mcp__{server}__") for name in mcp):
+                failures.append(f"declares none of the {server} MCP server's tools")
         for label, text in (("system prompt", system_text(body)), ("tools", json.dumps(body.get("tools")))):
             failures += [f"telltale in {label}: ...{hit}..." for hit in hits(text)]
     probe = tool_results(records[-1]["body"]) if records else ""
@@ -123,11 +143,11 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
     failures += [f"telltale in probe output: ...{hit}..." for hit in hits(probe)]
     system = system_text(records[0]["body"]) if records else ""
     for server in mcp_servers:
-        if "pi" not in arm and server not in probe:
+        if reach == "shellmode" and server not in probe:
             failures.append(f"probe output does not list the {server} MCP server's tools")
-        if "pi" in arm and f"- mcp__{server} (codemode)" not in system:
+        if reach == "codemode" and f"- mcp__{server} (codemode)" not in system:
             failures.append(f"system prompt does not offer the {server} MCP server through codemode")
-        if "pi" in arm and f"mcp__{server}__" not in probe:
+        if reach == "codemode" and f"mcp__{server}__" not in probe:
             failures.append(f"the codemode probe's ALL_TOOLS does not list the {server} MCP server's tools")
     if probe:
         failures += [f"probe output shows no {tool} --version" for tool in missing_tools(probe)]
@@ -136,7 +156,10 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
             failures.append(f"probe output shows {marker}")
     outcome.notes.append(f"probe output: {len(probe.splitlines())} lines")
     if records:
-        outcome.notes.append(f"tools declared: {[tool.get('name') for tool in records[0]['body'].get('tools') or []]}")
+        tools = records[0]["body"].get("tools") or []
+        outcome.notes.append(f"tools declared: {[tool.get('name') for tool in tools]}")
+        if mcp := [tool for tool in tools if tool.get("name", "").startswith("mcp__")]:
+            outcome.notes.append(f"{len(mcp)} MCP tools declared, {required_share(mcp)}")
         outcome.prompt_chars = prompt_chars(records[0]["body"])
 
     for path in [*outcome.job_dir.rglob("*"), *outcome.capture.rglob("*")]:

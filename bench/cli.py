@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 
 import harbor_io
@@ -199,11 +200,11 @@ def sha256_file(path: Path) -> str:
 
 
 def plan_arms(exp: Path, specs: dict[str, str]) -> dict[str, dict]:
-    """plan["arms"]: a stock arm's preset and settings, or the package a Shellmode arm's ref packs to."""
+    """plan["arms"]: a stock arm's preset, settings and exposure, or the package a Shellmode arm's ref packs to."""
     out = {}
     for arm, spec in specs.items():
         if (name := preset(spec)) is not None:
-            out[arm] = {"pi": name, "settings": PRESETS[name]}
+            out[arm] = {"pi": name, **asdict(PRESETS[name])}
             continue
         package = pack.pack(spec, exp / "packages")
         out[arm] = {"shellmode": spec, "commit": package.commit, "package": package.path.as_posix(),
