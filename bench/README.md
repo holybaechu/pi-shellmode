@@ -46,7 +46,7 @@ Tests: `uv run --project bench pytest bench`.
 
 - Pre-register first: copy `preregistration.md`, fill it in, commit it, then run `ab`.
 - A win counts only on the held-out split. Dev runs are for iterating.
-- The report judges all tasks, then each source alone. The pre-registration names which sources the rule applies to and which only guard against harm. By default all are primary, so every task counts. A change only a `shellmode` call can reach registers AutomationBench as primary, since only its tasks call it.
+- The report judges all tasks, then each source alone. The pre-registration names the source the rule applies to and the ones that only guard against harm. By default all are primary, so every task counts. A change only a `shellmode` call can reach registers AutomationBench as primary, since only its tasks call it.
 - At most 3 tasks run at once.
 - Sonnet 5.5 for everyday decisions, Opus 5.5 before a release.
 - No paid run without the owner's go-ahead.

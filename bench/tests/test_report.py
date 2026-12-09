@@ -184,8 +184,8 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
                      "candidate": {"shellmode": "main", "commit": "1" * 40}}}
     recs = []
     for task, (cand, codemode, default) in {"t1": (1.0, 2.0, 4.0), "t2": (2.0, 1.0, 4.0)}.items():
-        recs += [run(task, "candidate", 1, cost=cand), run(task, "codemode", 1, solved=False, cost=codemode),
-                 run(task, "default", 1, cost=default)]
+        recs += [run(task, "candidate", 1, cost=cand, source=task), run(task, "default", 1, cost=default, source=task),
+                 run(task, "codemode", 1, solved=False, cost=codemode, source=task)]
     text = report_md(plan, recs)
     assert "arms: codemode = pi:codemode, default = pi:default, candidate = main (111111111111)\n" in text
     codemode, default = text.split("\n## Candidate against codemode\n")[1].split("\n## Candidate against default\n")
@@ -193,6 +193,8 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
     assert "Candidate solved 2, codemode 0 over 2 (task, rep) pairs graded in both arms" in codemode
     assert f"R = {(1 / 4 * 2 / 4) ** 0.5:.3f} over 2 tasks (geomean of median candidate / median default cost)" in default
     assert "Candidate solved 2, default 2 over 2 (task, rep) pairs graded in both arms" in default
+    assert "| t1 | 1 | 0.500 | 1.0000 | 1 | 0 | 1.0000 | PASS |" in codemode
+    assert "| t1 | 1 | 0.250 | 1.0000 | 1 | 1 | 1.0000 | PASS |" in default
 
 
 def error_of(reason: str) -> str:
@@ -256,9 +258,9 @@ def opposite_sources():
     recs = []
     for i in range(4):
         recs += [run(f"a{i}", "candidate", 1, cost=1.0, source="a", agent_sec=100, turns=10),
-                 run(f"a{i}", "baseline", 1, cost=2.0, source="a", agent_sec=200, turns=20)]
+                 run(f"a{i}", "baseline", 1, cost=2.0, source="a", agent_sec=200, turns=40)]
     for i in range(5):
-        recs += [run(f"b{i}", "candidate", 1, solved=False, cost=2.0, source="b", agent_sec=300, turns=30),
+        recs += [run(f"b{i}", "candidate", 1, solved=False, cost=2.0, source="b", agent_sec=300, turns=20),
                  run(f"b{i}", "baseline", 1, cost=1.0, source="b", agent_sec=100, turns=10)]
     return recs
 
@@ -276,16 +278,30 @@ def test_each_source_gets_its_own_r_p_and_gate():
 def test_secondary_numbers_come_overall_and_per_source():
     text = report_md(PLAN, opposite_sources())
     assert "**Secondary, not part of the rule.**" in text
-    assert ("| all | 3.000 | 3.000 | $3.5000 | $1.4444 |\n"
-            "| a | 0.500 | 0.500 | $1.0000 | $2.0000 |\n"
-            "| b | 3.000 | 3.000 | - | $1.0000 |\n") in text
+    time, turns = (0.5 ** 4 * 3 ** 5) ** (1 / 9), (0.25 ** 4 * 2 ** 5) ** (1 / 9)
+    assert (f"| all | {time:.3f} | {turns:.3f} | $3.5000 | $1.4444 |\n"
+            "| a | 0.500 | 0.250 | $1.0000 | $2.0000 |\n"
+            "| b | 3.000 | 2.000 | - | $1.0000 |\n") in text
+
+
+def test_time_and_turns_compare_task_by_task_so_a_missing_run_of_a_short_task_moves_nothing():
+    recs = [run(task, arm, rep, agent_sec=sec, turns=sec / 10)
+            for task, sec in (("short", 10), ("long", 1000)) for arm in ("candidate", "baseline") for rep in (1, 2)]
+    recs.remove(run("short", "candidate", 2, agent_sec=10, turns=1.0))
+    assert report_md(PLAN, recs).endswith("| all | 1.000 | 1.000 | $1.0000 | $1.0000 |\n")
+
+
+def test_a_solved_run_without_a_cost_does_not_cheapen_cost_per_solved():
+    recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "candidate", 2, cost=None),
+            run("t1", "baseline", 1, cost=1.0), run("t1", "baseline", 2, cost=1.0)]
+    assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
 
 
 def test_a_single_source_run_prints_no_source_table():
     recs = [r for r in opposite_sources() if r["source"] == "a"]
     text = report_md(PLAN, recs)
     assert "**By source.**" not in text
-    assert text.endswith("| all | 0.500 | 0.500 | $1.0000 | $2.0000 |\n")
+    assert text.endswith("| all | 0.500 | 0.250 | $1.0000 | $2.0000 |\n")
 
 
 def test_a_task_in_one_arm_only_drops_out_of_its_source_r():

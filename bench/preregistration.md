@@ -16,9 +16,10 @@ Copy this file, fill in every field, and commit it before `ab --yes`. `ab` store
   - LOSS if R ≥ <1.10> and p < <0.05>.
   - Otherwise no difference.
   - Only a held-out WIN counts as a result. A dev WIN only earns a held-out run.
-- **Sources.** Primary: <all | automationbench, shellbench, swe-rebench>. Guard: <none | the rest>. Left out: <none | each with its proof>.
-  - The rule above and the solved gate apply to R over the tasks of the primary sources together. With all sources primary, which is the default, that is every task.
+- **Sources.** Primary: <all | one source>. Guard: <none | the other sources>. Left out: <none | each with its proof>.
+  - The rule above and the solved gate apply to R over the primary source's tasks. With all sources primary, which is the default, that is every task.
   - A guard source checks for harm only. It fails when its R ≥ 1.10 with p < 0.05, or when its solved gate fails. A failed guard makes the result a LOSS.
+  - When every source is run, the all-task solved gate guards too. Its failure makes the result a LOSS.
   - A guard source may be left out of the run only when the candidate cannot behave differently there. State the proof: the changed code is reachable only from a `shellmode` call, and the first request (system prompt and tool declarations) is identical in both arms.
   - A change to the `shellmode` command surface registers AutomationBench as primary at 5 reps, since only its tasks call `shellmode`.
   - A change every task sees, such as the prompt or shell output handling, keeps all three sources primary.

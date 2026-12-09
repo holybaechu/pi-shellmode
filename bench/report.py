@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import re
@@ -99,18 +100,23 @@ class Comparison:
     baseline_cost_per_solved: float | None
 
 
-def median_ratio(candidate: list[dict], baseline: list[dict], field: str) -> float | None:
-    """Median candidate over median baseline of a run field, or None when either arm never recorded it."""
-    values = [[r[field] for r in runs if r.get(field) is not None] for runs in (candidate, baseline)]
-    if not all(values) or not statistics.median(values[1]):
-        return None
-    return statistics.median(values[0]) / statistics.median(values[1])
+def task_ratio(candidate: list[dict], baseline: list[dict], field: str) -> float | None:
+    """Geomean over tasks of median candidate over median baseline of a run field, the shape R has for cost.
+    A task counts when both arms recorded the field; None when no task does."""
+    by_task: dict[str, tuple[list[float], list[float]]] = defaultdict(lambda: ([], []))
+    for side, arm_runs in enumerate((candidate, baseline)):
+        for r in arm_runs:
+            if r.get(field):
+                by_task[r["task"]][side].append(r[field])
+    logs = [math.log(statistics.median(c) / statistics.median(b)) for c, b in by_task.values() if c and b]
+    return math.exp(statistics.fmean(logs)) if logs else None
 
 
 def cost_per_solved(arm_runs: list[dict]) -> float | None:
-    costs = [r["cost_usd"] for r in arm_runs if r.get("cost_usd") is not None]
-    solved = sum(r["status"] == "solved" for r in arm_runs)
-    return sum(costs) / solved if costs and solved else None
+    """An arm's agent cost over its solved runs, among the runs that recorded a cost."""
+    costed = [r for r in arm_runs if r.get("cost_usd") is not None]
+    solved = sum(r["status"] == "solved" for r in costed)
+    return sum(r["cost_usd"] for r in costed) / solved if solved else None
 
 
 def compare(graded: list[dict], baseline: str) -> Comparison:
@@ -128,7 +134,7 @@ def compare(graded: list[dict], baseline: str) -> Comparison:
     candidate = [r for r in graded if r["arm"] == CANDIDATE]
     base = [r for r in graded if r["arm"] == baseline]
     return Comparison(sorted({r["task"] for r in graded}), stats.primary(paired) if paired else None, gate,
-                      median_ratio(candidate, base, "agent_sec"), median_ratio(candidate, base, "turns"),
+                      task_ratio(candidate, base, "agent_sec"), task_ratio(candidate, base, "turns"),
                       cost_per_solved(candidate), cost_per_solved(base))
 
 
@@ -168,8 +174,9 @@ def versus(graded: list[dict], baseline: str) -> list[str]:
                          f"{ratio(c.primary.r if c.primary else None)} | {f'{c.primary.p:.4f}' if c.primary else '-'} | "
                          f"{c.gate.candidate_solved} | {c.gate.baseline_solved} | {c.gate.p:.4f} | "
                          f"{'PASS' if c.gate.passed else 'FAIL'} |")
-    lines += ["", f"**Secondary, not part of the rule.** Agent time and turns are median candidate / median "
-                  f"{baseline} over graded runs. Cost per solved run is an arm's agent cost over its solved runs.", "",
+    lines += ["", f"**Secondary, not part of the rule.** Agent time and turns are the geomean over tasks of median "
+                  f"candidate / median {baseline}, as R is for cost. Cost per solved run is an arm's agent cost "
+                  f"over its solved runs.", "",
               f"| source | agent time ratio | turns ratio | candidate cost per solved | {baseline} cost per solved |",
               "|---|---|---|---|---|"]
     rows = {"all": overall} | (by_source if len(sources) > 1 else {})
