@@ -28,8 +28,9 @@ const PI_TRUNCATED = /(?:^|\n)\[Showing [^\n]*?\. (?:Full output: ([^\n]*)|Could
 /**
  * Runs a shell call and shows the model each text it returns, a thrown error's message included: `view` of the text
  * when that fits the cap, else the text itself when that fits, else the view capped, with a marker that names a file
- * holding the text itself. When Pi truncated the output, that file is Pi's, and when Pi could not save one the view
- * stays whole. With the cap `false`, the model gets the view. Everything else in the result stays as it was.
+ * holding the text itself. When Pi truncated the output, that file is Pi's, and when no file holds the text, as Pi or
+ * this could not save one, the view stays whole. With the cap `false`, the model gets the view. Everything else in the
+ * result stays as it was.
  */
 export async function capOutput(run: () => Promise<ShellResult>, cap: OutputCap | false, tool: string, view: (text: string) => string = (text) => text): Promise<ShellResult> {
 	let result: ShellResult;

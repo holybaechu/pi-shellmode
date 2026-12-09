@@ -4,7 +4,8 @@
 //   key:                    an object, its fields indented below it
 //   key[3]: a,b,c           an array of scalars
 //   key[3]{id,cells.Rule}:  an array of objects with the same keys in the same order, one row each. Nested objects with
-//                           the same keys become dotted columns. A column with one value in every row is named once.
+//                           the same keys in the same order become dotted columns. A column with one value in every
+//                           row is named once, in the header. When every column has one value, the first stays.
 //   key[3]:                 any other array, one `- ` item each
 //   key|fromjson:           a field's string that holds JSON on one line, shown parsed: the JSON it holds, not the
 //                           string's own spacing or escapes
@@ -26,7 +27,7 @@ interface JsonObject {
 
 const STEP = "  ";
 
-/** A string never bare: empty, blank at an end, with a control character or a lone surrogate, or one that reads as a number, a literal, quoted or bracketed text, or a list item. */
+/** A string never bare: empty, blank at an end, with a control character, a line separator or a lone surrogate, or one that reads as a number, a literal, quoted or bracketed text, or a list item. */
 const NEVER_BARE = /^$|^\s|\s$|[\p{Cc}\p{Cs}\u2028\u2029]|^["[{-]|^(?:true|false|null)$|^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 /** Also quoted in a list item, where it could read as a member. */
 const ITEM = /: |:$/;
@@ -182,7 +183,7 @@ function table(head: string, rows: readonly JsonObject[], indent: string, lines:
 	for (const row of rows.keys()) lines.push(`${indent}${STEP}${shown.map(({ values }) => cell(values[row]!, CELL)).join(",")}`);
 }
 
-/** The table's columns: each key of the first row, or the dotted columns of a key whose values are objects with the same keys. */
+/** The table's columns: each key of the first row, or the dotted columns of a key whose values are objects with the same keys in the same order. */
 function columns(rows: readonly JsonObject[], path: readonly string[]): Column[] {
 	return Object.keys(rows[0]!).flatMap((key) => {
 		const values = rows.map((row) => row[key]!);
