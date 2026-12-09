@@ -62,7 +62,7 @@ message:
   files|fromjson[1]: a.txt
 ```
 
-An array of objects with the same keys is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. A long value that repeats a flag's text refers to it: the same value, a string that holds it, or its start. An object or array refers to a flag whose text is the same JSON, with its keys in the same order and its numbers spelled alike. A reference stands only for a flag's text written in the shell call's command, so a value the shell built, from a command's output or a loop's variable, gets none. No value is left out. Pipes, files and captures get the exact text. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
+An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. A long value that repeats a flag's text refers to it: the same value, a string that holds it, or its start. An object or array refers to a flag whose text is the same JSON, with its keys in the same order and its numbers spelled alike. A reference stands only for a flag's text written in the shell call's command, so a value the shell built, from a command's output or a loop's variable, gets none. No value is left out. Pipes, files and captures get the exact text. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
 
 The output cap counts the view. When the view is over the cap and the shell's own text is not, the model gets the shell's text. When both are over, the model gets the start and end of the view, and the file the cap names holds the shell's text.
 

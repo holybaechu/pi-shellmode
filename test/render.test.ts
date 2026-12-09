@@ -34,6 +34,15 @@ describe("renderView", () => {
 		assert.equal(view({ items: [{ a: 1 }, { b: { c: "d" } }, "e", []] }), "items[4]:\n  - a: 1\n  - b:\n      c: d\n  - e\n  - []\n");
 	});
 
+	test("lists items of an array whose objects have the same keys in another order, and names no column once for them", () => {
+		assert.equal(view({ rows: [{ a: 1, b: 2 }, { b: 3, a: 4 }] }), "rows[2]:\n  - a: 1\n    b: 2\n  - b: 3\n    a: 4\n");
+		const rows = [
+			{ id: 1, cell: { x: "a", y: "b" } },
+			{ id: 2, cell: { y: "b", x: "a" } },
+		];
+		assert.equal(view({ rows }), 'rows[2]{id,cell}:\n  1,{"x":"a","y":"b"}\n  2,{"y":"b","x":"a"}\n');
+	});
+
 	test("shows a string that holds JSON parsed, marked for fromjson", () => {
 		const files = JSON.stringify([
 			{ id: "f1", title: "Plan" },

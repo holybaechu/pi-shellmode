@@ -195,7 +195,7 @@ interface Column {
 
 function table(head: string, rows: readonly JsonObject[], indent: string, cx: Context): void {
 	const all = columns(rows, []);
-	const varying = all.filter(({ values }) => new Set(values.map(canonical)).size > 1);
+	const varying = all.filter(({ values }) => new Set(values.map(inline)).size > 1);
 	const shown = varying.length > 0 ? varying : all.slice(0, 1);
 	const shared = all.filter((column) => !shown.includes(column));
 	const named = shared.length === 0 ? "" : ` (every row also has ${shared.map(({ path, values }) => `${pathText(path)}=${cell(values[0]!, SHARED, cx)}`).join(", ")})`;
@@ -211,12 +211,12 @@ function columns(rows: readonly JsonObject[], path: readonly string[]): Column[]
 	});
 }
 
-/** Two or more objects with the same keys, of which there is at least one. */
+/** Two or more objects with the same keys in the same order, of which there is at least one. */
 function sameKeys(items: readonly Json[]): items is JsonObject[] {
 	const [first] = items;
 	if (items.length < 2 || !isObject(first)) return false;
 	const keys = Object.keys(first);
-	return keys.length > 0 && items.every((item) => isObject(item) && Object.keys(item).length === keys.length && keys.every((key) => Object.hasOwn(item, key)));
+	return keys.length > 0 && items.every((item) => isObject(item) && Object.keys(item).length === keys.length && Object.keys(item).every((key, index) => key === keys[index]));
 }
 
 /** A value in a row, an array of scalars or the shared values: a reference, a scalar, or else its JSON. */
@@ -245,17 +245,6 @@ function inline(value: Json): string {
 	if (Array.isArray(value)) return `[${value.map(inline).join(",")}]`;
 	if (isObject(value)) return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}:${inline(item)}`).join(",")}}`;
 	return JSON.stringify(value);
-}
-
-/** JSON whose objects list their keys in order, to compare values. Arguments are plain JavaScript. */
-function canonical(value: unknown): string {
-	if (value instanceof Num) return value.text;
-	if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-	if (typeof value === "object" && value !== null) {
-		const object = value as Readonly<Record<string, unknown>>;
-		return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonical(object[key])}`).join(",")}}`;
-	}
-	return JSON.stringify(value) ?? "null";
 }
 
 /**
