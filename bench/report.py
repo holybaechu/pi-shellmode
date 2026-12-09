@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import re
+import statistics
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
@@ -86,8 +88,38 @@ def money(value: float | None) -> str:
     return "-" if value is None else f"${value:.4f}"
 
 
-def versus(graded: list[dict], baseline: str) -> list[str]:
-    """The Primary statistic and the Gate of the candidate against one baseline arm."""
+@dataclass(frozen=True)
+class Comparison:
+    """The candidate against one baseline over some tasks: the rule's Primary and Gate, then secondary numbers."""
+    tasks: list[str]
+    primary: stats.Primary | None
+    gate: stats.Gate
+    agent_sec_ratio: float | None
+    turns_ratio: float | None
+    candidate_cost_per_solved: float | None
+    baseline_cost_per_solved: float | None
+
+
+def task_ratio(candidate: list[dict], baseline: list[dict], field: str) -> float | None:
+    """Geomean over tasks of median candidate over median baseline of a run field, the shape R has for cost.
+    A task counts when both arms recorded a positive value; None when no task does."""
+    by_task: dict[str, tuple[list[float], list[float]]] = defaultdict(lambda: ([], []))
+    for side, arm_runs in enumerate((candidate, baseline)):
+        for r in arm_runs:
+            if (r.get(field) or 0) > 0:
+                by_task[r["task"]][side].append(r[field])
+    logs = [math.log(statistics.median(c) / statistics.median(b)) for c, b in by_task.values() if c and b]
+    return math.exp(statistics.fmean(logs)) if logs else None
+
+
+def cost_per_solved(arm_runs: list[dict]) -> float | None:
+    """An arm's agent cost over its solved runs, among the runs that recorded a cost."""
+    costed = [r for r in arm_runs if r.get("cost_usd")]
+    solved = sum(r["status"] == "solved" for r in costed)
+    return sum(r["cost_usd"] for r in costed) / solved if solved else None
+
+
+def compare(graded: list[dict], baseline: str) -> Comparison:
     graded = [r for r in graded if r["arm"] in (CANDIDATE, baseline)]
     costs: dict[str, stats.ArmCosts] = defaultdict(lambda: stats.ArmCosts([], []))
     for r in graded:
@@ -95,15 +127,29 @@ def versus(graded: list[dict], baseline: str) -> list[str]:
             arms = costs[r["task"]]
             (arms.candidate if r["arm"] == CANDIDATE else arms.baseline).append(r["cost_usd"])
     paired = {task: arms for task, arms in costs.items() if arms.candidate and arms.baseline}
-    unpaired = sorted({r["task"] for r in graded} - set(paired))
     solved_by = {(r["task"], r["rep"], r["arm"]): r["status"] == "solved" for r in graded}
     gate = stats.gate(stats.ArmSolved(solved, solved_by[(task, rep, baseline)])
                       for (task, rep, arm), solved in solved_by.items()
                       if arm == CANDIDATE and (task, rep, baseline) in solved_by)
+    candidate = [r for r in graded if r["arm"] == CANDIDATE]
+    base = [r for r in graded if r["arm"] == baseline]
+    return Comparison(sorted({r["task"] for r in graded}), stats.primary(paired) if paired else None, gate,
+                      task_ratio(candidate, base, "agent_sec"), task_ratio(candidate, base, "turns"),
+                      cost_per_solved(candidate), cost_per_solved(base))
+
+
+def ratio(value: float | None) -> str:
+    return "-" if value is None else f"{value:.3f}"
+
+
+def versus(graded: list[dict], baseline: str) -> list[str]:
+    """The Primary statistic and the Gate of the candidate against one baseline arm, over all tasks and then
+    over each source's, with secondary numbers that are not part of the rule."""
+    overall = compare(graded, baseline)
+    result, gate = overall.primary, overall.gate
     lines = []
-    if paired:
-        result = stats.primary(paired)
-        lines += [f"**Primary.** R = {result.r:.3f} over {len(paired)} tasks "
+    if result:
+        lines += [f"**Primary.** R = {result.r:.3f} over {len(result.ratios)} tasks "
                   f"(geomean of median candidate / median {baseline} cost), two-sided sign-flip p = {result.p:.4f}"
                   f"{' (exact)' if result.exact else ''}.", ""]
         lines += ["| task | ratio |", "|---|---|"] + [f"| {t} | {v:.3f} |" for t, v in sorted(result.ratios.items())]
@@ -113,8 +159,30 @@ def versus(graded: list[dict], baseline: str) -> list[str]:
                   f"over {gate.pairs} (task, rep) pairs graded in both arms; "
                   f"one-sided exact sign test p = {gate.p:.4f} that the candidate solves fewer: "
                   f"{'PASS' if gate.passed else 'FAIL'}."]
-    if unpaired:
+    if unpaired := sorted(set(overall.tasks) - set(result.ratios if result else ())):
         lines += ["", "Tasks left out of R for lack of a graded run with a cost in both arms: " + ", ".join(unpaired)]
+
+    in_arms = [r for r in graded if r["arm"] in (CANDIDATE, baseline)]
+    source_of = lambda r: r.get("source") or "-"
+    sources = sorted({source_of(r) for r in in_arms})
+    by_source = [(source, compare([r for r in in_arms if source_of(r) == source], baseline)) for source in sources]
+    if len(sources) > 1:
+        lines += ["", "**By source.** The same rule over each source's tasks alone.", "",
+                  f"| source | tasks | R | p | candidate solved | {baseline} solved | gate p | gate |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for source, c in by_source:
+            lines.append(f"| {source} | {len(c.primary.ratios) if c.primary else 0} | "
+                         f"{ratio(c.primary.r if c.primary else None)} | {f'{c.primary.p:.4f}' if c.primary else '-'} | "
+                         f"{c.gate.candidate_solved} | {c.gate.baseline_solved} | {c.gate.p:.4f} | "
+                         f"{'PASS' if c.gate.passed else 'FAIL'} |")
+    lines += ["", f"**Secondary, not part of the rule.** Agent time and turns are the geomean over tasks of median "
+                  f"candidate / median {baseline}, as R is for cost. Cost per solved run is an arm's agent cost "
+                  f"over its solved runs.", "",
+              f"| source | agent time ratio | turns ratio | candidate cost per solved | {baseline} cost per solved |",
+              "|---|---|---|---|---|"]
+    for label, c in [("all", overall), *(by_source if len(sources) > 1 else [])]:
+        lines.append(f"| {label} | {ratio(c.agent_sec_ratio)} | {ratio(c.turns_ratio)} | "
+                     f"{money(c.candidate_cost_per_solved)} | {money(c.baseline_cost_per_solved)} |")
     return lines
 
 

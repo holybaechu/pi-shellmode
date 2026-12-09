@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
@@ -107,10 +108,10 @@ PLAN = {"name": "x", "kind": "ab", "model": "m", "judge_model": "j",
                  "candidate": {"shellmode": "worktree", "commit": "1" * 40}}}
 
 
-def run(task, arm, rep, solved=True, cost=1.0, status=None):
+def run(task, arm, rep, solved=True, cost=1.0, status=None, **fields):
     status = status or ("solved" if solved else "unsolved")
     return {"task": task, "arm": arm, "rep": rep, "status": status, "solved": solved, "cost_usd": cost,
-            "error": "boom" if status == "errored" else None}
+            "error": "boom" if status == "errored" else None, **fields}
 
 
 def gate_line(candidate, baseline, pairs, p, verdict):
@@ -183,8 +184,9 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
                      "candidate": {"shellmode": "main", "commit": "1" * 40}}}
     recs = []
     for task, (cand, codemode, default) in {"t1": (1.0, 2.0, 4.0), "t2": (2.0, 1.0, 4.0)}.items():
-        recs += [run(task, "candidate", 1, cost=cand), run(task, "codemode", 1, solved=False, cost=codemode),
-                 run(task, "default", 1, cost=default)]
+        recs += [run(task, "candidate", 1, cost=cand, source=task, agent_sec=100, turns=10),
+                 run(task, "default", 1, cost=default, source=task, agent_sec=400, turns=40),
+                 run(task, "codemode", 1, solved=False, cost=codemode, source=task, agent_sec=200, turns=5)]
     text = report_md(plan, recs)
     assert "arms: codemode = pi:codemode, default = pi:default, candidate = main (111111111111)\n" in text
     codemode, default = text.split("\n## Candidate against codemode\n")[1].split("\n## Candidate against default\n")
@@ -192,6 +194,12 @@ def test_with_two_baselines_the_report_compares_the_candidate_with_each_under_it
     assert "Candidate solved 2, codemode 0 over 2 (task, rep) pairs graded in both arms" in codemode
     assert f"R = {(1 / 4 * 2 / 4) ** 0.5:.3f} over 2 tasks (geomean of median candidate / median default cost)" in default
     assert "Candidate solved 2, default 2 over 2 (task, rep) pairs graded in both arms" in default
+    assert "| t1 | 1 | 0.500 | 1.0000 | 1 | 0 | 1.0000 | PASS |" in codemode
+    assert "| t1 | 1 | 0.250 | 1.0000 | 1 | 1 | 1.0000 | PASS |" in default
+    assert "| source | tasks | R | p | candidate solved | codemode solved | gate p | gate |" in codemode
+    assert "| source | agent time ratio | turns ratio | candidate cost per solved | default cost per solved |" in default
+    assert "| all | 0.500 | 2.000 | $1.5000 | - |\n| t1 | 0.500 | 2.000 | $1.0000 | - |" in codemode
+    assert "| all | 0.250 | 0.250 | $1.5000 | $4.0000 |\n| t1 | 0.250 | 0.250 | $1.0000 | $4.0000 |" in default
 
 
 def error_of(reason: str) -> str:
@@ -238,9 +246,106 @@ COMMITTED = {
 }
 
 
+def without_source_tables(text: str) -> str:
+    return re.sub(r"\n\*\*(By source|Secondary)\b.*?(?=\n## |\n\*\*Excluded|\Z)", "", text, flags=re.S)
+
+
 @pytest.mark.parametrize("name", COMMITTED)
-def test_a_one_baseline_report_reads_as_the_committed_one(name):
+def test_a_one_baseline_report_reads_as_the_committed_one_besides_the_source_tables(name):
     results = BENCH / "results" / name
     recs = [json.loads(line) for line in (results / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
     plan = {"name": name, **COMMITTED[name]}
-    assert report_md(plan, recs) == (results / "report.md").read_text(encoding="utf-8")
+    assert without_source_tables(report_md(plan, recs)) == (results / "report.md").read_text(encoding="utf-8")
+
+
+def opposite_sources():
+    """Source a: the candidate costs half and solves the same. Source b: it costs double and solves none."""
+    recs = []
+    for i in range(4):
+        recs += [run(f"a{i}", "candidate", 1, cost=1.0, source="a", agent_sec=100, turns=10),
+                 run(f"a{i}", "baseline", 1, cost=2.0, source="a", agent_sec=200, turns=40)]
+    for i in range(5):
+        recs += [run(f"b{i}", "candidate", 1, solved=False, cost=2.0, source="b", agent_sec=300, turns=20),
+                 run(f"b{i}", "baseline", 1, cost=1.0, source="b", agent_sec=100, turns=10)]
+    return recs
+
+
+def test_each_source_gets_its_own_r_p_and_gate():
+    text = report_md(PLAN, opposite_sources())
+    assert f"R = {2 ** (1 / 9):.3f} over 9 tasks" in text
+    assert gate_line(4, 9, 9, "0.0312", "FAIL") in text
+    assert ("| source | tasks | R | p | candidate solved | baseline solved | gate p | gate |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+            "| a | 4 | 0.500 | 0.1250 | 4 | 4 | 1.0000 | PASS |\n"
+            "| b | 5 | 2.000 | 0.0625 | 0 | 5 | 0.0312 | FAIL |\n") in text
+
+
+def test_secondary_numbers_come_overall_and_per_source():
+    text = report_md(PLAN, opposite_sources())
+    assert "**Secondary, not part of the rule.**" in text
+    time, turns = (0.5 ** 4 * 3 ** 5) ** (1 / 9), (0.25 ** 4 * 2 ** 5) ** (1 / 9)
+    assert (f"| all | {time:.3f} | {turns:.3f} | $3.5000 | $1.4444 |\n"
+            "| a | 0.500 | 0.250 | $1.0000 | $2.0000 |\n"
+            "| b | 3.000 | 2.000 | - | $1.0000 |\n") in text
+
+
+def test_time_and_turns_compare_task_by_task_so_a_missing_run_of_a_short_task_moves_nothing():
+    recs = [run(task, arm, rep, agent_sec=sec, turns=sec / 10)
+            for task, sec in (("short", 10), ("long", 1000)) for arm in ("candidate", "baseline") for rep in (1, 2)]
+    recs.remove(run("short", "candidate", 2, agent_sec=10, turns=1.0))
+    assert report_md(PLAN, recs).endswith("| all | 1.000 | 1.000 | $1.0000 | $1.0000 |\n")
+
+
+def test_time_and_turns_take_each_task_median_so_one_slow_rep_moves_nothing():
+    recs = [run("t1", arm, rep, agent_sec=sec, turns=sec / 10)
+            for arm, secs in (("candidate", (10, 10, 1000)), ("baseline", (10, 10, 10))) for rep, sec in enumerate(secs)]
+    assert report_md(PLAN, recs).endswith("| all | 1.000 | 1.000 | $1.0000 | $1.0000 |\n")
+
+
+def test_a_time_that_is_not_positive_counts_as_not_recorded():
+    recs = [run("t1", "candidate", 1, agent_sec=-1.0, turns=0), run("t1", "baseline", 1, agent_sec=5.0, turns=3)]
+    assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
+
+
+@pytest.mark.parametrize("missing", [None, 0.0])
+def test_a_solved_run_without_a_cost_does_not_cheapen_cost_per_solved(missing):
+    recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "candidate", 2, cost=missing),
+            run("t1", "baseline", 1, cost=1.0), run("t1", "baseline", 2, cost=1.0)]
+    assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $1.0000 |\n")
+
+
+def test_a_source_named_all_keeps_its_own_row_beside_the_all_task_row():
+    recs = [run(task, arm, 1, cost=cost, source=source)
+            for task, source in (("t1", "all"), ("t2", "b")) for arm, cost in (("candidate", 1.0), ("baseline", 2.0))]
+    row = "| - | - | $1.0000 | $2.0000 |\n"
+    assert report_md(PLAN, recs).endswith(f"| all {row}| all {row}| b {row}")
+
+
+def test_runs_without_a_source_share_a_row_named_with_a_dash():
+    recs = [run("t1", "candidate", 1, source="a"), run("t1", "baseline", 1, source="a"),
+            run("t2", "candidate", 1), run("t2", "baseline", 1)]
+    text = report_md(PLAN, recs)
+    assert "| - | 1 | 1.000 | 1.0000 | 1 | 1 | 1.0000 | PASS |\n| a | 1 | 1.000 |" in text
+    assert "None" not in text
+
+
+def test_a_single_source_run_prints_no_source_table():
+    recs = [r for r in opposite_sources() if r["source"] == "a"]
+    text = report_md(PLAN, recs)
+    assert "**By source.**" not in text
+    assert text.endswith("| all | 0.500 | 0.250 | $1.0000 | $2.0000 |\n")
+
+
+def test_a_task_in_one_arm_only_drops_out_of_its_source_r():
+    recs = opposite_sources() + [run("b-lone", "candidate", 1, source="b"), run("c-lone", "candidate", 1, source="c")]
+    text = report_md(PLAN, recs)
+    assert "| b | 5 | 2.000 | 0.0625 | 0 | 5 | 0.0312 | FAIL |" in text
+    assert "| c | 0 | - | - | 0 | 0 | 1.0000 | PASS |" in text
+    assert "left out of R for lack of a graded run with a cost in both arms: b-lone, c-lone" in text
+
+
+def test_old_records_without_the_secondary_fields_print_a_dash():
+    recs = [run("t1", "candidate", 1, cost=1.0), run("t1", "baseline", 1, cost=3.0)]
+    assert report_md(PLAN, recs).endswith("| all | - | - | $1.0000 | $3.0000 |\n")
+    no_costs = [{k: v for k, v in r.items() if k != "cost_usd"} for r in recs]
+    assert report_md(PLAN, no_costs).endswith("| all | - | - | - | - |\n")
