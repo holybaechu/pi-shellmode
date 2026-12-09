@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -50,7 +51,7 @@ def ab_argv(tmp_path, monkeypatch, tasks):
 
 
 @pytest.mark.parametrize("baselines, refusal", [
-    (["pi:nope"], "pi:nope: no such preset; known: pi:default, pi:codemode"),
+    (["pi:nope"], "pi:nope: no such preset; known: pi:default, pi:codemode, pi:direct"),
     (["main", "pi:codemode"], "main: with several baselines, name each one as name=spec"),
     (["a=main", "a=pi:codemode"], "a: two baselines have this name"),
     (["candidate=main"], "candidate: an arm name matches [a-z][a-z0-9-]* and is not candidate"),
@@ -62,11 +63,12 @@ def test_ab_refuses_baselines_it_cannot_name_or_run_before_anything_else(tmp_pat
     assert capsys.readouterr().out == f"refusing: {refusal}\n"
 
 
-def test_a_stock_arm_plans_its_preset_and_settings_and_packs_nothing(tmp_path):
-    planned = cli.plan_arms(tmp_path, {"codemode": "pi:codemode", "default": "pi:default"})
-    assert planned == {"codemode": {"pi": "codemode",
+def test_a_stock_arm_plans_its_preset_settings_and_exposure_and_packs_nothing(tmp_path):
+    planned = cli.plan_arms(tmp_path, {"codemode": "pi:codemode", "default": "pi:default", "direct": "pi:direct"})
+    assert planned == {"codemode": {"pi": "codemode", "exposure": None,
                                     "settings": {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}},
-                       "default": {"pi": "default", "settings": {}}}
+                       "default": {"pi": "default", "settings": {}, "exposure": None},
+                       "direct": {"pi": "direct", "settings": {}, "exposure": "direct"}}
     assert list(tmp_path.iterdir()) == []
 
 
@@ -166,3 +168,68 @@ def test_the_worktree_diff_stat_covers_every_shipped_file_untracked_ones_too(tmp
     monkeypatch.setattr(pack, "REPO", repo)
     stat = cli.plan_arms(tmp_path / "exp", {"candidate": pack.WORKTREE})["candidate"]["diff_stat"]
     assert "README.md" in stat and "src/new.ts" in stat and "docs" not in stat
+
+
+@pytest.fixture
+def plain_heldout(tmp_path, monkeypatch):
+    """One frozen held-out AutomationBench task, built with upstream's schemas and plain ones."""
+    from harbor.publisher.packager import Packager
+
+    monkeypatch.setitem(suite.LOCAL_TASKS, "automationbench", tmp_path / "tasks")
+    monkeypatch.setitem(suite.PLAIN_TASKS, "automationbench", tmp_path / "tasks-plain")
+    monkeypatch.setattr(cli, "RUNS", tmp_path / "runs")
+    tools = {"tools": [{"name": "find", "parameters": {"properties": {"q": {}, "n": {}}, "required": ["q", "n"]}}]}
+    for root, required in (("tasks", ["q", "n"]), ("tasks-plain", ["q"])):
+        tools["tools"][0]["parameters"]["required"] = required
+        (tmp_path / root / "t" / suite.TOOLS_FILE).parent.mkdir(parents=True)
+        (tmp_path / root / "t" / suite.TOOLS_FILE).write_text(json.dumps(tools), encoding="utf-8")
+        (tmp_path / root / "t" / "task.toml").write_text("", encoding="utf-8")
+    digest = "sha256:" + Packager.compute_content_hash(tmp_path / "tasks" / "t")[0]
+    (tmp_path / "token").write_text("sk-ant-oat01-test", encoding="utf-8")
+    task = {"source": "automationbench", "task": "t", "split": "heldout", "task_digest": digest, "image": None,
+            "image_digest": None}
+    return [*ab_argv(tmp_path, monkeypatch, [task]), "--baseline", "pi:default", "--candidate", "pi:direct",
+            "--token-file", str(tmp_path / "token"), "--tool-schemas", "plain"]
+
+
+def test_ab_on_the_plain_build_plans_the_frozen_tasks_and_records_the_tool_schemas(tmp_path, monkeypatch, capsys,
+                                                                                   plain_heldout):
+    started = []
+    monkeypatch.setattr(cli, "start", lambda exp, plan: started.append(plan) or 0)
+    assert cli.main([*plain_heldout, "--yes"]) == 0
+    assert "AutomationBench tool schemas: plain\n" in capsys.readouterr().out
+    [plan] = started
+    assert plan["tool_schemas"] == "plain"
+    assert {run["name"] for run in plan["runs"]} == {"t"}
+
+
+def test_ab_on_the_plain_build_refuses_one_that_is_not_the_frozen_task_with_fewer_parameters_required(
+        tmp_path, monkeypatch, capsys, plain_heldout):
+    (tmp_path / "tasks-plain" / "t" / "task.toml").write_text("[agent]", encoding="utf-8")
+    assert cli.main(plain_heldout) == 1
+    assert capsys.readouterr().out == ("refusing: tasks changed since the freeze\n"
+                                       "  t: task.toml differs beyond the required parameters\n")
+
+
+def test_dry_runs_the_build_that_tool_schemas_names(tmp_path, monkeypatch):
+    import dry
+
+    monkeypatch.setitem(suite.LOCAL_TASKS, "automationbench", tmp_path / "tasks")
+    monkeypatch.setitem(suite.PLAIN_TASKS, "automationbench", tmp_path / "tasks-plain")
+    for root in ("tasks", "tasks-plain"):
+        (tmp_path / root / "finance-4060").mkdir(parents=True)
+        (tmp_path / root / "finance-4060" / "task.toml").write_text("", encoding="utf-8")
+    ran = []
+    monkeypatch.setattr(cli, "plan_arms", lambda root, specs: {})
+    monkeypatch.setattr(dry, "run", lambda tasks, *args, **kwargs: ran.extend(tasks) or [])
+    argv = ["dry", "--baseline", "pi:default", "--tasks", "automationbench:finance-4060", "--judge-task", ""]
+    assert cli.main([*argv, "--tool-schemas", "plain"]) == 0
+    assert cli.main(argv) == 0
+    assert [task.local_dir.parent.name for task in ran] == ["tasks-plain", "tasks"]
+
+
+def test_ab_on_the_plain_build_refuses_frozen_tasks_built_only_with_upstreams_schemas(tmp_path, capsys,
+                                                                                     plain_heldout):
+    shutil.rmtree(tmp_path / "tasks-plain")
+    assert cli.main(plain_heldout) == 1
+    assert capsys.readouterr().out == "not fetched: t. Run `fetch` first.\n"

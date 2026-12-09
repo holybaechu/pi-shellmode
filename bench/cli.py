@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import harbor_io
@@ -18,7 +19,7 @@ import pack
 import suite
 from arms import CANDIDATE, PRESETS, describe, named, preset
 from runs import MAX_CONCURRENT
-from suite import BENCH, Task
+from suite import BENCH, PLAIN, UPSTREAM, Task
 
 JOBS = BENCH / "jobs"
 RUNS = BENCH / "runs"
@@ -156,12 +157,13 @@ def dry_cmd(args: argparse.Namespace) -> int:
         print(f"refusing: {error}")
         return 1
     keys = list(dict.fromkeys(args.tasks or [key for key in DRY_TASKS if suite.candidates(key.partition(":")[0])]))
-    tasks = [find_task(key) for key in keys]
+    tasks = [replace(find_task(key), tool_schemas=args.tool_schemas) for key in keys]
     judge_task = find_task(args.judge_task) if args.judge_task else None
     if unfetched([*tasks, *([judge_task] if judge_task else [])]):
         return 1
     root = JOBS / f"dry-{stamp()}"
     planned = plan_arms(root, specs)
+    print(f"AutomationBench tool schemas: {args.tool_schemas}")
     for arm, info in planned.items():
         print(arm_line(arm, info))
     outcomes = dry.run(tasks, planned, args.model, root, judge_task, judge_model=args.judge_model)
@@ -199,11 +201,11 @@ def sha256_file(path: Path) -> str:
 
 
 def plan_arms(exp: Path, specs: dict[str, str]) -> dict[str, dict]:
-    """plan["arms"]: a stock arm's preset and settings, or the package a Shellmode arm's ref packs to."""
+    """plan["arms"]: a stock arm's preset, settings and exposure, or the package a Shellmode arm's ref packs to."""
     out = {}
     for arm, spec in specs.items():
         if (name := preset(spec)) is not None:
-            out[arm] = {"pi": name, "settings": PRESETS[name]}
+            out[arm] = {"pi": name, **asdict(PRESETS[name])}
             continue
         package = pack.pack(spec, exp / "packages")
         out[arm] = {"shellmode": spec, "commit": package.commit, "package": package.path.as_posix(),
@@ -321,7 +323,7 @@ def ab(args: argparse.Namespace) -> int:
         print(f"no {args.split} tasks" + (f" from {', '.join(args.sources)}" if args.sources else "")
               + " in bench/frozen.json")
         return 1
-    if unfetched([Task(entry["source"], entry["task"]) for entry in picked]):
+    if unfetched([Task(entry["source"], entry["task"], tool_schemas=args.tool_schemas) for entry in picked]):
         return 1
     drift = []
     for entry in picked:
@@ -332,6 +334,9 @@ def ab(args: argparse.Namespace) -> int:
             drift.append(f"{entry['task']}: task {digest} != frozen {entry['task_digest']}")
         if image != entry["image_digest"]:
             drift.append(f"{entry['task']}: image {entry['image']} now {image}, frozen {entry['image_digest']}")
+        if args.tool_schemas == PLAIN:
+            # The plain build has no frozen digest: it is the frozen task with fewer parameters required.
+            drift += suite.plain_drift(task)
     if drift:
         print("refusing: tasks changed since the freeze\n  " + "\n  ".join(drift))
         return 1
@@ -343,14 +348,15 @@ def ab(args: argparse.Namespace) -> int:
                               "model": args.model}, "source": entry["source"], "name": entry["task"],
                       "split": entry["split"]} for arm in arm_order(order, index, rep)]
     print("arms: " + ", ".join(f"{arm} = {spec}" for arm, spec in specs.items()))
+    print(f"AutomationBench tool schemas: {args.tool_schemas}")
     if not confirm(runs, args.n, args.yes):
         return 0
     path = token_file(args)
     exp = new_experiment(args.name or f"ab-{args.split}-{args.model.removeprefix('claude-')}-{stamp()}")
     shutil.copyfile(prereg, exp / "preregistration.md")
     plan = {"name": exp.name, "kind": "ab", "created": stamp(), "model": args.model, "judge_model": args.judge_model,
-            "split": args.split, "sources": args.sources, "reps": args.reps, "frozen_sha256": sha256_file(FROZEN),
-            "prereg_sha256": sha256_file(prereg),
+            "split": args.split, "sources": args.sources, "tool_schemas": args.tool_schemas, "reps": args.reps,
+            "frozen_sha256": sha256_file(FROZEN), "prereg_sha256": sha256_file(prereg),
             "arms": plan_arms(exp, specs),
             "runs": runs, "max_concurrent": args.n, "token_file": path.as_posix()}
     if args.endpoint:
@@ -538,6 +544,12 @@ def drive(args: argparse.Namespace) -> int:
     return chain.drive(Path(args.dir), main)
 
 
+def tool_schemas_arg(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--tool-schemas", choices=(UPSTREAM, PLAIN), default=UPSTREAM,
+                         help="AutomationBench's: upstream marks every parameter required, plain only those with no "
+                              "default")
+
+
 def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cli.py", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -558,6 +570,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--judge-model", default="claude-sonnet-5-5", choices=JUDGE_MODELS)
     command.add_argument("--tasks", nargs="*", help="source:name keys; default one task per source with candidates")
     command.add_argument("--judge-task", default="shellbench:79115d-make-text-note")
+    tool_schemas_arg(command)
     command.set_defaults(run=dry_cmd)
 
     def experiment_args(command: argparse.ArgumentParser) -> None:
@@ -593,6 +606,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--sources", nargs="*", choices=suite.SOURCES, help="only these sources' tasks; default all")
     command.add_argument("--reps", type=int, default=3)
     command.add_argument("--prereg", required=True, help="the filled-in pre-registration")
+    tool_schemas_arg(command)
     experiment_args(command)
     command.set_defaults(run=ab)
 

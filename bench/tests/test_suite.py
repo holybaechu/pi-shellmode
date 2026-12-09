@@ -1,4 +1,10 @@
-from suite import BENCH, SOURCES, SPLITS, candidates, load, selections, swe_rebench_order
+import json
+
+import pytest
+
+import suite
+from suite import (BENCH, PLAIN, SOURCES, SPLITS, TOOLS_FILE, Task, candidates, load, plain_drift, selections,
+                   swe_rebench_order)
 
 
 def test_swe_rebench_candidates_follow_the_seeded_rule():
@@ -37,3 +43,54 @@ def test_every_source_has_a_freeze_quota_its_candidates_can_fill():
     for source, quota in quotas.items():
         assert set(quota.splits) <= set(SPLITS)
         assert quota.total <= len(candidates(source, config))
+
+
+def test_only_an_automationbench_task_has_a_plain_build():
+    cache = BENCH / "automationbench" / "cache"
+    assert Task("automationbench", "sales-503", tool_schemas=PLAIN).local_dir == cache / "tasks-plain" / "sales-503"
+    assert Task("automationbench", "sales-503").local_dir == cache / "tasks" / "sales-503"
+    assert Task("shellbench", "t1", tool_schemas=PLAIN).local_dir == Task("shellbench", "t1").local_dir
+    assert Task("swe-rebench", "t2", tool_schemas=PLAIN).local_dir is None
+
+
+TOOLS = {"tools": [{"name": "find", "parameters": {"properties": {"q": {}, "n": {}}, "required": ["q", "n"]}}]}
+
+
+@pytest.fixture
+def builds(tmp_path, monkeypatch):
+    """An AutomationBench task built twice, the plain build requiring only `q`."""
+    monkeypatch.setitem(suite.LOCAL_TASKS, "automationbench", tmp_path / "tasks")
+    monkeypatch.setitem(suite.PLAIN_TASKS, "automationbench", tmp_path / "tasks-plain")
+    plain_tools = json.loads(json.dumps(TOOLS))
+    plain_tools["tools"][0]["parameters"]["required"] = ["q"]
+    for root, tools in (("tasks", TOOLS), ("tasks-plain", plain_tools)):
+        (tmp_path / root / "t" / TOOLS_FILE).parent.mkdir(parents=True)
+        (tmp_path / root / "t" / TOOLS_FILE).write_text(json.dumps(tools), encoding="utf-8")
+        (tmp_path / root / "t" / "task.toml").write_text("", encoding="utf-8")
+    return tmp_path / "tasks-plain" / "t"
+
+
+def test_a_plain_build_that_only_requires_fewer_parameters_has_not_drifted(builds):
+    assert plain_drift(Task("automationbench", "t")) == []
+
+
+def rewrite_tools(build, change) -> None:
+    tools = json.loads((build / TOOLS_FILE).read_text(encoding="utf-8"))
+    change(tools["tools"][0]["parameters"])
+    (build / TOOLS_FILE).write_text(json.dumps(tools), encoding="utf-8")
+
+
+@pytest.mark.parametrize("edit, problem", [
+    (lambda build: rewrite_tools(build, lambda p: p.update(required=["q", "n", "x"])),
+     f"t: {TOOLS_FILE} marks a parameter required that upstream does not"),
+    (lambda build: rewrite_tools(build, lambda p: p["properties"].pop("n")),
+     f"t: {TOOLS_FILE} differs beyond the required parameters"),
+    (lambda build: rewrite_tools(build, lambda p: p.update(properties=dict(reversed(p["properties"].items())))),
+     f"t: {TOOLS_FILE} differs beyond the required parameters"),
+    (lambda build: (build / "task.toml").write_text("[agent]", encoding="utf-8"),
+     "t: task.toml differs beyond the required parameters"),
+    (lambda build: (build / "extra.py").write_text("", encoding="utf-8"), "t: extra.py is in one build only"),
+])
+def test_a_plain_build_that_differs_in_anything_else_has_drifted(builds, edit, problem):
+    edit(builds)
+    assert plain_drift(Task("automationbench", "t")) == [problem]

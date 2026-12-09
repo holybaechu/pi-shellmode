@@ -1,21 +1,34 @@
 """An experiment's arms, from the specs `ab` and `dry` take.
 
 A git ref, or `worktree`, is Shellmode packed from that ref. `pi:<preset>` is stock Pi with no extension and the
-preset's ~/.pi/agent/settings.json. A git ref name cannot hold a colon, so the prefix tells the two apart.
+preset's ~/.pi/agent/settings.json and MCP exposure. A git ref name cannot hold a colon, so the prefix tells the two
+apart.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from typing import Literal
 
 CANDIDATE = "candidate"
 BASELINE = "baseline"
 STOCK = "pi:"
-# Each preset's settings.json. An empty one writes no file.
-PRESETS: dict[str, dict] = {
-    "default": {},  # what a user has after installing Pi
+McpExposure = Literal["codemode", "deferred", "direct", "hidden"]  # Pi 1.7's
+
+
+@dataclass(frozen=True)
+class Preset:
+    settings: dict  # settings.json; an empty one writes no file
+    exposure: McpExposure | None = None  # set on each task MCP server in mcp.json; None leaves Pi's default, codemode
+
+
+PRESETS: dict[str, Preset] = {
+    "default": Preset({}),  # what a user has after installing Pi
     # Codemode in its `only` mode: the model sees codemode alone and reaches every other tool from scripts.
-    "codemode": {"defaultTools": ["+codemode"], "codemode": {"mode": "only"}},
+    "codemode": Preset({"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}),
+    # Each task MCP tool declared to the model like a built-in one.
+    "direct": Preset({}, "direct"),
 }
 NAME = re.compile(r"[a-z][a-z0-9-]*")
 
@@ -50,9 +63,9 @@ def named(candidate: str, baselines: list[str]) -> dict[str, str]:
 
 
 def agent_kwargs(arm: dict) -> dict:
-    """ShellmodePi's kwargs for one plan["arms"] entry."""
+    """ShellmodePi's kwargs for one plan["arms"] entry. A plan made before presets had an exposure has none."""
     if "pi" in arm:
-        return {"pi": arm["pi"], "settings": arm["settings"]}
+        return {"pi": arm["pi"], "settings": arm["settings"], "exposure": arm.get("exposure")}
     return {"shellmode": arm["shellmode"], "package": arm["package"]}
 
 

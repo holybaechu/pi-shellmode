@@ -86,7 +86,7 @@ UNGRADED = sorted({"AgentTimeoutError", PiRunError.__name__,
 
 
 def job_config(plan: dict, run: dict, jobs_dir: Path) -> tuple[dict, dict[str, str]]:
-    task = Task(run["source"], run["name"])
+    task = Task(run["source"], run["name"], tool_schemas=plan.get("tool_schemas", suite.UPSTREAM))
     config = {
         "job_name": "job",
         "jobs_dir": jobs_dir.as_posix(),
