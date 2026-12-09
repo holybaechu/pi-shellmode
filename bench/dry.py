@@ -130,8 +130,10 @@ def check_agent(outcome: Outcome, token: str, model: str, mcp_servers: list[str]
         if [name.lower() for name in names if name not in (PI_PLACEHOLDER, *mcp)] != (
                 expected := declared_tools(arm, mcp_servers)):
             failures.append(f"declares tools {names}, expected {expected}")
-        if mcp and reach != "direct":
-            failures.append(f"declares MCP tools {mcp}, expected none")
+        unexpected = [name for name in mcp if reach != "direct"
+                      or not any(name.startswith(f"mcp__{server}__") for server in mcp_servers)]
+        if unexpected:
+            failures.append(f"declares MCP tools {unexpected}, expected none of them")
         for server in mcp_servers if reach == "direct" else []:
             if not any(name.startswith(f"mcp__{server}__") for name in mcp):
                 failures.append(f"declares none of the {server} MCP server's tools")

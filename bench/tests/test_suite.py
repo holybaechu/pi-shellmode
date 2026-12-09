@@ -3,7 +3,8 @@ import json
 import pytest
 
 import suite
-from suite import (BENCH, PLAIN, SOURCES, SPLITS, TOOLS_FILE, Task, candidates, load, plain_drift, selections,
+from suite import (BENCH, PLAIN, SOURCES, SPLITS, TOOLS_FILE, Task, candidates, load, plain_drift, plain_required,
+                   selections,
                    swe_rebench_order)
 
 
@@ -53,7 +54,13 @@ def test_only_an_automationbench_task_has_a_plain_build():
     assert Task("swe-rebench", "t2", tool_schemas=PLAIN).local_dir is None
 
 
-TOOLS = {"tools": [{"name": "find", "parameters": {"properties": {"q": {}, "n": {}}, "required": ["q", "n"]}}]}
+TOOLS = {"tools": [{"name": "find", "parameters": {"properties": {"q": {}, "n": {"default": 5}},
+                                                   "required": ["q", "n"]}}]}
+
+
+def test_plain_requires_the_parameters_upstream_gives_no_default_and_no_null_type():
+    properties = {"q": {"type": "string"}, "n": {"default": 5}, "c": {"anyOf": [{"type": "string"}, {"type": "null"}]}}
+    assert plain_required({"properties": properties, "required": ["q", "n", "c"]}) == ["q"]
 
 
 @pytest.fixture
@@ -72,6 +79,7 @@ def builds(tmp_path, monkeypatch):
 
 def test_a_plain_build_that_only_requires_fewer_parameters_has_not_drifted(builds):
     assert plain_drift(Task("automationbench", "t")) == []
+    assert plain_drift(Task("shellbench", "t")) == []
 
 
 def rewrite_tools(build, change) -> None:
@@ -80,9 +88,20 @@ def rewrite_tools(build, change) -> None:
     (build / TOOLS_FILE).write_text(json.dumps(tools), encoding="utf-8")
 
 
+def test_a_plain_tool_whose_parameters_all_have_defaults_lists_none_required(builds):
+    rewrite_tools(builds.parents[1] / "tasks" / "t", lambda p: (p["properties"].pop("q"), p.update(required=["n"])))
+    rewrite_tools(builds, lambda p: (p["properties"].pop("q"), p.pop("required")))
+    assert plain_drift(Task("automationbench", "t")) == []
+
+
+WRONG_REQUIRED = f"t: {TOOLS_FILE} does not require exactly the parameters upstream gives no default"
+
+
 @pytest.mark.parametrize("edit, problem", [
-    (lambda build: rewrite_tools(build, lambda p: p.update(required=["q", "n", "x"])),
-     f"t: {TOOLS_FILE} marks a parameter required that upstream does not"),
+    (lambda build: rewrite_tools(build, lambda p: p.update(required=["q", "n", "x"])), WRONG_REQUIRED),
+    # As upstream's, which is no plain build, and with a parameter that has no default left out.
+    (lambda build: rewrite_tools(build, lambda p: p.update(required=["q", "n"])), WRONG_REQUIRED),
+    (lambda build: rewrite_tools(build, lambda p: p.pop("required")), WRONG_REQUIRED),
     (lambda build: rewrite_tools(build, lambda p: p["properties"].pop("n")),
      f"t: {TOOLS_FILE} differs beyond the required parameters"),
     (lambda build: rewrite_tools(build, lambda p: p.update(properties=dict(reversed(p["properties"].items())))),

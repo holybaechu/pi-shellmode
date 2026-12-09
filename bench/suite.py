@@ -44,8 +44,17 @@ class Task:
         return directory is not None and (directory / "tests" / "pi_scorer").is_dir()
 
 
+def plain_required(parameters: dict) -> list[str]:
+    """The parameters a plain schema requires, read off upstream's schema: those it gives no default and no null type."""
+    properties = parameters.get("properties") or {}
+    return [name for name in parameters.get("required") or []
+            if "default" not in properties.get(name, {})
+            and not any(branch.get("type") == "null" for branch in properties.get(name, {}).get("anyOf") or [])]
+
+
 def plain_drift(task: Task) -> list[str]:
-    """How a task's plain build differs from its upstream one other than in marking fewer parameters required."""
+    """How a task's plain build differs from its upstream one other than in requiring only the parameters with no
+    default."""
     if task.source not in PLAIN_TASKS:
         return []
     upstream, plain = replace(task, tool_schemas=UPSTREAM).local_dir, replace(task, tool_schemas=PLAIN).local_dir
@@ -56,10 +65,13 @@ def plain_drift(task: Task) -> list[str]:
         ours, theirs = (upstream / name).read_bytes(), (plain / name).read_bytes()
         if name == TOOLS_FILE:
             ours, theirs = json.loads(ours), json.loads(theirs)
-            required = [[set(tool["parameters"].pop("required", [])) for tool in config["tools"]]
+            # generate.py reads the defaults off each tool's signature, so this checks it against upstream's schema.
+            expected = [plain_required(tool["parameters"]) for tool in ours["tools"]]
+            required = [[tool["parameters"].pop("required", None) or [] for tool in config["tools"]]
                         for config in (ours, theirs)]
-            if any(not fewer <= every for every, fewer in zip(*required)):
-                problems.append(f"{task.name}: {name} marks a parameter required that upstream does not")
+            if required[1] != expected:
+                problems.append(f"{task.name}: {name} does not require exactly the parameters upstream gives no "
+                                "default")
             # As text, so the order the model reads the tools and their parameters in counts too.
             ours, theirs = json.dumps(ours), json.dumps(theirs)
         if ours != theirs:

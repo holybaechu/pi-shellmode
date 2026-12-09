@@ -60,7 +60,7 @@ def unfetched(tasks: list[Task]) -> bool:
     """Whether a task's local dir is missing, after naming each such task."""
     missing = [task for task in tasks if task.local_dir is not None and not (task.local_dir / "task.toml").is_file()]
     if missing:
-        print(f"not fetched: {', '.join(t.name for t in missing)}. Run `fetch` first.")
+        print(f"not fetched: {', '.join(dict.fromkeys(t.name for t in missing))}. Run `fetch` first.")
     return bool(missing)
 
 
@@ -323,7 +323,14 @@ def ab(args: argparse.Namespace) -> int:
         print(f"no {args.split} tasks" + (f" from {', '.join(args.sources)}" if args.sources else "")
               + " in bench/frozen.json")
         return 1
-    if unfetched([Task(entry["source"], entry["task"], tool_schemas=args.tool_schemas) for entry in picked]):
+    # Only a source built both ways has tool schemas to choose, and the plain build is checked against the upstream one.
+    variant = ({"tool_schemas": args.tool_schemas} if any(entry["source"] in suite.PLAIN_TASKS for entry in picked)
+               else {})
+    if args.tool_schemas == PLAIN and not variant:
+        print("refusing: --tool-schemas plain, and no picked task has a plain build")
+        return 1
+    if unfetched([Task(entry["source"], entry["task"], tool_schemas=build) for entry in picked
+                  for build in dict.fromkeys((UPSTREAM, args.tool_schemas))]):
         return 1
     drift = []
     for entry in picked:
@@ -335,7 +342,7 @@ def ab(args: argparse.Namespace) -> int:
         if image != entry["image_digest"]:
             drift.append(f"{entry['task']}: image {entry['image']} now {image}, frozen {entry['image_digest']}")
         if args.tool_schemas == PLAIN:
-            # The plain build has no frozen digest: it is the frozen task with fewer parameters required.
+            # The plain build has no frozen digest: it is the frozen task requiring only the parameters with no default.
             drift += suite.plain_drift(task)
     if drift:
         print("refusing: tasks changed since the freeze\n  " + "\n  ".join(drift))
@@ -348,14 +355,15 @@ def ab(args: argparse.Namespace) -> int:
                               "model": args.model}, "source": entry["source"], "name": entry["task"],
                       "split": entry["split"]} for arm in arm_order(order, index, rep)]
     print("arms: " + ", ".join(f"{arm} = {spec}" for arm, spec in specs.items()))
-    print(f"AutomationBench tool schemas: {args.tool_schemas}")
+    if variant:
+        print(f"AutomationBench tool schemas: {args.tool_schemas}")
     if not confirm(runs, args.n, args.yes):
         return 0
     path = token_file(args)
     exp = new_experiment(args.name or f"ab-{args.split}-{args.model.removeprefix('claude-')}-{stamp()}")
     shutil.copyfile(prereg, exp / "preregistration.md")
     plan = {"name": exp.name, "kind": "ab", "created": stamp(), "model": args.model, "judge_model": args.judge_model,
-            "split": args.split, "sources": args.sources, "tool_schemas": args.tool_schemas, "reps": args.reps,
+            "split": args.split, "sources": args.sources, **variant, "reps": args.reps,
             "frozen_sha256": sha256_file(FROZEN), "prereg_sha256": sha256_file(prereg),
             "arms": plan_arms(exp, specs),
             "runs": runs, "max_concurrent": args.n, "token_file": path.as_posix()}
