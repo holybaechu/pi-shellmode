@@ -30,6 +30,22 @@ describe("renderView", () => {
 		assert.equal(view({ users }), 'users[2]{id} (every row also has phone=null, tags=[], notes="", verified=false, role=end-user):\n  u1\n  u2\n');
 	});
 
+	test("keeps the first column in the rows when every column has one value", () => {
+		const rows = [
+			{ id: "r1", status: "open" },
+			{ id: "r1", status: "open" },
+		];
+		assert.equal(view({ rows }), "rows[2]{id} (every row also has status=open):\n  r1\n  r1\n");
+	});
+
+	test("quotes a value every row has that holds a parenthesis, a comma or a quote", () => {
+		const rows = [
+			{ id: 1, a: "(draft", b: "x)", c: "p, q", d: 'say "hi"' },
+			{ id: 2, a: "(draft", b: "x)", c: "p, q", d: 'say "hi"' },
+		];
+		assert.equal(view({ rows }), 'rows[2]{id} (every row also has a="(draft", b="x)", c="p, q", d="say \\"hi\\""):\n  1\n  2\n');
+	});
+
 	test("lists items of an array whose objects differ, each under a dash", () => {
 		assert.equal(view({ items: [{ a: 1 }, { b: { c: "d" } }, "e", []] }), "items[4]:\n  - a: 1\n  - b:\n      c: d\n  - e\n  - []\n");
 	});

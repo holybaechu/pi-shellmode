@@ -185,6 +185,14 @@ describe("capOutput with a view", () => {
 		assert.equal(text(await run(output, { fullOutputError: "ENOSPC: no space left on device" })), view(output));
 	});
 
+	test("shows the whole view of a thrown error whose output Pi truncated and could not save", async () => {
+		const message = `${numbers(1001, 3000).join(",")}\n\n[Showing lines 1001-3000 of 3000. Could not save the full output: ENOSPC: no space left on device]\n\nCommand aborted`;
+		await assert.rejects(
+			capOutput(async () => Promise.reject(new Error(message)), cap, "bash", view),
+			(error: Error) => error.message === view(message),
+		);
+	});
+
 	test("shows the whole view when both are over the cap and it cannot save the full output", async () => {
 		const output = `${numbers(1, 300).join(",")}\n`;
 		assert.equal(text(await withoutTempDir(() => run(output))), view(output));
