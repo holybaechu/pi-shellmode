@@ -21,10 +21,13 @@ calibrate ... --tasks <source:name>... --reps 3   # more runs of tasks one run l
 status                                  # done, errored, remaining, paused
 freeze <calibration>...                 # keeps each source's quota in suite.toml, most reliably solved first, in frozen.json
 rejudge                                 # judges 10 saved ShellBench runs again and prints the flip rate
-ab --baseline <spec> --model claude-sonnet-5-5 --split dev --prereg <file> --yes   # a spec is a git ref, pi:default or pi:codemode (stock Pi); --candidate <spec>; default the working tree
+ab --baseline <spec> --model claude-sonnet-5-5 --split dev --prereg <file> --yes   # a spec is a git ref, pi:default, pi:codemode or pi:direct (stock Pi); --candidate <spec>; default the working tree
 ab --baseline codemode=pi:codemode default=pi:default ...   # several baselines, each named; the report compares the candidate with each
+ab ... --tool-schemas plain             # AutomationBench tasks with plain tool schemas; dry takes it too
 report --out <name>                     # runs.jsonl and report.md, copied to bench/results/<name>
 ```
+
+`pi:default` and `pi:codemode` reach a task's MCP tools through codemode scripts, Pi's default. `pi:direct` declares each one to the model.
 
 To run calibrate, freeze and an A/A run one after another while you are away, write the steps to a file and start a chain. Each step is `{"argv": [cli args], "exp": its --name or null}`, and paths in `argv` are relative to `bench/`. Run the second line again after a crash or a reboot; it is safe to run twice:
 
@@ -41,6 +44,10 @@ uv run --project bench python bench/cli.py resume
 ```
 
 Tests: `uv run --project bench pytest bench`.
+
+## AutomationBench tool schemas
+
+Upstream's schemas mark every parameter required, even one with a default. `fetch` also builds each task with plain schemas, which require only the parameters with no default, as a FastMCP server would. The world, rubric and server stay the same, and a call that leaves a parameter out gets its default. `--tool-schemas plain` runs that build of the same frozen tasks. `ab` refuses one that differs from the frozen task in anything but its required lists. The plan records the choice and the report header names it.
 
 ## Rules
 
