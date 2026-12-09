@@ -62,7 +62,9 @@ message:
   files|fromjson[1]: a.txt
 ```
 
-An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. A long value that repeats a flag's text refers to it: the same value, a string that holds it, or its start. An object or array refers to a flag whose text is the same JSON, with its keys in the same order and its numbers spelled alike. A reference stands only for a flag's text written in the shell call's command, so a value the shell built, from a command's output or a loop's variable, gets none. No value is left out. Pipes, files and captures get the exact text. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
+An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. A long value that repeats a flag's text refers to it: the same value, a string that holds it, or its start. An object or array refers to a flag whose text is the same JSON, with its keys in the same order and its numbers spelled alike. A reference stands only for a flag's text written in the shell call's command, so a value the shell built, from a command's output or a loop's variable, gets none. No value is left out.
+
+Pipes, files and captures get the exact text. Printing a file or variable that holds a result shows it compactly too, and so does a line of other output that equals a call's whole result. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
 
 The output cap counts the view. When the view is over the cap and the shell's own text is not, the model gets the shell's text. When both are over, the model gets the start and end of the view, and a line that counts the view's lines it leaves out and names a file that holds the shell's text, the JSON as printed.
 
@@ -80,7 +82,7 @@ Shellmode adds a section to each shell's description. With one extension tool, `
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
 - `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` flags take JSON.
 - `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.
-- A JSON result printed straight to the output is shown compactly. Pipes and files get the exact JSON.
+- A call's JSON result is shown compactly wherever the output prints it whole. Pipes, files and variables hold the exact JSON.
 - Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.
 - Run independent calls in parallel with `&` and `wait`.
 Groups:

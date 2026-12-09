@@ -3,7 +3,7 @@ Execute a bash command in the current working directory. Returns stdout and stde
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
 - `shellmode <group> <tool> --key value`, with the flags `shellmode <group> --list` lists. `<json>` flags take JSON.
 - `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.
-- A JSON result printed straight to the output is shown compactly. Pipes and files get the exact JSON.
+- A call's JSON result is shown compactly wherever the output prints it whole. Pipes, files and variables hold the exact JSON.
 - Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.
 - Run independent calls in parallel with `&` and `wait`.
 Groups:
