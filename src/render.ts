@@ -7,16 +7,20 @@
 //                           become dotted columns. A column with one value in every row is named once, after the header.
 //   key[3]:                 any other array, one `- ` item each
 //   key|fromjson:           a field's string that holds JSON, shown parsed
-//   <same as --body>        a long value that repeats the --body the model typed
+//   <same as --body>        a long value equal to the text of --body, or to the JSON it holds
 //   "Re: " + <same as --subject>
 //                           a string that holds it
 //   <first 98 characters of --body>
 //                           its start
+//
+// A reference stands only for a flag's text written in the shell call's command, and for JSON with the same keys in the
+// same order and the same number spellings.
+import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 
-/** What one nested call printed, and the arguments the model typed for it. */
+/** What one nested call printed, and the text of each of its flags. */
 export interface Printed {
 	readonly raw: string;
-	readonly args: Readonly<Record<string, unknown>>;
+	readonly args: Readonly<Record<string, string>>;
 }
 
 /** A JSON number as its source spells it, as a JavaScript number would round a 20-digit id and respell 1.0. */
@@ -33,8 +37,11 @@ interface JsonObject {
 	[key: string]: Json;
 }
 
-/** A string at least this long that repeats an argument shows as a reference to its flag. */
+/** A string at least this long that repeats a flag's text shows as a reference to its flag. */
 const ECHO_MIN = 64;
+
+/** The end of a string cut inside a surrogate pair, which the start of a flag's text in code points would not rebuild. */
+const CUT_PAIR = /[\uD800-\uDBFF]$/;
 
 const STEP = "  ";
 
@@ -49,19 +56,30 @@ const SHARED = /[,"()]/;
 
 interface Context {
 	readonly lines: string[];
-	/** What stands for a value that repeats an argument, if it does. */
+	/** What stands for a value that repeats a flag's text, if it does. */
 	readonly echo: (value: Json) => string | undefined;
 }
 
 /**
- * The view of `printed`, what a call printed, given the arguments the model typed for it: undefined unless `printed` is
- * a JSON object or array with something in it and the view is shorter. Its lines end as those of `printed` do.
+ * What a call's view may use of `call`, given the shell call's `command`: nothing when Pi's shell would cut what the call
+ * printed, as it keeps at most its last 2,000 lines and 50 KB, else the flags whose text `command` holds as written. A
+ * text the shell built by expansion, or whose quoting it changed, is not among them.
  */
-export function renderView(printed: string, args: Readonly<Record<string, unknown>>): string | undefined {
+export function keep(call: Printed, command: string): Printed | undefined {
+	if (call.raw.length > DEFAULT_MAX_BYTES || truncateTail(call.raw).truncated) return undefined;
+	return { raw: call.raw, args: Object.fromEntries(Object.entries(call.args).filter(([, text]) => command.includes(text))) };
+}
+
+/**
+ * The view of `printed`, what a call printed, given the text of its flags: undefined unless `printed` is a JSON object
+ * or array with something in it and the view is shorter. Its lines end as those of `printed` do.
+ */
+export function renderView(printed: string, args: Readonly<Record<string, string>>): string | undefined {
 	const value = container(printed);
 	if (value === undefined) return undefined;
-	const cx: Context = { lines: [], echo: echoes(args) };
+	const lines: string[] = [];
 	try {
+		const cx: Context = { lines, echo: echoes(args) };
 		if (Array.isArray(value)) field("", value, "", cx);
 		else members(value, "", cx);
 	} catch (error) {
@@ -70,7 +88,7 @@ export function renderView(printed: string, args: Readonly<Record<string, unknow
 		throw error;
 	}
 	const end = printed.endsWith("\r\n") ? "\r\n" : "\n";
-	const view = `${cx.lines.join(end)}${printed.endsWith("\n") ? end : ""}`;
+	const view = `${lines.join(end)}${printed.endsWith("\n") ? end : ""}`;
 	return view.length < printed.length ? view : undefined;
 }
 
@@ -241,19 +259,29 @@ function canonical(value: unknown): string {
 }
 
 /**
- * What stands for a value that repeats a long argument: `<same as --body>` for the same value, a string with the
- * argument inside it as its parts around `<same as --body>`, and the start of an argument as
- * `<first 98 characters of --body>`. Shorter values, and every value of other types, stand for themselves.
+ * What stands for a value of 64 characters or more that repeats a flag's text: `<same as --body>` for a string equal to
+ * the text, or an object or array that is the JSON the text holds, a string with the text inside it as its parts around
+ * `<same as --body>`, and the start of the text as `<first 98 characters of --body>`. Other values stand for themselves.
  */
-function echoes(args: Readonly<Record<string, unknown>>): (value: Json) => string | undefined {
-	const sent = Object.entries(args).filter(([, value]) => typeof value === "string" ? value.length >= ECHO_MIN : typeof value === "object" && value !== null);
-	if (sent.length === 0) return () => undefined;
-	const whole = new Map(sent.map(([key, value]) => [canonical(value), `<same as --${key}>`] as const).reverse());
-	const texts = sent.filter((entry): entry is [string, string] => typeof entry[1] === "string").sort((a, b) => b[1].length - a[1].length);
+function echoes(args: Readonly<Record<string, string>>): (value: Json) => string | undefined {
+	const flags = Object.entries(args);
+	if (flags.length === 0) return () => undefined;
+	// Values as `inline` spells them, so a string never meets an object, and keys and numbers must match as written. The
+	// first flag a value repeats names it.
+	const whole = new Map(
+		flags
+			.flatMap(([key, text]) => {
+				const held = container(text);
+				return [text, ...(held === undefined ? [] : [held])].map((value) => [inline(value), `<same as --${key}>`] as const);
+			})
+			.reverse(),
+	);
+	const texts = flags.filter(([, text]) => text.length >= ECHO_MIN).sort((a, b) => b[1].length - a[1].length);
 	return (value) => {
 		if (value === null || typeof value === "boolean" || value instanceof Num) return undefined;
-		if ((typeof value === "string" ? value : inline(value)).length < ECHO_MIN) return undefined;
-		const same = whole.get(canonical(value));
+		const json = inline(value);
+		if ((typeof value === "string" ? value : json).length < ECHO_MIN) return undefined;
+		const same = whole.get(json);
 		if (same !== undefined || typeof value !== "string") return same;
 		for (const [key, text] of texts) {
 			if (value.includes(text)) {
@@ -262,7 +290,7 @@ function echoes(args: Readonly<Record<string, unknown>>): (value: Json) => strin
 					.flatMap((part, index) => [...(index > 0 ? [`<same as --${key}>`] : []), ...(part === "" ? [] : [JSON.stringify(part)])])
 					.join(" + ");
 			}
-			if (text.startsWith(value)) return `<first ${[...value].length} characters of --${key}>`;
+			if (text.startsWith(value) && !CUT_PAIR.test(value)) return `<first ${[...value].length} characters of --${key}>`;
 		}
 		return undefined;
 	};

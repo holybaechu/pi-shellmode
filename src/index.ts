@@ -9,12 +9,10 @@ import {
 	type BashSpawnContext,
 	createBashToolDefinition,
 	createPowerShellToolDefinition,
-	DEFAULT_MAX_BYTES,
 	type ExtensionAPI,
 	type ExtensionFactory,
 	getPowerShellConfig,
 	type ToolNamespace,
-	truncateTail,
 } from "@earendil-works/pi-coding-agent";
 import { openBridge, type Bridge } from "./bridge.ts";
 import {
@@ -37,7 +35,7 @@ import {
 import { attachments } from "./images.ts";
 import { capOutput } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
-import { type Printed, showViews } from "./render.ts";
+import { keep, type Printed, showViews } from "./render.ts";
 import { isCommandName, resolveConfig, type ShellmodeOptions } from "./settings.ts";
 import { writeShims } from "./shims.ts";
 import { bashExecute, findProgram, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
@@ -202,8 +200,8 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
 						return runCommand(parseCommand(argv, scope), call, images.attach, (call) => {
-							// Pi's shell keeps at most its last 2,000 lines and 50 KB, so a longer text never shows whole.
-							if (call.raw.length <= DEFAULT_MAX_BYTES && !truncateTail(call.raw).truncated) printed.push(call);
+							const kept = keep(call, params.command);
+							if (kept) printed.push(kept);
 						});
 					});
 					try {

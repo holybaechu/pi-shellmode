@@ -276,7 +276,7 @@ describe("a JSON result", () => {
 	const bareView = (count: number) => `success: true\nrows[${count}]{id,n}:\n${rows(count).map(({ id }, n) => `  ${id},${n}\n`).join("")}`;
 
 	before(async () => {
-		const tool = (pi: ExtensionAPI) =>
+		const tool = (pi: ExtensionAPI) => {
 			pi.registerTool({
 				name: "records",
 				label: "records",
@@ -287,6 +287,14 @@ describe("a JSON result", () => {
 					return { content: [{ type: "text", text: (idsOnly ? bare : printed)(count).trim() }], details: undefined };
 				},
 			});
+			pi.registerTool({
+				name: "ticket",
+				label: "ticket",
+				description: "Create a ticket.",
+				parameters: Type.Object({ subject: Type.String(), description: Type.String() }),
+				execute: async (_id, params) => ({ content: [{ type: "text", text: JSON.stringify({ id: 5949442017, ...params, status: 2 }, null, 2) }], details: undefined }),
+			});
+		};
 		records = await openSession({ extensionFactories: [createShellmodeExtension(), tool] });
 		uncapped = await openSession({ extensionFactories: [createShellmodeExtension({ outputCap: false }), tool] });
 	});
@@ -340,6 +348,23 @@ describe("a JSON result", () => {
 
 	test("shows the whole view when the output cap is off", async () => {
 		assert.equal((await uncapped.bash("shellmode tools records --count 1000 --bare")).output, bareView(1000));
+	});
+
+	describe("that repeats a flag", () => {
+		const description = "Escalated from Intercom conversation conv_e1 (Data migration failing) for contact nathan@techstart.io.";
+		const ticket = (shown: string) => `id: 5949442017\nsubject: "[L2] Data migration failing"\ndescription: ${shown}\nstatus: 2\n`;
+
+		test("refers to the flag when the command holds its text as written, in the call or in a variable it sets", async () => {
+			const call = `shellmode tools ticket --subject "[L2] Data migration failing" --description "${description}"`;
+			assert.equal((await records.bash(call)).output, ticket("<same as --description>"));
+			const assigned = `msg="${description}"; shellmode tools ticket --subject "[L2] Data migration failing" --description "$msg"`;
+			assert.equal((await records.bash(assigned)).output, ticket("<same as --description>"));
+		});
+
+		test("shows the value when the shell built the flag's text, as a loop whose variables came out wrong", async () => {
+			const loop = `while IFS='|' read conv title e; do shellmode tools ticket --subject "[L2] Data migration failing" --description "Escalated from Intercom conversation $conv ($title) for contact $e."; done <<'E'\nconv_e1 Data migration failing nathan@techstart.io\nE`;
+			assert.equal((await records.bash(loop)).output, ticket("Escalated from Intercom conversation conv_e1 Data migration failing nathan@techstart.io () for contact ."));
+		});
 	});
 });
 

@@ -473,7 +473,7 @@ describe("runCommand", () => {
 		assert.equal(reply.stdout, `${JSON.stringify(message)}\n`);
 	});
 
-	test("reports what each call printed, to stdout or stderr, with the arguments it was given", async () => {
+	test("reports what each call printed, to stdout or stderr, with the text of its flags", async () => {
 		const reported: Printed[] = [];
 		const command = parse(["upload", "--path", "a", "--content", "b"]);
 		const json = '{"success": true, "rows": [{"id": "r1", "n": 1}, {"id": "r2", "n": 2}]}';
@@ -487,7 +487,14 @@ describe("runCommand", () => {
 		]);
 	});
 
-	test("reports the arguments the model typed, so a view shows the default of a required flag left out, not a reference to it", async () => {
+	test("reports the text the shell passed for each flag, unparsed", async () => {
+		const reported: Printed[] = [];
+		const command = parse(["probe", "--text", "t", "--count=1.50", "--force", "false", "--options", '{"id": 12345678901234567890, "b": 1.0}']);
+		await runCommand(command, async () => outcome({ content: [{ type: "text", text: "ok" }] }), noImages, (printed) => reported.push(printed));
+		assert.deepEqual(reported, [{ raw: "ok\n", args: { text: "t", count: "1.50", force: "false", options: '{"id": 12345678901234567890, "b": 1.0}' } }]);
+	});
+
+	test("reports the flags the shell passed, so a view shows the default of a required flag left out, not a reference to it", async () => {
 		const footer = "Sent from the shared support inbox. Reply to this message to reach the on-call agent.";
 		const parameters = { type: "object", properties: { to: { type: "string" }, footer: { type: "string", default: footer } }, required: ["to", "footer"] };
 		const command = parseCommand(["tools", "send", "--to", "a@b.c"], only({ name: "send", description: "Send a message.", parameters }));

@@ -54,8 +54,8 @@ export interface GroupScope {
 export type ParsedCommand =
 	| { kind: "list"; scope: CommandScope | GroupScope }
 	| { kind: "help"; scope: CommandScope | GroupScope; tool?: CommandTool }
-	/** `args` are what the tool gets, and `typed` those of them the model typed, without the defaults of flags left out. */
-	| { kind: "call"; tool: CommandTool; args: Record<string, unknown>; typed: Readonly<Record<string, unknown>>; json: boolean }
+	/** `args` are what the tool gets, and `typed` the text the shell passed for each flag given, unparsed. */
+	| { kind: "call"; tool: CommandTool; args: Record<string, unknown>; typed: Readonly<Record<string, string>>; json: boolean }
 	| { kind: "usage"; message: string };
 
 /** The part of a nested call's outcome that the command prints. `ctx.executeTool()` results satisfy it. */
@@ -79,7 +79,7 @@ export type CallTool = (name: string, args: Record<string, unknown>) => Promise<
 /** Takes an image of a nested call's result for the shell call's own result, and returns the line printed in its place. */
 export type AttachImage = (image: Image) => string;
 
-/** Takes what a nested call printed, and the arguments the model typed for it. */
+/** Takes what a nested call printed, and the text the shell passed for each of its flags. */
 export type ReportPrinted = (printed: Printed) => void;
 
 /** Pi's built-in tools. The shell reads, lists, searches and edits files itself, and the rest would recurse or nest an orchestrator. */
@@ -356,7 +356,7 @@ function parseGroupCommand(argv: readonly string[], scope: GroupScope): ParsedCo
 	const missing = fills.flatMap(([key, fill]) => (fill ? [] : [`--${key}`]));
 	if (missing.length > 0) return usage(`${tool.name}: missing required ${missing.join(", ")}`);
 	const args = { ...parsed.args, ...Object.fromEntries(fills.map(([key, fill]) => [key, structuredClone(fill?.value)])) };
-	return { kind: "call", tool, args, typed: parsed.args, json };
+	return { kind: "call", tool, args, typed: parsed.texts, json };
 }
 
 /** `--list`, `--help`, or a usage error for argv that names no group or tool, else `[json, name, rest]`. */
@@ -551,8 +551,10 @@ function nonNull(schema: unknown, root: object, seen: ReadonlySet<string>): Prop
 	return Object.hasOwn(schema, "const") && (schema as PropertySchema).const === null ? [] : [schema];
 }
 
-function parseFlags(rest: readonly string[], command: string, toolName: string, flags: readonly Flag[]): { args: Record<string, unknown> } | { error: string } {
+/** Each flag's value, and the text it was parsed from. */
+function parseFlags(rest: readonly string[], command: string, toolName: string, flags: readonly Flag[]): { args: Record<string, unknown>; texts: Record<string, string> } | { error: string } {
 	const args: Record<string, unknown> = {};
+	const texts: Record<string, string> = {};
 	for (let i = 0; i < rest.length; i++) {
 		const token = rest[i]!;
 		if (!token.startsWith("--")) return { error: `unexpected argument "${token}"; pass arguments as --key value` };
@@ -579,8 +581,9 @@ function parseFlags(rest: readonly string[], command: string, toolName: string, 
 		const value = flag.nullable && raw === "null" ? { value: null } : parseValue(flag.kind, raw);
 		if ("error" in value) return { error: `${toolName}: --${key} ${value.error}` };
 		args[key] = value.value;
+		texts[key] = raw;
 	}
-	return { args };
+	return { args, texts };
 }
 
 function parseValue(kind: FlagKind, raw: string): { value: unknown } | { error: string } {

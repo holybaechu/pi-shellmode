@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { renderView, showViews } from "../src/render.ts";
+import { keep, renderView, showViews } from "../src/render.ts";
 
 /** The view of `value` printed as a server prints it, with spaces, and a newline. */
-const view = (value: unknown, args: Record<string, unknown> = {}) => renderView(`${JSON.stringify(value, null, 1).replaceAll("\n", "")}\n`, args);
+const view = (value: unknown, args: Record<string, string> = {}) => renderView(`${JSON.stringify(value, null, 1).replaceAll("\n", "")}\n`, args);
 
 describe("renderView", () => {
 	test("prints an array of objects with the same keys as a table, one row each, and every other field once", () => {
@@ -42,10 +42,10 @@ describe("renderView", () => {
 		assert.equal(view({ results: [{ count: "2", files }] }), 'results[1]:\n  - count: "2"\n    files|fromjson[2]{id,title}:\n      f1,Plan\n      f2,Budget\n');
 	});
 
-	test("shows a long value the call sent as a reference to its flag, and keeps short values and ids", () => {
+	test("shows a long value that repeats a flag's text as a reference to its flag, and keeps short values and ids", () => {
 		const body = "Hello team,\n\nThe quarterly review moves to Friday at 10:00 UTC. Bring your numbers.\n\nThanks.";
 		const values = { "Request ID": "GDPR-001", Action: "Purged the tickets and deleted the user record" };
-		const args = { to: "team@example.com", body, values, id: "m1" };
+		const args = { to: "team@example.com", body, values: JSON.stringify(values, null, 1), id: "m1" };
 		const message = { id: "m1", to: ["team@example.com"], body_plain: body, body_html: `<p>${body}</p>`, snippet: body.slice(0, 70), cells: values };
 		assert.equal(
 			view({ message }, args),
@@ -60,6 +60,26 @@ describe("renderView", () => {
 				"",
 			].join("\n"),
 		);
+	});
+
+	test("refers to a JSON flag only for the same JSON, with its keys in the same order and its numbers spelled alike", () => {
+		const name = "a name long enough that the record it is in runs past sixty-four characters";
+		const record = (id: string, first = "id") => (first === "id" ? `{"id": ${id}, "name": "${name}"}` : `{"name": "${name}", "id": ${id}}`);
+		const printed = (id: string, first?: string) => `{"saved": true, "record": ${record(id, first)}}\n`;
+		assert.equal(renderView(printed("12345678901234567890"), { data: record("12345678901234567890") }), "saved: true\nrecord: <same as --data>\n");
+		assert.equal(renderView(printed("12345678901234567000"), { data: record("12345678901234567890") }), `saved: true\nrecord:\n  id: 12345678901234567000\n  name: ${name}\n`);
+		assert.equal(renderView(printed("1"), { data: record("1.0") }), `saved: true\nrecord:\n  id: 1\n  name: ${name}\n`);
+		assert.equal(renderView(printed("1", "name"), { data: record("1") }), `saved: true\nrecord:\n  name: ${name}\n  id: 1\n`);
+		// A string equal to the flag's text is the same as the flag, as the text is.
+		assert.equal(renderView(`{"stored": ${JSON.stringify(record("1"))}}\n`, { data: record("1") }), "stored: <same as --data>\n");
+	});
+
+	test("gives no reference to the start of a flag's text that ends inside a surrogate pair", () => {
+		const body = `${"The team photo is attached, with everyone who joined the offsite this year ".repeat(2)}\u{1F600} and more.`;
+		const cut = body.slice(0, body.indexOf("\u{1F600}") + 1);
+		const whole = body.slice(0, body.indexOf("\u{1F600}") + 2);
+		assert.equal(renderView(`${JSON.stringify({ snippet: cut })}\n`, { body }), `snippet: ${JSON.stringify(cut)}\n`);
+		assert.equal(renderView(`${JSON.stringify({ snippet: whole })}\n`, { body }), `snippet: <first ${[...whole].length} characters of --body>\n`);
 	});
 
 	test("quotes a cell that holds a comma, a newline or a quote, and a string that would read as another value", () => {
@@ -117,6 +137,23 @@ describe("renderView", () => {
 		/** Calls `call` with `frames` more frames on the stack, so that some calls run out of stack while rendering. */
 		const deeper = (frames: number, call: () => unknown): unknown => (frames === 0 ? call() : deeper(frames - 1, call));
 		for (let frames = 0; frames < 12_000; frames += 50) assert.equal(deeper(frames, () => renderView(deep, {})), undefined, `${frames} frames`);
+	});
+});
+
+describe("keep", () => {
+	const raw = '{"saved": true}\n';
+
+	test("keeps nothing of a call whose text Pi's shell would cut, over 2,000 lines or 50 KB", () => {
+		assert.deepEqual(keep({ raw, args: {} }, ""), { raw, args: {} });
+		assert.equal(keep({ raw: "1\n".repeat(2001), args: {} }, ""), undefined);
+		assert.equal(keep({ raw: `"${"x".repeat(51 * 1024)}"\n`, args: {} }, ""), undefined);
+	});
+
+	test("keeps the flags whose text the shell call's command holds as written", () => {
+		const text = "Escalated from Intercom conversation conv_e1 (Data migration failing) for nathan@techstart.io.";
+		const args = { subject: "[L2] Data migration failing", text, data: '{"a": 1}', quoted: 'say "hi"' };
+		const command = `msg='${text}'; shellmode tools send --subject "[L2] $title" --text "$msg" --data "$(cat d.json)" --quoted "say \\"hi\\""`;
+		assert.deepEqual(keep({ raw, args }, command), { raw, args: { text } });
 	});
 });
 
