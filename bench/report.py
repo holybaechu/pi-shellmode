@@ -4,6 +4,7 @@ import json
 import os
 import random
 import re
+import statistics
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
@@ -86,8 +87,33 @@ def money(value: float | None) -> str:
     return "-" if value is None else f"${value:.4f}"
 
 
-def versus(graded: list[dict], baseline: str) -> list[str]:
-    """The Primary statistic and the Gate of the candidate against one baseline arm."""
+@dataclass(frozen=True)
+class Comparison:
+    """The candidate against one baseline over some tasks: the rule's Primary and Gate, then secondary numbers."""
+    tasks: list[str]
+    primary: stats.Primary | None
+    gate: stats.Gate
+    agent_sec_ratio: float | None
+    turns_ratio: float | None
+    candidate_cost_per_solved: float | None
+    baseline_cost_per_solved: float | None
+
+
+def median_ratio(candidate: list[dict], baseline: list[dict], field: str) -> float | None:
+    """Median candidate over median baseline of a run field, or None when either arm never recorded it."""
+    values = [[r[field] for r in runs if r.get(field) is not None] for runs in (candidate, baseline)]
+    if not all(values) or not statistics.median(values[1]):
+        return None
+    return statistics.median(values[0]) / statistics.median(values[1])
+
+
+def cost_per_solved(arm_runs: list[dict]) -> float | None:
+    costs = [r["cost_usd"] for r in arm_runs if r.get("cost_usd") is not None]
+    solved = sum(r["status"] == "solved" for r in arm_runs)
+    return sum(costs) / solved if costs and solved else None
+
+
+def compare(graded: list[dict], baseline: str) -> Comparison:
     graded = [r for r in graded if r["arm"] in (CANDIDATE, baseline)]
     costs: dict[str, stats.ArmCosts] = defaultdict(lambda: stats.ArmCosts([], []))
     for r in graded:
@@ -95,15 +121,29 @@ def versus(graded: list[dict], baseline: str) -> list[str]:
             arms = costs[r["task"]]
             (arms.candidate if r["arm"] == CANDIDATE else arms.baseline).append(r["cost_usd"])
     paired = {task: arms for task, arms in costs.items() if arms.candidate and arms.baseline}
-    unpaired = sorted({r["task"] for r in graded} - set(paired))
     solved_by = {(r["task"], r["rep"], r["arm"]): r["status"] == "solved" for r in graded}
     gate = stats.gate(stats.ArmSolved(solved, solved_by[(task, rep, baseline)])
                       for (task, rep, arm), solved in solved_by.items()
                       if arm == CANDIDATE and (task, rep, baseline) in solved_by)
+    candidate = [r for r in graded if r["arm"] == CANDIDATE]
+    base = [r for r in graded if r["arm"] == baseline]
+    return Comparison(sorted({r["task"] for r in graded}), stats.primary(paired) if paired else None, gate,
+                      median_ratio(candidate, base, "agent_sec"), median_ratio(candidate, base, "turns"),
+                      cost_per_solved(candidate), cost_per_solved(base))
+
+
+def ratio(value: float | None) -> str:
+    return "-" if value is None else f"{value:.3f}"
+
+
+def versus(graded: list[dict], baseline: str) -> list[str]:
+    """The Primary statistic and the Gate of the candidate against one baseline arm, over all tasks and then
+    over each source's, with secondary numbers that are not part of the rule."""
+    overall = compare(graded, baseline)
+    result, gate = overall.primary, overall.gate
     lines = []
-    if paired:
-        result = stats.primary(paired)
-        lines += [f"**Primary.** R = {result.r:.3f} over {len(paired)} tasks "
+    if result:
+        lines += [f"**Primary.** R = {result.r:.3f} over {len(result.ratios)} tasks "
                   f"(geomean of median candidate / median {baseline} cost), two-sided sign-flip p = {result.p:.4f}"
                   f"{' (exact)' if result.exact else ''}.", ""]
         lines += ["| task | ratio |", "|---|---|"] + [f"| {t} | {v:.3f} |" for t, v in sorted(result.ratios.items())]
@@ -113,8 +153,29 @@ def versus(graded: list[dict], baseline: str) -> list[str]:
                   f"over {gate.pairs} (task, rep) pairs graded in both arms; "
                   f"one-sided exact sign test p = {gate.p:.4f} that the candidate solves fewer: "
                   f"{'PASS' if gate.passed else 'FAIL'}."]
-    if unpaired:
+    if unpaired := sorted(set(overall.tasks) - set(result.ratios if result else ())):
         lines += ["", "Tasks left out of R for lack of a graded run with a cost in both arms: " + ", ".join(unpaired)]
+
+    in_arms = [r for r in graded if r["arm"] in (CANDIDATE, baseline)]
+    sources = sorted({r.get("source") for r in in_arms}, key=str)
+    by_source = {source: compare([r for r in in_arms if r.get("source") == source], baseline) for source in sources}
+    if len(sources) > 1:
+        lines += ["", "**By source.** The same rule over each source's tasks alone.", "",
+                  f"| source | tasks | R | p | candidate solved | {baseline} solved | gate p | gate |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for source, c in by_source.items():
+            lines.append(f"| {source} | {len(c.primary.ratios) if c.primary else 0} | "
+                         f"{ratio(c.primary.r if c.primary else None)} | {f'{c.primary.p:.4f}' if c.primary else '-'} | "
+                         f"{c.gate.candidate_solved} | {c.gate.baseline_solved} | {c.gate.p:.4f} | "
+                         f"{'PASS' if c.gate.passed else 'FAIL'} |")
+    lines += ["", f"**Secondary, not part of the rule.** Agent time and turns are median candidate / median "
+                  f"{baseline} over graded runs. Cost per solved run is an arm's agent cost over its solved runs.", "",
+              f"| source | agent time ratio | turns ratio | candidate cost per solved | {baseline} cost per solved |",
+              "|---|---|---|---|---|"]
+    rows = {"all": overall} | (by_source if len(sources) > 1 else {})
+    for label, c in rows.items():
+        lines.append(f"| {label} | {ratio(c.agent_sec_ratio)} | {ratio(c.turns_ratio)} | "
+                     f"{money(c.candidate_cost_per_solved)} | {money(c.baseline_cost_per_solved)} |")
     return lines
 
 
