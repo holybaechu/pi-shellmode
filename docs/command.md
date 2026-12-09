@@ -48,6 +48,20 @@ The tool's text goes to stdout and its errors to stderr.
 | 2 | Usage error. Nothing ran. |
 | 3 | `shellmode` ran outside a Shellmode shell call, or after it ended |
 
+When a call's output is a JSON object or array that reaches the shell's output whole, the model reads a shorter view of it in its place:
+
+```text
+success: true
+rows[2]{id,cells.Name} (every row also has sheet=ws_1, bold=false):
+  r1,Ada
+  r2,"Lin, Jo"
+message:
+  body: <same as --body>
+  files|fromjson[1]: a.txt
+```
+
+An array of objects with the same keys is a table, and a column with one value in every row is named once. A string that holds JSON shows parsed, and a long value the call sent refers to its flag. Nothing is left out. Pipes, files and captures get the exact text, and the output cap counts the view. `--json` prints an MCP tool's data, minified: its own `structuredContent`, else the JSON its text holds.
+
 An image in a tool's result goes to the model with the shell call's result, after its text, and `shellmode` prints a line in its place, such as `[image 1 attached: image/png]`. A shell call attaches at most 4 images and 20 MiB of them. Past that, the line says the image was left out. The output cap counts text only.
 
 `shellmode` does not call Pi's built-in tools: `read`, `ls`, `grep`, `find`, `edit`, `write`, `bash`, `powershell` and `codemode`. The model reads and edits files with the shell itself.
@@ -60,6 +74,7 @@ Shellmode adds a section to each shell's description. With one extension tool, `
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
 - `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` flags take JSON.
 - `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.
+- A result printed straight to the output is shown compactly, while pipes, files and `--json` carry the exact JSON.
 - Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.
 - Run independent calls in parallel with `&` and `wait`.
 Groups:

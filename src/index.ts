@@ -35,9 +35,10 @@ import {
 import { attachments } from "./images.ts";
 import { capOutput } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
+import { type Printed, showViews } from "./render.ts";
 import { isCommandName, resolveConfig, type ShellmodeOptions } from "./settings.ts";
 import { writeShims } from "./shims.ts";
-import { bashExecute, findProgram, pathKey, powershellExecute, type ShellTransport } from "./transport.ts";
+import { bashExecute, findProgram, pathKey, powershellExecute, type ShellResult, type ShellTransport } from "./transport.ts";
 
 export type { OutputCap } from "./output-cap.ts";
 export type { ShellmodeOptions } from "./settings.ts";
@@ -191,18 +192,20 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 					const { command, outputCap } = resolve().config;
 					const dir = (shimDir ??= writeShims(command));
 					const images = attachments();
+					const printed: Printed[] = [];
 					const bridge = await openBridge(({ argv }, bridgeSignal) => {
 						const nestedSignal = signal ? AbortSignal.any([signal, bridgeSignal]) : bridgeSignal;
 						const infos = new Map(pi.getAllTools().map((info) => [info.name, info]));
 						// The model sees no hidden tool declared, so its guidelines show in `shellmode <group> --list` and `shellmode <group> <tool> --help`.
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
-						return runCommand(parseCommand(argv, scope), call, images.attach);
+						return runCommand(parseCommand(argv, scope), call, images.attach, (call) => printed.push(call));
 					});
 					try {
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
-						// The images end with the shell, before the cap writes its file.
-						const run = () => execute(toolCallId, params, signal, onUpdate, ctx).finally(images.close);
+						// The images end with the shell, before the cap writes its file. The model reads each call's view
+						// before the cap counts its text.
+						const run = () => withViews(execute(toolCallId, params, signal, onUpdate, ctx).finally(images.close), printed);
 						const result = await (outputCap ? capOutput(run, outputCap, shell) : run());
 						return { ...result, content: [...result.content, ...images.close()] };
 					} catch (error) {
@@ -221,6 +224,22 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 }
 
 export default createShellmodeExtension();
+
+/**
+ * The shell call's result with each nested call's view in place of what it printed, in each text and in a thrown error's
+ * message. A pipe, a file or a capture changes what the call printed, so the text no longer holds it and stays.
+ */
+async function withViews(running: Promise<ShellResult>, printed: readonly Printed[]): Promise<ShellResult> {
+	let result: ShellResult;
+	try {
+		result = await running;
+	} catch (error) {
+		if (!(error instanceof Error)) throw error;
+		const message = showViews(error.message, printed);
+		throw message === error.message ? error : new Error(message, { cause: error });
+	}
+	return { ...result, content: result.content.map((part) => (part.type === "text" ? { ...part, text: showViews(part.text, printed) } : part)) };
+}
 
 /** Whether Pi's powershell tool starts Windows PowerShell 5.1 rather than PowerShell 7. */
 function windowsPowerShell(): boolean {

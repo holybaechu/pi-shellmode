@@ -1,6 +1,6 @@
 import { EXIT } from "./protocol.mjs";
 import type { BridgeReply } from "./protocol.mjs";
-import { minify } from "./render.ts";
+import { minify, type Printed, renderView } from "./render.ts";
 
 /** What the command needs to know about a callable Pi tool. `ctx.tools` entries satisfy it. */
 export interface ToolSpec {
@@ -75,6 +75,9 @@ export type CallTool = (name: string, args: Record<string, unknown>) => Promise<
 
 /** Takes an image of a nested call's result for the shell call's own result, and returns the line printed in its place. */
 export type AttachImage = (image: Image) => string;
+
+/** Takes what a nested call printed and what the model reads in its place. */
+export type ShowView = (printed: Printed) => void;
 
 /** Pi's built-in tools. The shell reads, lists, searches and edits files itself, and the rest would recurse or nest an orchestrator. */
 const EXCLUDED = new Set(["read", "ls", "grep", "find", "edit", "write", "bash", "powershell", "codemode"]);
@@ -237,6 +240,7 @@ export function describeShell(
 		`In this shell, \`${command}\` runs Pi tools, so tool calls mix with ${syntax.mixes}.`,
 		`- \`${call} --key value\`, with the flags ${flags}. \`<json>\` flags take JSON.`,
 		`- \`${call} --help\` describes a tool. \`${command} --json <group> <tool> ...\` prints its structured output as JSON.`,
+		"- A result printed straight to the output is shown compactly, while pipes, files and `--json` carry the exact JSON.",
 		`- Errors go to stderr with a nonzero exit code. \`${command}\` works only while this ${syntax.shell} call runs.`,
 		`- Run independent calls in parallel with ${syntax.parallel}.`,
 		"Groups:",
@@ -369,10 +373,10 @@ function unknownGroup(name: string, { groups }: CommandScope): string {
 }
 
 /**
- * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool, and
- * `attach` each image of its result.
+ * Runs a parsed command and turns it into the reply the dispatcher prints. `callTool` gets Pi's name for the tool,
+ * `attach` each image of its result, and `show` what a call printed with its view (src/render.ts).
  */
-export async function runCommand(command: ParsedCommand, callTool: CallTool, attach: AttachImage): Promise<BridgeReply> {
+export async function runCommand(command: ParsedCommand, callTool: CallTool, attach: AttachImage, show: ShowView = () => {}): Promise<BridgeReply> {
 	switch (command.kind) {
 		case "usage":
 			return { exitCode: EXIT.usage, stdout: "", stderr: withNewline(command.message) };
@@ -383,13 +387,11 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, att
 		case "call": {
 			const outcome = await callTool(command.tool.piName ?? command.tool.name, command.args);
 			const { content, structuredContent } = outcome.result;
-			const text =
-				command.json && structuredContent !== undefined
-					? jsonOf(structuredContent)
-					: content.map((part) => partText(part, attach)).join("\n");
-			return outcome.isError
-				? { exitCode: EXIT.toolError, stdout: "", stderr: withNewline(text) }
-				: { exitCode: EXIT.ok, stdout: withNewline(text), stderr: "" };
+			const printed = withNewline(
+				command.json && structuredContent !== undefined ? jsonOf(structuredContent) : content.map((part) => partText(part, attach)).join("\n"),
+			);
+			show({ raw: printed, view: renderView(printed, command.args) ?? printed });
+			return outcome.isError ? { exitCode: EXIT.toolError, stdout: "", stderr: printed } : { exitCode: EXIT.ok, stdout: printed, stderr: "" };
 		}
 	}
 }

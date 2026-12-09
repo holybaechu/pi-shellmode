@@ -65,6 +65,7 @@ The exit code, the structured output and the images do not change. The `outputCa
 | `src/bridge.ts` | The pipe or socket server of one shell call |
 | `src/transport.ts` | How each shell gets its command ([Windows](windows.md)) |
 | `src/images.ts` | The images a shell call attaches |
+| `src/render.ts` | The shorter view the model reads of a call's printed JSON |
 | `src/output-cap.ts` | The output cap |
 | `src/dispatcher.mjs` | The client the shims run, in plain JS because Node does not strip types under `node_modules` |
 | `src/protocol.mjs` | The environment variables, exit codes and request and reply shapes that the extension and the client share |
