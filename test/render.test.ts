@@ -51,6 +51,11 @@ describe("renderView", () => {
 		assert.equal(view({ results: [{ count: "2", files }] }), 'results[1]:\n  - count: "2"\n    files|fromjson[2]{id,title}:\n      f1,Plan\n      f2,Budget\n');
 	});
 
+	test("shows a string that holds JSON with a line break as a string, with its escapes", () => {
+		const files = JSON.stringify([{ id: "f1" }, { id: "f2" }], null, 1);
+		assert.equal(view({ files, cr: '{"a": 1,\r"b": 2}' }), `files: ${JSON.stringify(files)}\ncr: "{\\"a\\": 1,\\r\\"b\\": 2}"\n`);
+	});
+
 	test("quotes a cell that holds a comma, a newline or a quote, and a string that would read as another value", () => {
 		const rows = [
 			{ note: "a, b", code: "3", flag: "true", text: 'say "hi"' },
@@ -99,6 +104,14 @@ describe("renderView", () => {
 		assert.equal(renderView('{"30": "gold", "4": "silver", "17": "bronze", "note": "ranked best first"}\n'), undefined);
 		assert.equal(renderView('{"ok": true, "ranks": {"2": "b", "1": "a"}}\n'), undefined);
 		assert.equal(renderView('{"ok": true, "ranks": "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"}\n'), 'ok: true\nranks: "{\\"2\\": \\"b\\", \\"1\\": \\"a\\"}"\n');
+	});
+
+	test("gives no view of JSON that names a key twice, and leaves a string that holds such JSON as it is", () => {
+		assert.equal(renderView('{"id": 1, "name": "Ada", "id": 2}\n'), undefined);
+		assert.equal(renderView('{"ok": true, "row": {"a": 1, "\\u0061": 2}}\n'), undefined);
+		assert.equal(renderView('{"ok": true, "row": "{\\"a\\": 1, \\"a\\": 2}"}\n'), 'ok: true\nrow: "{\\"a\\": 1, \\"a\\": 2}"\n');
+		// A colon after a quote inside a string names no key.
+		assert.equal(renderView('{"note": "say \\"a\\": 1", "b": "c\\":"}\n'), 'note: say "a": 1\nb: c":\n');
 	});
 
 	test("gives no view, and throws nothing, when the JSON is nested deeper than the stack lets the view recurse", () => {

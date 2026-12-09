@@ -60,7 +60,7 @@ message:
   files|fromjson[1]: a.txt
 ```
 
-An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. No value is left out.
+An array of objects with the same keys in the same order is a table, and a column with one value in every row is named once. A field's string that holds JSON on one line shows parsed, under `|fromjson`: the JSON it holds, not the string's own spacing or escapes. JSON that names a key twice, or whose integer-like keys JavaScript would reorder, gets no view: a call's result shows as printed, and a field's string as a string. No value is left out.
 
 Pipes, files and captures get the exact text. Printing a file or variable that holds a result shows it compactly too, and so does a line of other output that equals a call's whole result. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
 

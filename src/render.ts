@@ -6,7 +6,8 @@
 //   key[3]{id,cells.Rule}:  an array of objects with the same keys in the same order, one row each. Nested objects with
 //                           the same keys become dotted columns. A column with one value in every row is named once.
 //   key[3]:                 any other array, one `- ` item each
-//   key|fromjson:           a field's string that holds JSON, shown parsed
+//   key|fromjson:           a field's string that holds JSON on one line, shown parsed: the JSON it holds, not the
+//                           string's own spacing or escapes
 import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 
 /** A JSON number as its source spells it, as a JavaScript number would round a 20-digit id and respell 1.0. */
@@ -87,16 +88,28 @@ export function showViews(text: string, printed: readonly string[]): string {
 /** Keys that JavaScript lists first, in ascending order, whatever order the JSON gives them. */
 const INDEX = /^(?:0|[1-9]\d*)$/;
 
-/** The value `text` holds as JSON, or undefined when it holds none, or an object whose keys JavaScript would reorder. */
+/** A string in JSON text, and the colon after it when it names a member. */
+const STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
+
+/**
+ * The value `text` holds as JSON, or undefined when it holds none, an object whose keys JavaScript would reorder, or an
+ * object that names a key twice, of which JavaScript keeps one.
+ */
 function parse(text: string): Json | undefined {
+	let members = 0;
 	let reordered = false;
 	try {
 		const value = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
 			if (typeof value === "number") return new Num(context?.source ?? String(value));
-			if (typeof value === "object" && value !== null && !Array.isArray(value)) reordered ||= Object.keys(value).some((key) => INDEX.test(key));
+			if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+				const keys = Object.keys(value);
+				members += keys.length;
+				reordered ||= keys.some((key) => INDEX.test(key));
+			}
 			return value;
 		}) as Json;
-		return reordered ? undefined : value;
+		const named = [...text.matchAll(STRING)].filter(([, colon]) => colon !== undefined).length;
+		return reordered || named > members ? undefined : value;
 	} catch {
 		return undefined;
 	}
@@ -123,7 +136,8 @@ function members(object: JsonObject, indent: string, lines: string[]): void {
 /** Writes `value` under `name`, which is empty for an array's item or a top-level array. */
 function field(name: string, value: Json, indent: string, lines: string[]): void {
 	const line = (text: string) => lines.push(`${indent}${name === "" ? "" : `${name}: `}${text}`);
-	if (typeof value === "string" && name !== "") {
+	// Parsed, a string's own line breaks would not show.
+	if (typeof value === "string" && name !== "" && !/[\r\n]/.test(value)) {
 		const held = container(value);
 		if (held !== undefined) return field(`${name}|fromjson`, held, indent, lines);
 	}
