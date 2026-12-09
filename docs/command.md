@@ -57,10 +57,16 @@ rows[2]{id,cells.Name} (every row also has sheet=ws_1, bold=false):
   r2,"Lin, Jo"
 message:
   body: <same as --body>
+  subject: "Re: " + <same as --subject>
+  snippet: <first 98 characters of --body>
   files|fromjson[1]: a.txt
 ```
 
-An array of objects with the same keys is a table, and a column with one value in every row is named once. A string that holds JSON shows parsed, and a long value the call sent refers to its flag. Nothing is left out. Pipes, files and captures get the exact text, and the output cap counts the view. `--json` prints an MCP tool's data, minified: its own `structuredContent`, else the JSON its text holds.
+An array of objects with the same keys is a table, and a column with one value in every row is named once. A field's string that holds JSON shows parsed. A long value that repeats a flag the model typed refers to it: the same value, a string that holds it, or its start. No value is left out. Pipes, files and captures get the exact text. When Pi cuts the shell's output to its last 2,000 lines or 50 KB, a result it cuts shows as printed.
+
+The output cap counts the view. When the view is over the cap and the shell's own text is not, the model gets the shell's text. When both are over, the model gets the start and end of the view, and the file the cap names holds the shell's text.
+
+`--json` prints an MCP tool's data: its own `structuredContent`, else the JSON its one text part holds, as the server wrote it. Any other tool prints its structured output.
 
 An image in a tool's result goes to the model with the shell call's result, after its text, and `shellmode` prints a line in its place, such as `[image 1 attached: image/png]`. A shell call attaches at most 4 images and 20 MiB of them. Past that, the line says the image was left out. The output cap counts text only.
 
@@ -74,7 +80,7 @@ Shellmode adds a section to each shell's description. With one extension tool, `
 In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.
 - `shellmode <group> <tool> --key value`, with the flags each tool lists, below or in `shellmode <group> --list`. `<json>` flags take JSON.
 - `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.
-- A result printed straight to the output is shown compactly, while pipes, files and `--json` carry the exact JSON.
+- A JSON result printed straight to the output is shown compactly. Pipes and files get the exact JSON.
 - Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.
 - Run independent calls in parallel with `&` and `wait`.
 Groups:

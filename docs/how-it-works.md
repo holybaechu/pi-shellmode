@@ -52,6 +52,8 @@ When a shell call prints more than 256 lines or 10 KiB, the model gets the start
 
 Pi's shell tools keep only the last 2,000 lines or 50 KiB of longer output, so then the start the model gets is the start of what Pi kept. The file still holds all of it. If Pi could not save the file, the model gets all Pi kept.
 
+The cap counts the shorter view of each call's JSON ([Output](command.md#output)). When that view is over the cap and the shell's own output is not, the model gets the shell's output. The file always holds the shell's output, never the view.
+
 The exit code, the structured output and the images do not change. The `outputCap` option in [Configuration](configuration.md) changes the limits or turns the cap off.
 
 ## Files

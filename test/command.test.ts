@@ -678,7 +678,7 @@ describe("describeShell with bash syntax", () => {
 				"In this shell, `shellmode` runs Pi tools, so tool calls mix with pipes, loops, and other CLIs.",
 				"- `shellmode <group> <tool> --key value`, with the flags `shellmode <group> --list` lists. `<json>` flags take JSON.",
 				"- `shellmode <group> <tool> --help` describes a tool. `shellmode --json <group> <tool> ...` prints its structured output as JSON.",
-				"- A result printed straight to the output is shown compactly, while pipes, files and `--json` carry the exact JSON.",
+				"- A JSON result printed straight to the output is shown compactly. Pipes and files get the exact JSON.",
 				"- Errors go to stderr with a nonzero exit code. `shellmode` works only while this bash call runs.",
 				"- Run independent calls in parallel with `&` and `wait`.",
 				"Groups:",

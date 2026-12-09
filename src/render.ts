@@ -6,8 +6,12 @@
 //   key[3]{id,cells.Rule}:  an array of objects with the same keys, one row each. Nested objects with the same keys
 //                           become dotted columns. A column with one value in every row is named once, after the header.
 //   key[3]:                 any other array, one `- ` item each
-//   key|fromjson:           a string that holds JSON, shown parsed
-//   <same as --body>        a long value that repeats the call's --body
+//   key|fromjson:           a field's string that holds JSON, shown parsed
+//   <same as --body>        a long value that repeats the --body the model typed
+//   "Re: " + <same as --subject>
+//                           a string that holds it
+//   <first 98 characters of --body>
+//                           its start
 
 /** What one nested call printed, and the arguments the model typed for it. */
 export interface Printed {
