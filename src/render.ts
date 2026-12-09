@@ -9,10 +9,10 @@
 //   key|fromjson:           a string that holds JSON, shown parsed
 //   <same as --body>        a long value that repeats the call's --body
 
-/** What one nested call printed, and what the model reads in its place: its view, or the same text when it has none. */
+/** What one nested call printed, and the arguments the model typed for it. */
 export interface Printed {
 	readonly raw: string;
-	readonly view: string;
+	readonly args: Readonly<Record<string, unknown>>;
 }
 
 /** A JSON number as its source spells it, as a JavaScript number would round a 20-digit id and respell 1.0. */
@@ -50,8 +50,8 @@ interface Context {
 }
 
 /**
- * The view of `printed`, what a call printed, given the arguments the call sent: undefined unless `printed` is a JSON
- * object or array with something in it and the view is shorter.
+ * The view of `printed`, what a call printed, given the arguments the model typed for it: undefined unless `printed` is
+ * a JSON object or array with something in it and the view is shorter. Its lines end as those of `printed` do.
  */
 export function renderView(printed: string, args: Readonly<Record<string, unknown>>): string | undefined {
 	const value = container(printed);
@@ -65,24 +65,33 @@ export function renderView(printed: string, args: Readonly<Record<string, unknow
 		if (error instanceof RangeError) return undefined;
 		throw error;
 	}
-	const view = `${cx.lines.join("\n")}${printed.endsWith("\n") ? "\n" : ""}`;
+	const end = printed.endsWith("\r\n") ? "\r\n" : "\n";
+	const view = `${cx.lines.join(end)}${printed.endsWith("\n") ? end : ""}`;
 	return view.length < printed.length ? view : undefined;
 }
 
 /**
- * `text` with each call's raw text replaced by its view where it starts a line, the longest raw text first. A pipe that
- * prefixes each line, such as `sed 's/^/> /'`, leaves the raw text mid-line, and there it stays. So does raw text that
- * two calls would show differently, as a view can refer to its own call's flags.
+ * `text` with each call's printed text replaced by its view where it starts a line, the longest printed text first. A
+ * view is rendered only for text that `text` holds. PowerShell passes a captured or piped call's text on with `\r\n`
+ * line ends, and its view gets them too. A pipe that prefixes each line, such as `sed 's/^/> /'`, leaves the printed
+ * text mid-line, and there it stays. So does text that two calls would show differently, as a view can refer to its
+ * own call's flags.
  */
 export function showViews(text: string, printed: readonly Printed[]): string {
 	const views = new Map<string, string>();
-	for (const { raw, view } of printed) views.set(raw, (views.get(raw) ?? view) === view ? view : raw);
+	for (const { raw, args } of printed) {
+		for (const form of new Set([raw, raw.replace(/\r?\n/g, "\r\n")])) {
+			if (!text.includes(form)) continue;
+			const view = renderView(form, args) ?? form;
+			views.set(form, (views.get(form) ?? view) === view ? view : form);
+		}
+	}
 	return [...views]
-		.filter(([raw, view]) => view !== raw)
+		.filter(([form, view]) => view !== form)
 		.sort(([a], [b]) => b.length - a.length)
-		.reduce((shown, [raw, view]) => {
-			const [first = "", ...rest] = shown.split(raw);
-			return rest.reduce((joined, part) => `${joined}${joined === "" || joined.endsWith("\n") ? view : raw}${part}`, first);
+		.reduce((shown, [form, view]) => {
+			const [first = "", ...rest] = shown.split(form);
+			return rest.reduce((joined, part) => `${joined}${joined === "" || joined.endsWith("\n") ? view : form}${part}`, first);
 		}, text);
 }
 

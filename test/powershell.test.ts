@@ -170,6 +170,12 @@ for (const edition of EDITIONS) {
 			assert.equal(output, 'n: 42\ns: "1.50"\nx: 0.25\nn: 7\ns: 0x10\nn: 1\ns: "007"\n');
 		});
 
+		test("a call's text that PowerShell passes on with \\r\\n line ends, captured or piped, shows its view with them", async () => {
+			const { output, isError } = await powershell("$r = shellmode tools probe --n 1 --s x; $r; shellmode tools probe --n 2 --s y | Write-Output");
+			assert.equal(isError, false, output);
+			assert.equal(output, "n: 1\r\ns: x\r\nn: 2\r\ns: y\r\n");
+		});
+
 		test("$LASTEXITCODE holds 0, 1, 2 and 3", async () => {
 			const { output } = await powershell(
 				[
@@ -232,7 +238,7 @@ for (const edition of EDITIONS) {
 			const enter = "New-Item -ItemType Directory -Path 'par[1]' | Out-Null; Set-Location -LiteralPath 'par[1]'";
 			const { id, output, isError } = await powershell(`${enter}\n${edition.parallel.command}`);
 			assert.equal(isError, false, output);
-			assert.deepEqual(output.trim().split(/\r?\n/).map((line) => JSON.parse(line).s).sort(), ["x", "y", "z"]);
+			assert.deepEqual(output.match(/^s: .(?=\r\n)/gm)?.sort(), ["s: x", "s: y", "s: z"]);
 			const nested = toolCalls.slice(before).filter((call) => call.toolName === "probe");
 			assert.equal(nested.length, 3);
 			for (const call of nested) assert.equal(call.parentToolCallId, id);

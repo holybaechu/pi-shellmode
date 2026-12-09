@@ -120,32 +120,38 @@ describe("renderView", () => {
 });
 
 describe("showViews", () => {
-	const printed = { raw: '{"a": 1, "b": 2}\n', view: "a: 1\nb: 2\n" };
+	const printed = { raw: '{"a": 1, "b": 2}\n', args: {} };
 
 	test("replaces what a call printed where it starts a line, and leaves text it does not hold alone", () => {
 		assert.equal(showViews(`before\n${printed.raw}${printed.raw}after\n`, [printed]), "before\na: 1\nb: 2\na: 1\nb: 2\nafter\n");
 		assert.equal(showViews('{"a": 1, "b"\n', [printed]), '{"a": 1, "b"\n');
+		assert.equal(showViews('{"a": 1}\n', [{ raw: "wrote a\n", args: {} }]), '{"a": 1}\n');
 	});
 
 	test("leaves what a call printed where a pipe prefixed its line", () => {
 		assert.equal(showViews(`piped: ${printed.raw}`, [printed]), `piped: ${printed.raw}`);
 	});
 
+	test("shows the view with \\r\\n line ends where PowerShell passed the call's text on with them", () => {
+		const pretty = { raw: '{\n  "a": 1,\n  "b": 2\n}\n', args: {} };
+		assert.equal(showViews('{"a": 1, "b": 2}\r\n{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\nafter\r\n', [printed, pretty]), "a: 1\r\nb: 2\r\na: 1\r\nb: 2\r\nafter\r\n");
+	});
+
 	test("replaces a longer printed text before one it holds", () => {
-		const inner = { raw: '{"b": 2}\n', view: "b: 2\n" };
-		const outer = { raw: `{"a": [\n${inner.raw}]}\n`, view: "a[1]:\n  - b: 2\n" };
+		const inner = { raw: '{"b": 2}\n', args: {} };
+		const outer = { raw: `{"a": [\n${inner.raw}]}\n`, args: {} };
 		assert.equal(showViews(outer.raw + inner.raw, [inner, outer]), "a[1]:\n  - b: 2\nb: 2\n");
 	});
 
 	test("leaves what two calls printed alike but would show differently", () => {
-		const raw = '{"body": "hello"}\n';
-		const echoed = { raw, view: "body: <same as --body>\n" };
-		assert.equal(showViews(raw + raw, [echoed, { raw, view: raw }]), raw + raw);
-		assert.equal(showViews(raw + raw, [echoed, { raw, view: "body: hello\n" }, echoed]), raw + raw);
+		const body = "The quarterly review moves to Friday at 10:00 UTC. Bring your numbers.";
+		const raw = `{"body": "${body}"}\n`;
+		const echoed = { raw, args: { body } };
+		assert.equal(showViews(raw + raw, [echoed, { raw, args: {} }]), raw + raw);
 		assert.equal(showViews(raw + raw, [echoed, echoed]), "body: <same as --body>\nbody: <same as --body>\n");
 	});
 
 	test("puts a view with $ patterns in as it is", () => {
-		assert.equal(showViews('{"p": "$&"}\n', [{ raw: '{"p": "$&"}\n', view: "p: $&\n" }]), "p: $&\n");
+		assert.equal(showViews('{"p": "$&"}\n', [{ raw: '{"p": "$&"}\n', args: {} }]), "p: $&\n");
 	});
 });

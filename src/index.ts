@@ -9,10 +9,12 @@ import {
 	type BashSpawnContext,
 	createBashToolDefinition,
 	createPowerShellToolDefinition,
+	DEFAULT_MAX_BYTES,
 	type ExtensionAPI,
 	type ExtensionFactory,
 	getPowerShellConfig,
 	type ToolNamespace,
+	truncateTail,
 } from "@earendil-works/pi-coding-agent";
 import { openBridge, type Bridge } from "./bridge.ts";
 import {
@@ -199,7 +201,10 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						// The model sees no hidden tool declared, so its guidelines show in `shellmode <group> --list` and `shellmode <group> <tool> --help`.
 						const scope = splitTools(command, ctx.tools, (name) => infos.get(name)?.namespace?.name, nameGroups([...infos.values()]), (name) => infos.get(name)?.promptGuidelines ?? []);
 						const call = (name: string, args: Record<string, unknown>) => ctx.executeTool(name, args, { signal: nestedSignal });
-						return runCommand(parseCommand(argv, scope), call, images.attach, (call) => printed.push(call));
+						return runCommand(parseCommand(argv, scope), call, images.attach, (call) => {
+							// Pi's shell keeps at most its last 2,000 lines and 50 KB, so a longer text never shows whole.
+							if (call.raw.length <= DEFAULT_MAX_BYTES && !truncateTail(call.raw).truncated) printed.push(call);
+						});
 					});
 					try {
 						const execute = transport(pi, (spawn) => ({ ...spawn, env: shellmodeEnv(spawn, bridge, dir) }));
