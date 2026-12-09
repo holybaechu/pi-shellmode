@@ -68,7 +68,7 @@ Pipes, files and captures get the exact text. Printing a file or variable that h
 
 The output cap counts the view. When the view is over the cap and the shell's own text is not, the model gets the shell's text. When both are over, the model gets the start and end of the view, and a line that counts the view's lines it leaves out and names a file that holds the shell's text, the JSON as printed.
 
-`--json` prints an MCP tool's data: its own `structuredContent`, else the JSON its one text part holds, as the server wrote it. Any other tool prints its structured output.
+`--json` prints an MCP tool's data: its own `structuredContent`, else the JSON its one text part holds, as the server wrote it. When it has neither, as when its text is not JSON or it has several parts, `--json` prints Pi's whole call result. Any other tool prints its structured output.
 
 An image in a tool's result goes to the model with the shell call's result, after its text, and `shellmode` prints a line in its place, such as `[image 1 attached: image/png]`. A shell call attaches at most 4 images and 20 MiB of them. Past that, the line says the image was left out. The output cap counts text only.
 

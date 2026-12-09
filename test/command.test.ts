@@ -462,6 +462,10 @@ describe("runCommand", () => {
 		assert.equal(own.stdout, '{"total":3}\n');
 		const prose = { content: [{ type: "text", text: "not JSON" }], isError: false };
 		assert.equal((await run(command, callResult(prose))).stdout, `${JSON.stringify(prose)}\n`);
+		const parts = { content: [{ type: "text", text }, { type: "text", text: '{"more": true}' }], isError: false };
+		assert.equal((await run(command, callResult(parts))).stdout, `${JSON.stringify(parts)}\n`);
+		const image = { content: [{ type: "text", text }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }], isError: false };
+		assert.equal((await run(command, callResult(image))).stdout, `${JSON.stringify(image)}\n`);
 		const failed = await run(command, async () => outcome({ content: [{ type: "text", text }], structuredContent: { content: [{ type: "text", text: '{"error": "gone"}' }], isError: true } }, true));
 		assert.deepEqual(failed, { exitCode: 1, stdout: "", stderr: '{"error": "gone"}\n' });
 	});
