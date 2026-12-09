@@ -24,6 +24,7 @@
 - Pi's settings set Shellmode's options under `shellmode`, in `~/.pi/agent/settings.json` or a trusted project's `.pi/settings.json`. An option passed to `createShellmodeExtension` wins over the setting.
 - An SDK agent imports `createShellmodeExtension` from `pi-shellmode`. The path `pi-shellmode/src/index.ts` no longer resolves.
 - The package ships type declarations, so a TypeScript project imports it without `allowImportingTsExtensions`.
+- `--json` prints an MCP tool's data, its own `structuredContent` or else the JSON its text holds, instead of Pi's whole call result.
 
 ## [0.1.0]
 

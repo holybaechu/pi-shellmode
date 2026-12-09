@@ -6,7 +6,7 @@ Every tool is in a group, so every call has one form:
 
 ```
 shellmode <group> <tool> --key value     flags from the tool's schema
-shellmode --json <group> <tool> ...      the tool's structured output, as JSON
+shellmode --json <group> <tool> ...      the tool's structured output, as JSON; for an MCP tool, its data
 shellmode <group> <tool> --help          the tool's flags
 shellmode <group> --list                 the group's tools, with their flags
 shellmode --list                         the groups

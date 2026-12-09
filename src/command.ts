@@ -1,5 +1,6 @@
 import { EXIT } from "./protocol.mjs";
 import type { BridgeReply } from "./protocol.mjs";
+import { minify } from "./render.ts";
 
 /** What the command needs to know about a callable Pi tool. `ctx.tools` entries satisfy it. */
 export interface ToolSpec {
@@ -384,13 +385,31 @@ export async function runCommand(command: ParsedCommand, callTool: CallTool, att
 			const { content, structuredContent } = outcome.result;
 			const text =
 				command.json && structuredContent !== undefined
-					? JSON.stringify(structuredContent)
+					? jsonOf(structuredContent)
 					: content.map((part) => partText(part, attach)).join("\n");
 			return outcome.isError
 				? { exitCode: EXIT.toolError, stdout: "", stderr: withNewline(text) }
 				: { exitCode: EXIT.ok, stdout: withNewline(text), stderr: "" };
 		}
 	}
+}
+
+/**
+ * What `--json` prints of a tool's structured output. For an MCP tool, Pi gives the whole call result, and the data is
+ * its own `structuredContent`, else the JSON its one text part holds.
+ */
+function jsonOf(structured: unknown): string {
+	if (!isCallResult(structured)) return JSON.stringify(structured);
+	if (structured.structuredContent !== undefined) return JSON.stringify(structured.structuredContent);
+	const [part, ...rest] = structured.content;
+	const data = rest.length === 0 && part?.type === "text" && typeof part.text === "string" ? minify(part.text) : undefined;
+	return data ?? JSON.stringify(structured);
+}
+
+/** An MCP call result: an object whose `content` is an array of typed parts. */
+function isCallResult(value: unknown): value is { content: CallOutcome["result"]["content"]; structuredContent?: unknown } {
+	if (typeof value !== "object" || value === null || !("content" in value) || !Array.isArray(value.content)) return false;
+	return value.content.every((part: unknown) => typeof part === "object" && part !== null && "type" in part && typeof part.type === "string");
 }
 
 /** A text part's text, the line printed in place of an image with data, or any other part as JSON. */
