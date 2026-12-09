@@ -42,7 +42,24 @@ def test_a_direct_arm_passes_only_when_its_requests_declare_the_task_mcp_tools(t
     assert not [failure for failure in outcome.failures if failure.startswith("declares tools")]
 
 
-def test_an_arm_that_reaches_mcp_through_codemode_must_not_declare_mcp_tools(tmp_path):
-    outcome = captured(tmp_path, ["read", "bash", "edit", "write", "codemode", "mcp__zapier__gmail_find_email"])
-    check_agent(outcome, "t", "m", ["zapier"], {"pi": "default", "settings": {}})
-    assert "declares MCP tools ['mcp__zapier__gmail_find_email'], expected none" in outcome.failures
+@pytest.mark.parametrize("tools, arm, servers, stray", [
+    (["read", "bash", "edit", "write", "codemode", "mcp__zapier__find"], {"pi": "default", "settings": {}}, ["zapier"],
+     ["mcp__zapier__find"]),
+    (["bash", "mcp__zapier__find"], {"shellmode": "main"}, ["zapier"], ["mcp__zapier__find"]),
+    # A direct arm declares its task servers' tools, and no other server's.
+    (["read", "bash", "edit", "write", "mcp__zapier__find", "mcp__other__find"],
+     {"pi": "direct", "settings": {}, "exposure": "direct"}, ["zapier"], ["mcp__other__find"]),
+    (["read", "bash", "edit", "write", "mcp__zapier__find"], {"pi": "direct", "settings": {}, "exposure": "direct"}, [],
+     ["mcp__zapier__find"]),
+])
+def test_an_arm_must_not_declare_mcp_tools_it_does_not_reach_directly(tmp_path, tools, arm, servers, stray):
+    outcome = captured(tmp_path, tools)
+    check_agent(outcome, "t", "m", servers, arm)
+    assert f"declares MCP tools {stray}, expected none of them" in outcome.failures
+
+
+def test_a_direct_arm_must_not_declare_codemode(tmp_path):
+    tools = ["read", "bash", "edit", "write", "codemode", "mcp__zapier__find"]
+    outcome = captured(tmp_path, tools)
+    check_agent(outcome, "t", "m", ["zapier"], {"pi": "direct", "settings": {}, "exposure": "direct"})
+    assert f"declares tools {tools}, expected ['read', 'bash', 'edit', 'write']" in outcome.failures

@@ -178,7 +178,8 @@ def plain_heldout(tmp_path, monkeypatch):
     monkeypatch.setitem(suite.LOCAL_TASKS, "automationbench", tmp_path / "tasks")
     monkeypatch.setitem(suite.PLAIN_TASKS, "automationbench", tmp_path / "tasks-plain")
     monkeypatch.setattr(cli, "RUNS", tmp_path / "runs")
-    tools = {"tools": [{"name": "find", "parameters": {"properties": {"q": {}, "n": {}}, "required": ["q", "n"]}}]}
+    tools = {"tools": [{"name": "find", "parameters": {"properties": {"q": {}, "n": {"default": 5}},
+                                                       "required": ["q", "n"]}}]}
     for root, required in (("tasks", ["q", "n"]), ("tasks-plain", ["q"])):
         tools["tools"][0]["parameters"]["required"] = required
         (tmp_path / root / "t" / suite.TOOLS_FILE).parent.mkdir(parents=True)
@@ -209,6 +210,25 @@ def test_ab_on_the_plain_build_refuses_one_that_is_not_the_frozen_task_with_fewe
     assert cli.main(plain_heldout) == 1
     assert capsys.readouterr().out == ("refusing: tasks changed since the freeze\n"
                                        "  t: task.toml differs beyond the required parameters\n")
+
+
+def test_ab_on_upstreams_build_records_it_and_needs_no_plain_build(tmp_path, monkeypatch, plain_heldout):
+    started = []
+    monkeypatch.setattr(cli, "start", lambda exp, plan: started.append(plan) or 0)
+    shutil.rmtree(tmp_path / "tasks-plain")
+    assert cli.main([*plain_heldout, "--tool-schemas", "upstream", "--yes"]) == 0
+    assert started[0]["tool_schemas"] == "upstream"
+
+
+def test_ab_on_the_plain_build_needs_the_upstream_build_it_is_checked_against(tmp_path, capsys, plain_heldout):
+    shutil.rmtree(tmp_path / "tasks")
+    assert cli.main(plain_heldout) == 1
+    assert capsys.readouterr().out == "not fetched: t. Run `fetch` first.\n"
+
+
+def test_ab_refuses_plain_tool_schemas_when_no_picked_task_has_a_plain_build(tmp_path, monkeypatch, capsys):
+    assert cli.main([*ab_argv(tmp_path, monkeypatch, [UNFETCHED]), "--tool-schemas", "plain"]) == 1
+    assert capsys.readouterr().out == "refusing: --tool-schemas plain, and no picked task has a plain build\n"
 
 
 def test_dry_runs_the_build_that_tool_schemas_names(tmp_path, monkeypatch):

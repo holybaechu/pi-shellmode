@@ -47,7 +47,7 @@ Tests: `uv run --project bench pytest bench`.
 
 ## AutomationBench tool schemas
 
-Upstream's schemas mark every parameter required, even one with a default. `fetch` also builds each task with plain schemas, which require only the parameters with no default, as a FastMCP server would. The world, rubric and server stay the same, and a call that leaves a parameter out gets its default. `--tool-schemas plain` runs that build of the same frozen tasks. `ab` refuses one that differs from the frozen task in anything but its required lists. The plan records the choice, the report header names it, and each AutomationBench row of `runs.jsonl` carries it.
+Upstream's schemas mark every parameter required, even one with a default. `fetch` also builds each task with plain schemas, which require only the parameters with no default, as a FastMCP server would. The world, rubric and server stay the same, and a call that leaves a parameter out gets its default. `--tool-schemas plain` runs that build of the same frozen tasks. `ab` refuses a plain build that requires other parameters than those, or that differs from the frozen task in anything else. The plan records the choice, the report header names it, and each AutomationBench row of `runs.jsonl` carries it.
 
 ## Rules
 
