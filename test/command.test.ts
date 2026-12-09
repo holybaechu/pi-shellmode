@@ -450,6 +450,20 @@ describe("runCommand", () => {
 		assert.equal(plain.stdout, "wrote a\n");
 	});
 
+	test("--json prints an MCP call result's data: its own structuredContent, else the JSON of its one text part, minified as sent", async () => {
+		const command = parseCommand(["--json", "tools", "upload", "--path", "a", "--content", "b"], toolScope);
+		const text = '{"id": 12345678901234567890, "price": 1.0, "rows": [{"a": 1}]}';
+		const callResult = (structured: object) => async () => outcome({ content: [{ type: "text", text }], structuredContent: structured });
+		const data = await run(command, callResult({ content: [{ type: "text", text }], isError: false }));
+		assert.equal(data.stdout, '{"id":12345678901234567890,"price":1.0,"rows":[{"a":1}]}\n');
+		const own = await run(command, callResult({ content: [{ type: "text", text }], structuredContent: { total: 3 } }));
+		assert.equal(own.stdout, '{"total":3}\n');
+		const prose = { content: [{ type: "text", text: "not JSON" }], isError: false };
+		assert.equal((await run(command, callResult(prose))).stdout, `${JSON.stringify(prose)}\n`);
+		const failed = await run(command, async () => outcome({ content: [{ type: "text", text }], structuredContent: { content: [{ type: "text", text: '{"error": "gone"}' }], isError: true } }, true));
+		assert.deepEqual(failed, { exitCode: 1, stdout: "", stderr: '{"error":"gone"}\n' });
+	});
+
 	test("passes the parsed arguments to the tool and maps errors to exit 1 on stderr", async () => {
 		const calls: unknown[] = [];
 		const reply = await run(parse(["upload", "--path", "a", "--content", "b"]), async (name, args) => {
