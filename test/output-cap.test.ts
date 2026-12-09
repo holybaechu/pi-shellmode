@@ -6,8 +6,10 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { createShellmodeExtension } from "../src/index.ts";
-import { capOutput, type OutputCap } from "../src/output-cap.ts";
+import { createBashToolDefinition, createPowerShellToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { createShellmodeExtension, type ShellmodeOptions } from "../src/index.ts";
+import { capOutput, DEFAULT_OUTPUT_CAP, describeCap, PI_LIMIT, type OutputCap } from "../src/output-cap.ts";
 import { openSession, type TestSession } from "./session.ts";
 
 /** The marker of a cut text, or of a cut view, whose lines are not the file's. */
@@ -197,6 +199,14 @@ describe("capOutput with a view", () => {
 		const output = `${numbers(1, 300).join(",")}\n`;
 		assert.equal(text(await withoutTempDir(() => run(output))), view(output));
 	});
+
+	test("holds a view of more lines than Pi keeps to the cap's own line limit, not to Pi's", async () => {
+		// One line of text, which Pi keeps whole, with a view of more lines than Pi's 2,000.
+		const loose: OutputCap = { maxLines: 5000, maxBytes: 20_480 };
+		const output = `${numbers(1, 2100).join(",")}\n`;
+		const result = await capOutput(async () => ({ content: [{ type: "text", text: output }], details: undefined }), loose, "bash", view);
+		assert.equal(text(result), view(output));
+	});
 });
 
 describe("the default cap through bash", () => {
@@ -321,5 +331,69 @@ describe("the default cap through powershell", { skip: process.platform !== "win
 		assert.equal(isError, false, output);
 		assert.deepEqual(withoutCr(output.trimEnd().split("\n")), numbers(1, 256));
 		assert.doesNotMatch(output, /omitted/);
+	});
+});
+
+describe("the shell description", () => {
+	const capped = (lines: number, size: string) =>
+		`Output over ${lines} lines or ${size} keeps only its start and end (of the last 2000 lines or 50KB) and names a temp file with the full output.`;
+
+	async function bashDescription(options: ShellmodeOptions, ...extensions: ((api: ExtensionAPI) => void)[]): Promise<string> {
+		const testSession = await openSession({ extensionFactories: [createShellmodeExtension(options), ...extensions] });
+		try {
+			return (await testSession.declarations()).get("bash")?.description ?? "";
+		} finally {
+			await testSession.dispose();
+		}
+	}
+
+	test("Pi's shell tools still state the limit the cap rewrites", () => {
+		assert.ok(createBashToolDefinition(process.cwd()).description.includes(PI_LIMIT));
+		assert.ok(createPowerShellToolDefinition(process.cwd()).description.includes(PI_LIMIT));
+	});
+
+	test("states the default cap in place of Pi's limit when the command lists tools", async () => {
+		const probe = (api: ExtensionAPI) =>
+			api.registerTool({
+				name: "probe",
+				label: "probe",
+				description: "Probe something.",
+				parameters: Type.Object({}),
+				execute: async () => ({ content: [{ type: "text", text: "probed" }], details: undefined }),
+			});
+		const description = await bashDescription({}, probe);
+		assert.match(description, /\n\nIn this shell, `shellmode` runs Pi tools/);
+		assert.ok(description.includes(` ${capped(256, "10KB")} `), description);
+		assert.ok(!description.includes(PI_LIMIT), description);
+	});
+
+	test("states the default cap when the command has nothing to call", async () => {
+		const description = await bashDescription({});
+		assert.equal(description, createBashToolDefinition(process.cwd()).description.replace(PI_LIMIT, capped(256, "10KB")));
+	});
+
+	test("states a custom cap in its own values", async () => {
+		const description = await bashDescription({ outputCap: { maxLines: 40, maxBytes: 3000 } });
+		assert.ok(description.includes(capped(40, "3000 bytes")), description);
+	});
+
+	test("states Pi's limit where the cap's is looser, because Pi cuts first", async () => {
+		const description = await bashDescription({ outputCap: { maxLines: 5000, maxBytes: 20_480 } });
+		assert.ok(description.includes(capped(2000, "20KB")), description);
+		const bytes = await bashDescription({ outputCap: { maxLines: 100, maxBytes: 102_400 } });
+		assert.ok(bytes.includes(capped(100, "50KB")), bytes);
+	});
+
+	test("leaves a description that words the limit otherwise", () => {
+		assert.equal(describeCap("Runs a command.", DEFAULT_OUTPUT_CAP), "Runs a command.");
+	});
+
+	test("keeps Pi's limit with a cap no tighter than Pi's", async () => {
+		const pis = createBashToolDefinition(process.cwd()).description;
+		assert.equal(await bashDescription({ outputCap: { maxLines: 5000, maxBytes: 1_048_576 } }), pis);
+	});
+
+	test("keeps Pi's limit with the cap off", async () => {
+		assert.equal(await bashDescription({ outputCap: false }), createBashToolDefinition(process.cwd()).description);
 	});
 });

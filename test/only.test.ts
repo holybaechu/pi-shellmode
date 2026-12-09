@@ -6,6 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { createCodemodeExtension, createToolSearchExtension, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { createShellmodeExtension } from "../src/index.ts";
+import { DEFAULT_OUTPUT_CAP, describeCap } from "../src/output-cap.ts";
 import { openSession, type TestSession } from "./session.ts";
 
 describe("Pi's default tools, and no extension tools", () => {
@@ -25,12 +26,12 @@ describe("Pi's default tools, and no extension tools", () => {
 		assert.deepEqual(testSession.session.getActiveToolNames().sort(), ["bash", "edit", "read", "write"]);
 	});
 
-	test("the bash description is Pi's own, because shellmode has nothing to call", async () => {
+	test("the bash description is Pi's own with the cap's limit, because shellmode has nothing to call", async () => {
 		const plain = await openSession({});
 		try {
 			const pis = (await plain.declarations()).get("bash")?.description;
 			assert.ok(pis, "Pi declared no bash");
-			assert.equal((await testSession.declarations()).get("bash")?.description, pis);
+			assert.equal((await testSession.declarations()).get("bash")?.description, describeCap(pis, DEFAULT_OUTPUT_CAP));
 		} finally {
 			await plain.dispose();
 		}

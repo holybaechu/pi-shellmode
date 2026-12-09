@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncateHead, truncateTail } from "@earendil-works/pi-coding-agent";
 import type { ShellResult } from "./transport.ts";
 
 export interface OutputCap {
@@ -16,6 +16,24 @@ export interface OutputCap {
 
 /** 10 KiB and 256 lines. */
 export const DEFAULT_OUTPUT_CAP: OutputCap = { maxBytes: 10_240, maxLines: 256 };
+
+/** What Pi's shell tools say about truncating their output, which the cap makes untrue. A test pins it to Pi's words. */
+export const PI_LIMIT = "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file.";
+
+const size = (bytes: number): string => (bytes % 1024 ? `${bytes} bytes` : `${bytes / 1024}KB`);
+
+/**
+ * A shell tool's description with {@link PI_LIMIT} told in the cap's terms. Pi cuts the shell's text first, so each
+ * limit is the smaller of the cap's and Pi's. A view of what Pi kept can have more lines than Pi's limit, and counts
+ * against the cap's own. A cap no tighter than Pi's on either leaves Pi's words, which stay the better account of it,
+ * as does a Pi that words it otherwise.
+ */
+export function describeCap(description: string, { maxLines, maxBytes }: OutputCap): string {
+	if (maxLines >= DEFAULT_MAX_LINES && maxBytes >= DEFAULT_MAX_BYTES) return description;
+	const limits = `${Math.min(maxLines, DEFAULT_MAX_LINES)} lines or ${size(Math.min(maxBytes, DEFAULT_MAX_BYTES))}`;
+	const pis = `${DEFAULT_MAX_LINES} lines or ${size(DEFAULT_MAX_BYTES)}`;
+	return description.replace(PI_LIMIT, () => `Output over ${limits} keeps only its start and end (of the last ${pis}) and names a temp file with the full output.`);
+}
 
 type Content = ShellResult["content"];
 

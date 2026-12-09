@@ -33,7 +33,7 @@ import {
 	WINDOWS_POWERSHELL_SYNTAX,
 } from "./command.ts";
 import { attachments } from "./images.ts";
-import { capOutput } from "./output-cap.ts";
+import { capOutput, describeCap } from "./output-cap.ts";
 import { ENV } from "./protocol.mjs";
 import { shellShowsWhole, showViews } from "./render.ts";
 import { isCommandName, resolveConfig, type ShellmodeOptions } from "./settings.ts";
@@ -148,7 +148,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 				// only when the selection (`--tools`, `defaultTools`, `setActiveTools()`) names them.
 				defaultActive: false,
 				prepareLoadout: (loadout) => {
-					const { command, declare } = resolve().config;
+					const { command, declare, outputCap } = resolve().config;
 					const names = loadout.declared.map((tool) => tool.name);
 					const callable = shellmodeTools(loadout.callable);
 					const registered = loadout.registered.map(({ name }) => ({ namespace: loadout.getNamespace(name) }));
@@ -170,7 +170,7 @@ export function createShellmodeExtension(options: ShellmodeOptions = {}): Extens
 						tools[0] ? [{ name, description: loadout.getNamespace(tools[0].piName ?? tools[0].name)?.description, count: tools.length }] : [],
 					);
 					return {
-						descriptions: { [shell]: describeShell(syntaxOf(shell), command, base.description, own, declared, groups) },
+						descriptions: { [shell]: describeShell(syntaxOf(shell), command, outputCap ? describeCap(base.description, outputCap) : base.description, own, declared, groups) },
 						hiddenDeclarations: hidden,
 					};
 				},
